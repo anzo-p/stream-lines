@@ -27,12 +27,26 @@ interface ServicesStackProps extends cdk.StackProps {
 const RUN_MODES = ['full', 'core', 'budget', 'slim'] as const;
 type RunMode = (typeof RUN_MODES)[number];
 
+type RunModeDetails = {
+  deployStreamingPipeline: boolean;
+  runGatherAsEcsTasks: boolean;
+  useOnDemand: boolean;
+};
+
 function parseRunMode(runModeStr: string | undefined): RunMode {
   if (!runModeStr) return 'core';
   if (!RUN_MODES.includes(runModeStr as RunMode)) {
     throw new Error(`Invalid runMode: ${runModeStr}. Use -c runMode=<${RUN_MODES.join('|')}>`);
   }
   return runModeStr as RunMode;
+}
+
+function runModeDetailsFor(runMode: RunMode): RunModeDetails {
+  return {
+    deployStreamingPipeline: runMode !== 'slim',
+    runGatherAsEcsTasks: runMode === 'slim',
+    useOnDemand: runMode !== 'budget' && runMode !== 'slim'
+  };
 }
 
 export class ServicesStack extends cdk.Stack {
@@ -42,7 +56,7 @@ export class ServicesStack extends cdk.Stack {
     const { ecsCluster, vpc } = props;
 
     const autoTeardownDenied = this.node.tryGetContext('autoTeardown') === 'false';
-    const runMode: RunMode = parseRunMode(this.node.tryGetContext('runMode'));
+    const runModeDetails = runModeDetailsFor(parseRunMode(this.node.tryGetContext('runMode')));
 
     const influxSg = ec2.SecurityGroup.fromSecurityGroupId(
       this,
@@ -98,19 +112,32 @@ export class ServicesStack extends cdk.Stack {
     const influxBucketMarketDataHistorical = process.env.INFLUXDB_BUCKET_MARKET_DATA_HISTORICAL!;
     const influxBucketMarketDataRealtime = process.env.INFLUXDB_BUCKET_MARKET_DATA_REALTIME!;
 
-    let gatherStack: GatherStack | undefined;
-    if (runMode === 'slim') {
-      gatherStack = new GatherTaskStack(this, 'GatherTaskStack', {
-        ecsCluster,
-        executionRole,
-        gatherDynamoDbTable: process.env.GATHER_DYNAMODB_TABLE_NAME!,
-        influxBucketMarketDataHistorical,
-        influxOrg,
-        influxUrl,
-        securityGroup: gatherSg,
-        springProfile: process.env.GATHER_SPRING_PROFILES_ACTIVE!
-      });
-    } else {
+    const gatherStack = runModeDetails.runGatherAsEcsTasks
+      ? new GatherTaskStack(this, 'GatherTaskStack', {
+          ecsCluster,
+          executionRole,
+          gatherDynamoDbTable: process.env.GATHER_DYNAMODB_TABLE_NAME!,
+          influxBucketMarketDataHistorical,
+          influxOrg,
+          influxUrl,
+          securityGroup: gatherSg,
+          springProfile: process.env.GATHER_SPRING_PROFILES_ACTIVE!
+        })
+      : new GatherStack(this, 'GatherStack', {
+          desiredCount: 1,
+          ecsCluster,
+          executionRole,
+          gatherDynamoDbTable: process.env.GATHER_DYNAMODB_TABLE_NAME!,
+          influxBucketMarketDataHistorical,
+          influxOrg,
+          influxUrl,
+          port: Number(process.env.GATHER_SERVER_PORT!),
+          runAsOndemand: runModeDetails.useOnDemand,
+          securityGroup: gatherSg,
+          springProfile: process.env.GATHER_SPRING_PROFILES_ACTIVE!
+        });
+
+    if (runModeDetails.deployStreamingPipeline) {
       const kinesisStack = new KinesisStreamsStack(this, 'KinesisStack', {
         appBucket,
         marketDataUpstreamName: process.env.KINESIS_MARKET_DATA_UPSTREAM!,
@@ -137,19 +164,6 @@ export class ServicesStack extends cdk.Stack {
       });
       ripplesStack.addDependency(kinesisStack);
 
-      gatherStack = new GatherStack(this, 'GatherStack', {
-        desiredCount: 1,
-        ecsCluster,
-        executionRole,
-        gatherDynamoDbTable: process.env.GATHER_DYNAMODB_TABLE_NAME!,
-        influxBucketMarketDataHistorical,
-        influxOrg,
-        influxUrl,
-        port: Number(process.env.GATHER_SERVER_PORT!),
-        runAsOndemand: runMode !== 'budget',
-        securityGroup: gatherSg,
-        springProfile: process.env.GATHER_SPRING_PROFILES_ACTIVE!
-      });
       const ingestStack = new IngestStack(this, 'IngestStack', {
         desiredCount: 1,
         ecsCluster,
@@ -162,8 +176,8 @@ export class ServicesStack extends cdk.Stack {
         tickersOverride: process.env.INGEST_TICKERS_OVERRIDE!,
         topTickersApi: process.env.INGEST_TOP_TICKERS_API!
       });
+      ingestStack.addDependency(gatherStack);
       ingestStack.addDependency(kinesisStack);
-      if (gatherStack) ingestStack.addDependency(gatherStack);
     }
 
     new CurrentsStack(this, 'CurrentsStack', {
@@ -175,7 +189,7 @@ export class ServicesStack extends cdk.Stack {
       influxMeasurement: process.env.CURRENTS_INFLUXDB_SOURCE_MEASURE!,
       influxOrg,
       influxUrl,
-      runAsOndemand: runMode === 'full' || runMode === 'core',
+      runAsOndemand: runModeDetails.useOnDemand,
       securityGroup: currentsSg
     });
 
