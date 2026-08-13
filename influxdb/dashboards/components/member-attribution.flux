@@ -2,7 +2,7 @@ import "math"
 
 included = [] // filters onto these if list is not empty
 excluded = [] // included is empty? then all except these
-start = duration(v: v.nearTermMonths)
+start = duration(v: v.rangeM)
 stop =  now()
 indexRelevance = float(v: v.attrIndexRel) // higher values emphasise days when the index itself moves, practical limits: 0.00001 .. 1.0 
 indexDirection = v.attrIndexDir // { "bull", "bear", "flat", else shows all }

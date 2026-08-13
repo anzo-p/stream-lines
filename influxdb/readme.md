@@ -119,3 +119,4 @@ ssh -L 8086:localhost:8086 influx
 ssh influx
 ```
 
+if [ "$(id -un)" != "ec2-user" ]; then ssh -L 8086:localhost:8086 influx; else echo "already there"; fi

@@ -1,4 +1,4 @@
-start = duration(v: v.longTermYears)
+start = duration(v: v.rangeY)
 stop = now()
 fn = if      v.aggFn == "first"  then first
      else if v.aggFn == "last"   then last
