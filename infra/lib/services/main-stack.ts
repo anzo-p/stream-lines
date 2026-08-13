@@ -42,6 +42,12 @@ function parseRunMode(runModeStr: string | undefined): RunMode {
 }
 
 function runModeDetailsFor(runMode: RunMode): RunModeDetails {
+  /*
+    slim - only the pipeline for historical data, ecs tasks when applicable
+    budget - also the streaming pipelibe for real-time qupotation and trades
+    core - all services on demand
+    full - also the api gateway and frontend
+  */
   return {
     deployStreamingPipeline: runMode !== 'slim',
     runGatherAsEcsTasks: runMode === 'slim',
