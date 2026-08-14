@@ -23,6 +23,9 @@ class DrawdownNextBankDayFields(TrainingFieldsBase):
     days_since_dip_of_8: int
     days_since_dip_of_13: int
     vix: float
+    days_since_vix_over_20: int
+    days_since_vix_over_30: int
+    days_since_vix_over_40: int
 
     FIELD_EXTRACTORS: ClassVar[dict[str, Callable[[DrawdownNextBankDayDays], Any]]] = (
         TrainingFieldsBase.FIELD_EXTRACTORS
@@ -38,6 +41,9 @@ class DrawdownNextBankDayFields(TrainingFieldsBase):
             "days_since_dip_of_8": lambda d: d.drawdown.days_since_dip_of_8,
             "days_since_dip_of_13": lambda d: d.drawdown.days_since_dip_of_13,
             "vix": lambda d: d.vix.value,
+            "days_since_vix_over_20": lambda d: d.vix.days_since_vix_over_20,
+            "days_since_vix_over_30": lambda d: d.vix.days_since_vix_over_30,
+            "days_since_vix_over_40": lambda d: d.vix.days_since_vix_over_40,
         }
     )
 

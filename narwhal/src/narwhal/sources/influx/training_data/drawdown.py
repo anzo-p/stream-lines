@@ -42,6 +42,9 @@ def query_drawdown_next_bank_day(h: InfluxHandle) -> Iterator[DrawdownNextBankDa
                     days_since_dip_of_8=record["days_since_dip_of_8"],
                     days_since_dip_of_13=record["days_since_dip_of_13"],
                     vix=record["vix"],
+                    days_since_vix_over_20=record["days_since_vix_over_20"],
+                    days_since_vix_over_30=record["days_since_vix_over_30"],
+                    days_since_vix_over_40=record["days_since_vix_over_40"],
                     variant="",
                 )
             )
@@ -71,6 +74,9 @@ def query_forward_max_drawdown(h: InfluxHandle, variant: str) -> Iterator[Forwar
                     days_since_dip_of_8=record["days_since_dip_of_8"],
                     days_since_dip_of_13=record["days_since_dip_of_13"],
                     vix=record["vix"],
+                    days_since_vix_over_20=record["days_since_vix_over_20"],
+                    days_since_vix_over_30=record["days_since_vix_over_30"],
+                    days_since_vix_over_40=record["days_since_vix_over_40"],
                     variant=variant,
                 )
             )

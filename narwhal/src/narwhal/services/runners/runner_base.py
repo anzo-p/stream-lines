@@ -1,10 +1,9 @@
 import logging
 from dataclasses import dataclass
 from datetime import date
-from typing import Generic, Iterable, TypeVar, List
+from typing import Generic, Iterable, TypeVar
 
 import numpy as np
-import xgboost
 from xgboost import Booster, DMatrix
 
 from narwhal.domain.schema.training_fields_base import TrainingFieldsBase
@@ -46,7 +45,7 @@ class RunnerBase(Generic[T, U, V]):
         X_batch = np.vstack([e.x_vector() for e in data])
         logger.debug(f"XGBoost Batch DMatrix shape: {X_batch.shape}")
 
-        predictions = model.predict(xgboost.DMatrix(X_batch))
+        predictions = model.predict(DMatrix(X_batch))
         for entry, pred in zip(data, predictions):
             if np.size(pred) == 0:
                 logger.info("No prediction for %s, skipping", entry.timestamp)

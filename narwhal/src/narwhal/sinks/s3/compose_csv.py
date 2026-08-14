@@ -1,6 +1,8 @@
 from narwhal.domain.schema.training_fields_base import TrainingFieldsBase
 
-import csv, io, gzip
+import csv
+import io
+import gzip
 from typing import Iterable
 
 

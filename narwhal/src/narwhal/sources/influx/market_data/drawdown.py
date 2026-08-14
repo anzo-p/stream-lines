@@ -133,13 +133,13 @@ def drawdown_query(h: InfluxHandle, forward_bank_days: int) -> Iterator[Drawdown
             )
 
     out = _add_days_since_dip(out)
-    logger.info(f"Applied bull market streaks")
+    logger.info("Applied bull market streaks")
 
     out = _add_drawdown_change_into_next_day(out)
-    logger.info(f"Applied drawdown change into next day")
+    logger.info("Applied drawdown change into next day")
 
     out = _add_forward_max_drawdown(out, forward_bank_days)
-    logger.info(f"Applied forward max drawdown")
+    logger.info("Applied forward max drawdown")
 
     logger.info(
         f"Processed {len(out)} drawdown records from InfluxDB query, "

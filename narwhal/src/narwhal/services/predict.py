@@ -1,10 +1,8 @@
 import logging
 import tempfile
-from datetime import date
-from typing import List, Optional
+from typing import Optional
 
-import xgboost
-from xgboost import Booster, DMatrix
+from xgboost import Booster
 
 from narwhal.services.runners.drawdown_next_bank_day import DRAWDOWN_NEXT_BANK_DAY_RUNS
 from narwhal.services.runners.forward_max_drawdown import FORWARD_MAX_DRAWDOWN_RUNS
@@ -18,10 +16,10 @@ class PredictionService:
     def __init__(self) -> None:
         self.training_data_handle = get_training_data_handle()
 
-    def _load_model(self, program_name: str, model_id: Optional[str] = None) -> xgboost.Booster:
+    def _load_model(self, program_name: str, model_id: Optional[str] = None) -> Booster:
         with tempfile.TemporaryDirectory() as tmpdir:
             model_file = import_model_file(tmpdir, program_name, model_id)
-            model = xgboost.Booster()
+            model = Booster()
             model.load_model(model_file)
             return model
 
