@@ -16,7 +16,8 @@ import { Construct } from 'constructs';
   - Scheduled by AWS EventBridge Scheduler instead of Spring Boot Scheduler
   - Runs on higher hardware specs
   - Still lower cost
-  - Does not run HTTP server and cannot serve HTTP to Ingest
+  - Ideal for IndexProcessor redo upon stock splits and merges
+  - Does not run HTTP server and cannot serve top traders to Ingest
 */
 
 export type GatherTaskStackProps = cdk.NestedStackProps & {
@@ -33,7 +34,7 @@ export type GatherTaskStackProps = cdk.NestedStackProps & {
 const gatherJobSchedule: Record<string, scheduler.ScheduleExpression> = {
   gather_job: scheduler.ScheduleExpression.cron({
     weekDay: 'MON-FRI',
-    hour: '4-16', // pre-market and regular hours
+    hour: '8-16/2',
     minute: '5',
     timeZone: cdk.TimeZone.AMERICA_NEW_YORK
   })
@@ -74,10 +75,10 @@ export class GatherTaskStack extends cdk.NestedStack {
     table.grantReadWriteData(taskRole);
 
     const taskDefinition = new ecs.FargateTaskDefinition(this, 'GatherTaskTaskDefinition', {
-      cpu: 512,
+      cpu: 2048,
       executionRole,
       family: 'GatherTaskTaskDefinition',
-      memoryLimitMiB: 1024,
+      memoryLimitMiB: 4096,
       runtimePlatform: {
         cpuArchitecture: ecs.CpuArchitecture.ARM64,
         operatingSystemFamily: ecs.OperatingSystemFamily.LINUX
@@ -97,7 +98,7 @@ export class GatherTaskStack extends cdk.NestedStack {
     const ecrRepository = ecr.Repository.fromRepositoryName(this, 'EcrRepository', 'stream-lines-gather');
 
     taskDefinition.addContainer('GatherContainer', {
-      cpu: 512,
+      cpu: 2048,
       environment: {
         GATHER_DYNAMODB_TABLE_NAME: gatherDynamoDbTable,
         INFLUXDB_BUCKET_MARKET_DATA_HISTORICAL: influxBucketMarketDataHistorical,
@@ -108,7 +109,7 @@ export class GatherTaskStack extends cdk.NestedStack {
       },
       image: ecs.ContainerImage.fromEcrRepository(ecrRepository, 'latest'),
       logging,
-      memoryLimitMiB: 1024
+      memoryLimitMiB: 4096
     });
 
     for (const [jobName, schedule] of Object.entries(gatherJobSchedule)) {

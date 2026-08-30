@@ -29,14 +29,14 @@ export type NarwhalStackProps = cdk.NestedStackProps & {
 const narwhalJobSchedule: Record<string, scheduler.ScheduleExpression> = {
   weekdaily_training_job: scheduler.ScheduleExpression.cron({
     weekDay: 'MON-FRI',
-    hour: '10-16/3',
-    minute: '20',
+    hour: '12-16/4',
+    minute: '20', // good if gather ready with new data
     timeZone: cdk.TimeZone.AMERICA_NEW_YORK
   }),
   weekdaily_intraday_prediction_job: scheduler.ScheduleExpression.cron({
     weekDay: 'MON-FRI',
-    hour: '10-16/3',
-    minute: '40',
+    hour: '12-16/4',
+    minute: '40', // good if training job is completed
     timeZone: cdk.TimeZone.AMERICA_NEW_YORK
   })
 };

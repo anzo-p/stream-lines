@@ -12,7 +12,7 @@ import { Construct } from 'constructs';
 
 /*
   This deployment of Gather service runs as long running ECS Service
-  - Scheduled Spring Boot Scheduler
+  - Scheduled by Spring Boot
   - Lower hardware specs
   - Still higher costs
   - Runs HTTP server and eg. serves the top traders to Ingest

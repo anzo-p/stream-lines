@@ -216,12 +216,12 @@ A much sleeker and cost-effective version of the app would be to access the data
 
 ### 4.1. Access InfluxDb form open internet
 
-Generate ssh keys
+1. Generate ssh keys
 ```
 ssh-keygen -t rsa -b 4096 -C "stream-lines-bastion" -f ~/.ssh/stream-lines-bastion
 ```
 
-Make base64 formats for AWS out of the public keys
+2. Make base64 formats for AWS out of the public keys
 
 ```
 # Linux
@@ -231,18 +231,39 @@ base64 -w0 ~/.ssh/stream-lines-bastion.pub > ~/.ssh/stream-lines-bastion.pub.b64
 base64 < ~/.ssh/stream-lines-bastion.pub | tr -d '\n' > ~/.ssh/stream-lines-bastion.pub.b64
 ```
 
-Import the public key into AWS EC2
+3. Import the public key into AWS EC2
 ```
 aws ec2 import-key-pair \
   --key-name stream-lines-bastion \
   --public-key-material file://~/.ssh/stream-lines-bastion.pub.b64
 ```
 
-Access Influx via SSH tunnel through Bastion
+4. Access Influx via SSH tunnel through Bastion (optionA)
 ```
 INFLUX_PRIVATE_IP=<influx instance private IP>
 BASTION_PUBLIC_IP=<bastion instance public IP>
 
 ssh -i ~/.ssh/stream-lines-bastion \
   -L 8086:$INFLUX_PRIVATE_IP:8086 ec2-user@$BASTION_PUBLIC_IP
+```
+
+4. Access via SSH tunnel, fancier.. (option B)
+```
+# ~/.ssh/config
+Host bastion
+    HostName <BASTION_PUBLIC_IP>
+    User ec2-user
+    IdentityFile ~/.ssh/<bastion key name>
+
+Host influx
+    HostName <INFLUX_PRIVATE_IP>
+    User ec2-user
+    IdentityFile ~/.ssh/<influx key name>
+    ProxyJump bastion
+```
+..and then a one liner to run between VPN resets
+```
+if [ "$(id -un)" != "ec2-user" ]; \
+then clear && ssh -L 8086:localhost:8086 influx; \
+else echo "already there"; fi
 ```
