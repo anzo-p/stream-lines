@@ -26,7 +26,7 @@ export class AutoShutdownEcsStack extends cdk.NestedStack {
       handler: 'handler',
       logGroup,
       memorySize: 256,
-      runtime: lambda.Runtime.NODEJS_20_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       timeout: cdk.Duration.seconds(60)
     });
 

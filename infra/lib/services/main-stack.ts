@@ -10,6 +10,7 @@ import { CurrentsStack } from './currents-stack';
 // import { DashboardStack } from './dashboard-stack';
 import { DrawdownSagemakerStack } from './drawdown-sagemaker-stack';
 import { EcsTaskExecutionRole } from './ecs-task-exec-role';
+import { FlooristAthenaStack } from './athena-stack';
 import { GatherStack } from './gather-stack';
 import { GatherTaskStack } from './gather-task-stack';
 import { IngestStack } from './ingest-stack';
@@ -17,6 +18,7 @@ import { KinesisStreamsStack } from './kinesis-stack';
 import { NarwhalStack } from './narwhal-stack';
 import { NatGatewayStack } from './nat-gateway-stack';
 import { RipplesStack } from './ripples-stack';
+import { TugStack } from './tug-stack';
 // import { WebSocketApiGatewayStack } from './api-gateway-stack';
 
 interface ServicesStackProps extends cdk.StackProps {
@@ -245,6 +247,22 @@ export class ServicesStack extends cdk.Stack {
       trainingDirname: process.env.NARWHAL_TRAINING_DATA_PATH!,
       xgboostImage: process.env.SAGEMAKER_XGBOOST_IMAGE!
     });
+
+    const flooristAthena = new FlooristAthenaStack(this, 'FlooristAthenaStack', {
+      appBucket,
+      parquetPath: process.env.FLOORIST_PARQUET_PATH ?? 'parquet'
+    });
+
+    const tug = new TugStack(this, 'TugStack', {
+      appBucket,
+      parquetPrefix: flooristAthena.parquetPrefix,
+      databaseName: flooristAthena.databaseName,
+      tableName: flooristAthena.tableName,
+      workgroupName: flooristAthena.workgroupName
+    });
+    tug.addDependency(flooristAthena);
+
+    new cdk.CfnOutput(this, 'TugRuntimeArn', { value: tug.runtimeArn });
 
     if (!autoTeardownDenied) {
       new AutoTeardownStack(this, 'AutoTeardownStack', {

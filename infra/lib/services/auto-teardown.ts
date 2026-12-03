@@ -33,7 +33,7 @@ export class AutoTeardownStack extends cdk.NestedStack {
       entry: path.join(__dirname, '../../lambda/teardown.ts'),
       handler: 'handler',
       logGroup,
-      runtime: lambda.Runtime.NODEJS_20_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       timeout: cdk.Duration.seconds(30)
     });
 

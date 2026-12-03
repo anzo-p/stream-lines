@@ -61,7 +61,7 @@ export class WebSocketApiGatewayStack extends cdk.NestedStack {
       handler: 'index.handler',
       logGroup,
       role: roleWebSocketHandlerLambda,
-      runtime: lambda.Runtime.NODEJS_20_X
+      runtime: lambda.Runtime.NODEJS_24_X
     });
 
     const webSocketApiGateway = new apigw2.WebSocketApi(this, 'WebSocketApiGateway', {

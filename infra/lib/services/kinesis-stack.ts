@@ -76,7 +76,7 @@ export class KinesisStreamsStack extends cdk.NestedStack {
         functionName: 'KinesisResultsStreamPusher',
         handler: 'index.handler',
         logGroup,
-        runtime: lambda.Runtime.NODEJS_20_X,
+        runtime: lambda.Runtime.NODEJS_24_X,
         role: roleResultsStreamPusherLambda
       });
 

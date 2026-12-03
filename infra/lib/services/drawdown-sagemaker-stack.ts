@@ -76,7 +76,6 @@ function provisionTrainingPipeline(
   });
 
   // start sagemaker job upon training data upload
-
   const stateMachine = new sfn.StateMachine(scope, `SageMakerStateMachine-${args.name}`, {
     definitionBody: sfn.DefinitionBody.fromChainable(
       trainJob.next(new sfn.Succeed(scope, `TrainingComplete-${args.name}`))
@@ -123,7 +122,7 @@ function provisionTrainingPipeline(
     },
     handler: 'handler',
     logGroup,
-    runtime: lambda.Runtime.NODEJS_20_X,
+    runtime: lambda.Runtime.NODEJS_24_X,
     timeout: cdk.Duration.seconds(30)
   });
 

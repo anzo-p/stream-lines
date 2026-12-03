@@ -267,3 +267,8 @@ if [ "$(id -un)" != "ec2-user" ]; \
 then clear && ssh -L 8086:localhost:8086 influx; \
 else echo "already there"; fi
 ```
+
+5. Check available disk
+```
+ssh influx 'df -h /mnt/influxdb-data'
+```
