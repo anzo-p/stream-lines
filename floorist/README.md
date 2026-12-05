@@ -1,10 +1,10 @@
 # Floorist
 
 <div align="center">
-  <img src="docs/parquet.png" alt="Floorist logo" />
+  <img src="docs/parquet.png" alt="Floorist image" />
 </div>
 
-Floorist pushes data from influxDb to parquets on S3 for Athena queries as required by Bedrock AgentCore.
+Floorist pushes data from influxDb to **parquets** on S3 for Athena queries as required by Bedrock AgentCore - with the loving care and nimble hands of a florist.
 
 Use Rust 1.100 or later.
 
@@ -22,23 +22,37 @@ floorist sync --from 2016-01-01T00:00:00Z
 floorist sync
 ```
 
-Floorist writes one file per UTC month by reading one batch at a time into the same Parquet writer. `--batch-days` defaults to 7 and can be reduced if InfluxDB hits the timeout or response size limit. `sync` publishes each successful month and refreshes the last partial month as the cutoff advances. It rejects a refresh if the previously published range now has fewer rows in InfluxDB. Use a rebuild to apply historical deletions or changes to completed months.
+### Sync mode
 
-```sh
-floorist rebuild \
-  --release ticker-repair-2026-11 \
-  --from 2016-01-01T00:00:00Z --to 2026-11-30T00:00:00Z
+Sync initializes the parquets, extends the tail partition, or adds files for new partitions, whichever remains undone.
+```
+cargo run --release --locked -- sync \
+  --from yyyy-mm-ddThh:mm:ssZ \
+  --to yyyy-mm-ddThh:mm:ssZ # required only on first fresh run
 ```
 
-## Query the published data in Athena
+### Rebuild mode
 
-The [Floorist Athena nested stack](../infra/lib/services/athena-stack.ts) registers `stream_lines_market_data.bars_30m` and creates the `floorist` Athena workgroup. It reuses `S3_APP_BUCKET` and accepts a relative `FLOORIST_PARQUET_PATH` that defaults to `parquet`. Set `FLOORIST_OUTPUT` to the corresponding S3 URI when running Floorist.
+Rebuild writes an entirely new set of parquets and publishes it all only after the full range finishes. This leaves Glue and Athena to read the currently manifested parquets.
 
-After deployment, publish data with `sync` or `rebuild`. In Athena, select the `floorist` workgroup and run:
-
-```sql
-SELECT count(*) FROM stream_lines_market_data.bars_30m;
 ```
+cargo run --locked -- rebuild \
+  --partition-period 7d
+  --release seven-day-partitions \
+  --from yyyy-mm-ddT00:00:00Z
+```
+
+### Command-line parameters
+
+| param | mode | description |
+|---|---|---|
+| ‑‑from | one-off <br>first sync on empty <br>rebuild | Inclusive start, as an RFC 3339 timestamp. |
+| ‑‑to   | one-off <br>rebuild | Exclusive cutoff, in the same timestamp format. Optional for sync. |
+| ‑‑output | one-off only | Overrides FLOORIST_OUTPUT. Accept a new local filename, a new S3 .parquet object key, or an S3 prefix. |
+| --batch‑days | sync <br>rebuild | Maximum days per InfluxDB query, 1–31, default 7. Lower it if queries exceed the 120-second timeout or 64 MiB response limit. |
+| ‑‑partition‑period | sync <br>rebuild | Length of one Parquet partition and its Athena manifest. Use `month` for UTC calendar months or a positive whole number of days such as `7d` or `1d`. Defaults to the saved period, or `month` for a new archive. |
+| ‑‑lag‑minutes | sync only | Unless `--to` will omit this lag from wall time. Default 120. |
+| ‑‑release | rebuild | Names the release under `releases/`.|
 
 ## Verify
 

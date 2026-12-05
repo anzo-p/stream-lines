@@ -9,6 +9,8 @@ use chrono::{DateTime, Utc};
 use parquet::{arrow::ArrowWriter, basic::Compression, file::properties::WriterProperties};
 use serde::Deserialize;
 
+pub(crate) const DATASET_NAME: &str = "bars_30m";
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Bar {

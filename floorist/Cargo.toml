@@ -9,10 +9,12 @@ anyhow = "1"
 arrow-array = "58"
 arrow-schema = "58"
 aws-config = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-glue = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio"] }
 aws-sdk-s3 = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio"] }
 chrono = { version = "0.4", features = ["serde"] }
 clap = { version = "4", features = ["derive"] }
 csv = "1.4"
+futures-util = "0.3"
 parquet = { version = "58", default-features = false, features = ["arrow", "zstd"] }
 reqwest = { version = "0.12", default-features = false, features = ["gzip", "rustls-tls"] }
 serde = { version = "1", features = ["derive"] }

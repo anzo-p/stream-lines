@@ -5,11 +5,14 @@ use std::{
 };
 
 use anyhow::{Context, Result, ensure};
-use aws_sdk_s3::{Client, primitives::ByteStream};
+use aws_sdk_s3::Client;
 use tempfile::NamedTempFile;
 use uuid::Uuid;
 
-use crate::bars::{Bar, write_parquet};
+use crate::{
+    clients::{load_aws_config, s3::upload_new_file},
+    models::daily_bars_30::{Bar, DATASET_NAME, write_parquet},
+};
 
 #[derive(Clone)]
 pub enum Destination {
@@ -56,7 +59,10 @@ impl Destination {
                 !prefix.is_empty(),
                 "provide an S3 prefix or Parquet file key"
             );
-            *key = format!("{prefix}/staging/bars_30m/{}/bars.parquet", Uuid::new_v4());
+            *key = format!(
+                "{prefix}/staging/{DATASET_NAME}/{}/bars.parquet",
+                Uuid::new_v4()
+            );
         }
         Ok(self)
     }
@@ -81,46 +87,11 @@ impl Destination {
                     .with_context(|| format!("publish local output at {}", path.display()))?;
             }
             Self::S3 { bucket, key } => {
-                let client = s3_client().await?;
+                let client = Client::new(&load_aws_config().await?);
                 upload_new_file(&client, bucket, key, file.path()).await?;
             }
         }
         Ok(bytes)
-    }
-}
-
-pub async fn s3_client() -> Result<Client> {
-    let aws = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
-    aws.region()
-        .context("set AWS_REGION or configure an AWS profile region")?;
-    Ok(Client::new(&aws))
-}
-
-pub async fn upload_new_file(client: &Client, bucket: &str, key: &str, path: &Path) -> Result<()> {
-    let result = client
-        .put_object()
-        .bucket(bucket)
-        .key(key)
-        .if_none_match("*")
-        .body(
-            ByteStream::from_path(path)
-                .await
-                .context("open staged Parquet file")?,
-        )
-        .send()
-        .await;
-    match result {
-        Ok(_) => Ok(()),
-        Err(error)
-            if error.raw_response().is_some_and(|response| {
-                matches!(response.status().as_u16(), 409 | 412)
-            }) =>
-        {
-            Err(error).with_context(|| {
-                format!("S3 could not create s3://{bucket}/{key} because it already exists or another write conflicted. Choose a new key.")
-            })
-        }
-        Err(error) => Err(error).with_context(|| format!("upload staged output to s3://{bucket}/{key}")),
     }
 }
 

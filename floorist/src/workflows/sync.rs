@@ -1,0 +1,84 @@
+use anyhow::{Context, Result, ensure};
+use chrono::{DateTime, TimeDelta, Utc};
+use uuid::Uuid;
+
+use crate::{
+    clients::{influx::Influx, s3::Archive},
+    partition::PartitionPeriod,
+    release::{publication::commit_checkpoint, state::Release},
+};
+
+use super::export::export_partition;
+
+pub(crate) fn scheduled_cutoff(now: DateTime<Utc>, lag_minutes: u32) -> Result<DateTime<Utc>> {
+    let delayed = now
+        .checked_sub_signed(TimeDelta::minutes(i64::from(lag_minutes)))
+        .context("scheduled cutoff is out of range")?;
+    let seconds = delayed.timestamp().div_euclid(1_800) * 1_800;
+    DateTime::from_timestamp(seconds, 0).context("scheduled cutoff is out of range")
+}
+
+pub(crate) async fn run(
+    source: &Influx,
+    archive: &Archive,
+    from: Option<DateTime<Utc>>,
+    cutoff: DateTime<Utc>,
+    batch_days: u32,
+    period: Option<PartitionPeriod>,
+) -> Result<()> {
+    ensure!(cutoff <= Utc::now(), "cutoff must be in the past");
+    let (mut release, mut etag) = match archive.published::<Release>().await? {
+        Some(active) => {
+            active.value.require_period(period)?;
+            ensure!(
+                from.is_none_or(|from| from == active.value.from),
+                "--from differs from the published start. Use rebuild to change the start."
+            );
+            (active.value, Some(active.etag))
+        }
+        None => {
+            let from = from.context("provide --from on the first sync")?;
+            ensure!(from < cutoff, "--from must be earlier than the cutoff");
+            (
+                Release::new(Uuid::new_v4().to_string(), from, period.unwrap_or_default()),
+                None,
+            )
+        }
+    };
+
+    while release.through() < cutoff {
+        let window = release.next_partition(cutoff)?;
+        let previous = release
+            .files()
+            .last()
+            .filter(|file| file.from == window.start);
+        let file =
+            export_partition(source, archive, &release, window, batch_days, previous).await?;
+        release.record(file)?;
+        etag = Some(commit_checkpoint(archive, &release, etag.as_deref()).await?);
+        println!(
+            "published release {} through {}",
+            release.id,
+            release.through()
+        );
+    }
+    println!(
+        "release {} is published through {}",
+        release.id,
+        release.through()
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn applies_lag_before_rounding_to_a_completed_bar_boundary() {
+        assert_eq!(
+            scheduled_cutoff("2026-02-04T15:39:00Z".parse().unwrap(), 120).unwrap(),
+            "2026-02-04T13:30:00Z".parse::<DateTime<Utc>>().unwrap(),
+        );
+    }
+}

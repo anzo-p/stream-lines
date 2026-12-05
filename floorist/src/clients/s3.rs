@@ -1,17 +1,32 @@
 use std::path::Path;
 
 use anyhow::{Context, Result, bail, ensure};
+use aws_config::SdkConfig;
 use aws_sdk_s3::{
     Client,
-    operation::{get_object::GetObjectOutput, put_object::builders::PutObjectFluentBuilder},
+    operation::{
+        get_object::GetObjectOutput, head_object::HeadObjectOutput,
+        put_object::builders::PutObjectFluentBuilder,
+    },
     primitives::ByteStream,
 };
+use chrono::NaiveDate;
 use serde::{Serialize, de::DeserializeOwned};
 use uuid::Uuid;
 
-use crate::parquet::{Destination, s3_client, upload_new_file};
+use crate::{models::daily_bars_30::DATASET_NAME, parquet::Destination, partition};
 
-const PUBLISHED_MANIFEST: &str = "published/bars_30m/manifest.txt";
+use super::load_aws_config;
+
+const MANIFEST_FILE: &str = "manifest.txt";
+
+pub(crate) fn published_path(relative: &str) -> String {
+    format!("published/{DATASET_NAME}/{relative}")
+}
+
+pub(crate) fn snapshots_prefix() -> String {
+    format!("published/{DATASET_NAME}_partitioned/snapshots/")
+}
 
 pub struct Archive {
     client: Client,
@@ -24,8 +39,14 @@ pub struct Stored<T> {
     pub etag: String,
 }
 
+pub struct Published<T> {
+    pub value: T,
+    pub etag: String,
+    pub state_key: String,
+}
+
 impl Archive {
-    pub async fn connect(destination: Destination) -> Result<Self> {
+    pub async fn connect(destination: Destination) -> Result<(Self, SdkConfig)> {
         let Destination::S3 { bucket, key } = destination else {
             bail!("use an s3://bucket/prefix destination for sync or rebuild");
         };
@@ -34,11 +55,13 @@ impl Archive {
             !prefix.is_empty() && prefix.split('/').all(valid_component),
             "S3 prefix components must use letters, digits, dot, underscore, or hyphen"
         );
-        Ok(Self {
-            client: s3_client().await?,
+        let config = load_aws_config().await?;
+        let archive = Self {
+            client: Client::new(&config),
             bucket,
             prefix: prefix.to_owned(),
-        })
+        };
+        Ok((archive, config))
     }
 
     pub async fn upload_parquet(&self, key: &str, path: &Path) -> Result<()> {
@@ -47,8 +70,8 @@ impl Archive {
 
     /// Athena reads the manifest body while Floorist reads its referenced checkpoint.
     /// A single conditional object write publishes both references together.
-    pub async fn published<T: DeserializeOwned>(&self) -> Result<Option<Stored<T>>> {
-        let Some(manifest) = self.get(PUBLISHED_MANIFEST).await? else {
+    pub async fn published<T: DeserializeOwned>(&self) -> Result<Option<Published<T>>> {
+        let Some(manifest) = self.head_published_manifest().await? else {
             return Ok(None);
         };
         let etag = manifest
@@ -63,10 +86,61 @@ impl Archive {
             .read_json(state_key)
             .await?
             .context("published checkpoint is missing")?;
-        Ok(Some(Stored {
+        Ok(Some(Published {
             value: state.value,
             etag,
+            state_key: state_key.to_owned(),
         }))
+    }
+
+    pub async fn is_active(&self, state_key: &str) -> Result<bool> {
+        let manifest = self.head_published_manifest().await?;
+        Ok(manifest
+            .as_ref()
+            .and_then(|object| object.metadata())
+            .and_then(|metadata| metadata.get("state-key"))
+            .is_some_and(|active| active == state_key))
+    }
+
+    pub fn s3_url(&self, relative: &str) -> String {
+        format!("s3://{}/{}", self.bucket, self.key(relative))
+    }
+
+    pub async fn stage_manifest(
+        &self,
+        root: &str,
+        start: NaiveDate,
+        parquet_key: &str,
+    ) -> Result<()> {
+        let key = format!("{root}{}={start}/{MANIFEST_FILE}", partition::KEY);
+        let manifest = format!("{}\n", self.s3_url(parquet_key));
+        let result = self
+            .put(&key)
+            .if_none_match("*")
+            .content_type("text/plain")
+            .body(ByteStream::from(manifest.clone().into_bytes()))
+            .send()
+            .await;
+        match result {
+            Ok(_) => Ok(()),
+            Err(error)
+                if error
+                    .raw_response()
+                    .is_some_and(|response| response.status().as_u16() == 412) =>
+            {
+                let existing = self
+                    .get(&key)
+                    .await?
+                    .context("partition manifest disappeared")?;
+                let current = existing.body.collect().await?.into_bytes();
+                ensure!(
+                    current.as_ref() == manifest.as_bytes(),
+                    "existing partition manifest differs at {key}"
+                );
+                Ok(())
+            }
+            Err(error) => Err(error).with_context(|| format!("stage partition manifest {key}")),
+        }
     }
 
     pub async fn publish<'a>(
@@ -84,7 +158,7 @@ impl Archive {
             writeln!(manifest, "s3://{}/{}", self.bucket, self.key(key))?;
         }
         commit(
-            self.put(PUBLISHED_MANIFEST)
+            self.put(&published_path(MANIFEST_FILE))
                 .metadata("state-key", state_key)
                 .content_type("text/plain")
                 .body(ByteStream::from(manifest.into_bytes())),
@@ -125,6 +199,28 @@ impl Archive {
         .with_context(|| format!("write {key}"))
     }
 
+    async fn head_published_manifest(&self) -> Result<Option<HeadObjectOutput>> {
+        let key = published_path(MANIFEST_FILE);
+        let response = self
+            .client
+            .head_object()
+            .bucket(&self.bucket)
+            .key(self.key(&key))
+            .send()
+            .await;
+        match response {
+            Ok(object) => Ok(Some(object)),
+            Err(error)
+                if error
+                    .raw_response()
+                    .is_some_and(|response| response.status().as_u16() == 404) =>
+            {
+                Ok(None)
+            }
+            Err(error) => Err(error).with_context(|| format!("read metadata for {key} from S3")),
+        }
+    }
+
     async fn get(&self, key: &str) -> Result<Option<GetObjectOutput>> {
         let response = self
             .client
@@ -158,6 +254,39 @@ impl Archive {
     }
 }
 
+pub(crate) async fn upload_new_file(
+    client: &Client,
+    bucket: &str,
+    key: &str,
+    path: &Path,
+) -> Result<()> {
+    let result = client
+        .put_object()
+        .bucket(bucket)
+        .key(key)
+        .if_none_match("*")
+        .body(
+            ByteStream::from_path(path)
+                .await
+                .context("open staged Parquet file")?,
+        )
+        .send()
+        .await;
+    match result {
+        Ok(_) => Ok(()),
+        Err(error)
+            if error.raw_response().is_some_and(|response| {
+                matches!(response.status().as_u16(), 409 | 412)
+            }) =>
+        {
+            Err(error).with_context(|| {
+                format!("S3 could not create s3://{bucket}/{key} because it already exists or another write conflicted. Choose a new key.")
+            })
+        }
+        Err(error) => Err(error).with_context(|| format!("upload staged output to s3://{bucket}/{key}")),
+    }
+}
+
 async fn commit(request: PutObjectFluentBuilder, expected_etag: Option<&str>) -> Result<String> {
     let request = match expected_etag {
         Some(etag) => request.if_match(etag),
@@ -184,4 +313,15 @@ pub fn valid_component(value: &str) -> bool {
         && value
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_'))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn published_checkpoint_path_matches_existing_archives() {
+        assert_eq!(
+            super::published_path(super::MANIFEST_FILE),
+            "published/bars_30m/manifest.txt"
+        );
+    }
 }

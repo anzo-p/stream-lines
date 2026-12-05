@@ -262,6 +262,7 @@ export class ServicesStack extends cdk.Stack {
     });
     tug.addDependency(flooristAthena);
 
+    new cdk.CfnOutput(this, 'FlooristManifestPublisherPolicyArn', { value: flooristAthena.manifestPublisherPolicyArn });
     new cdk.CfnOutput(this, 'TugRuntimeArn', { value: tug.runtimeArn });
 
     if (!autoTeardownDenied) {
