@@ -1,0 +1,19 @@
+[package]
+name = "brook"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+
+[dependencies]
+anyhow = "1"
+async-stream = "0.3"
+aws-config = "1"
+aws-sdk-bedrockagentcore = "1"
+aws-sdk-bedrockruntime = "1"
+axum = "0.8"
+jsonwebtoken = { version = "12", features = ["aws_lc_rs"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
