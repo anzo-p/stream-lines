@@ -8,6 +8,7 @@ from sqlglot.errors import ErrorLevel, SqlglotError
 from sqlglot.optimizer.scope import traverse_scope
 
 from .deadline import require_time_remaining
+from .partitions import enforce_partition_filters
 
 
 CATALOG = "AwsDataCatalog"
@@ -17,7 +18,7 @@ QUERY_TIMEOUT = 30
 TERMINAL_QUERY_STATES = {"SUCCEEDED", "FAILED", "CANCELLED"}
 
 
-def read_only_sql(sql, database, table):
+def read_only_sql(sql, database, table, *, partitions=None):
     if not isinstance(sql, str) or len(sql) > 12_000:
         raise ValueError("The tool expects one SQL query of at most 12,000 characters.")
     try:
@@ -28,9 +29,11 @@ def read_only_sql(sql, database, table):
         if query.find(exp.Into, exp.Lock, exp.Command):
             raise ValueError("Use a read-only SELECT query.")
 
-        allowed_tables = []
+        found_table = False
+        scans_by_scope = []
         for scope in traverse_scope(query):
-            for _, source in scope.selected_sources.values():
+            scans = {}
+            for alias, (_, source) in scope.selected_sources.items():
                 if not isinstance(source, exp.Table):
                     continue
                 if (
@@ -40,10 +43,15 @@ def read_only_sql(sql, database, table):
                     or source.catalog.lower() not in ("", CATALOG.lower())
                 ):
                     raise ValueError(f"Only {database}.{table} can be queried.")
-                allowed_tables.append(source)
+                scans[alias.lower()] = source
+                found_table = True
+            scans_by_scope.append((scope, scans))
 
-        if not allowed_tables:
+        if not found_table:
             raise ValueError(f"Query {database}.{table} to access market data.")
+
+        if partitions is not None:
+            enforce_partition_filters(scans_by_scope, partitions)
 
         limit = query.args.get("limit")
         if limit is None:
@@ -91,8 +99,8 @@ class AthenaBars:
                 return ticker, result
         return ticker, self.query_bars(base + newest, deadline, invocation)
 
-    def query_bars(self, sql, deadline, invocation):
-        validated_sql = read_only_sql(sql, self.database, self.table)
+    def query_bars(self, sql, deadline, invocation, *, partitions=None):
+        validated_sql = read_only_sql(sql, self.database, self.table, partitions=partitions)
         require_time_remaining(deadline)
         invocation.submit_sql(validated_sql)
         execution_id = self.client.start_query_execution(

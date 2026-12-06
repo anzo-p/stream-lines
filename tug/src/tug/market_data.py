@@ -1,8 +1,9 @@
 import re
-from datetime import date
+from datetime import datetime, timezone
 
 from .athena import MAX_ROWS
 from .deadline import require_time_remaining
+from .partitions import BarPartitions
 
 
 MAX_QUERIES = 3
@@ -84,33 +85,22 @@ class MarketData:
                 DatabaseName=self.bars.database,
                 Name=self.bars.table,
             )["Table"]
-        partitions = table.get("PartitionKeys", [])
-        columns = [*table["StorageDescriptor"]["Columns"], *partitions]
+        partitions = BarPartitions.from_table(table)
+        columns = [*table["StorageDescriptor"]["Columns"], *table.get("PartitionKeys", [])]
         schema = ", ".join(f"{col['Name']} {col['Type']}" for col in columns)
         partition_filter = ""
-        latest_partition = None
-        if any(key["Name"] == "partition_start" for key in partitions):
-            settings = table.get("Parameters", {})
-            if settings.get("projection.enabled") == "true":
-                _, _, upper = settings.get("projection.partition_start.range", "").partition(",")
-                try:
-                    latest_partition = date.fromisoformat(upper.strip())
-                except ValueError:
-                    pass
-            unit = settings.get("projection.partition_start.interval.unit")
-            if unit == "MONTHS":
-                lower_bound = "Use the first day of the UTC month containing the start timestamp as the lower bound. "
-            elif unit == "DAYS":
-                interval = int(settings["projection.partition_start.interval"])
-                lower_bound = f"For the lower bound, subtract {interval - 1} days from the UTC date of the start timestamp. "
-            else:
-                lower_bound = "Use the published partition layout to include every partition that overlaps the requested range. "
+        if partitions is not None:
             partition_filter = (
-                "partition_start is the UTC start date of the partition, as a YYYY-MM-DD string. "
-                "For bounded date ranges, add a literal partition_start predicate to every scan of the bars table "
-                "alongside the exact market_timestamp predicates. "
-                f"{lower_bound}Use the UTC date of the end timestamp as an inclusive upper partition bound. "
+                f"Today's UTC date is {datetime.now(timezone.utc).date().isoformat()}. "
+                "For dated queries, use literal TIMESTAMP or DATE bounds in the WHERE clause of each "
+                "SELECT that reads the bars, including scans inside CTEs. Tug adds partition filters "
+                "when it can determine the published layout. Keep the exact market_timestamp bounds. "
             )
+            if partitions.first is not None:
+                partition_filter += (
+                    f"The published partition_start keys are YYYY-MM-DD strings from {partitions.first} "
+                    f"through {partitions.latest}. "
+                )
         instructions = (
             "You explain market data. Use a tool before making claims about the dataset. "
             "For a single ticker's latest closing-bar VWAP and time, call latest_regular_bar_vwap alone. "
@@ -172,6 +162,7 @@ class MarketData:
             tool_results = []
             calls = [block["toolUse"] for block in message["content"] if "toolUse" in block]
             if turn == 0 and len(calls) == 1 and calls[0]["name"] == LATEST_VWAP_TOOL:
+                latest_partition = partitions.latest if partitions is not None else None
                 return self._latest_vwap(calls[0], latest_partition, deadline, invocation)
             for tool in calls:
                 if tool["name"] != "query_bars" or remaining == 0:
@@ -180,7 +171,9 @@ class MarketData:
                     remaining -= 1
                     try:
                         with invocation.measure("athena"):
-                            result = self.bars.query_bars(tool["input"].get("sql"), deadline, invocation)
+                            result = self.bars.query_bars(
+                                tool["input"].get("sql"), deadline, invocation, partitions=partitions
+                            )
                     except ValueError as error:
                         result = {"error": str(error)}
                         last_failure = f"Tug rejected the generated SQL. {error}"
