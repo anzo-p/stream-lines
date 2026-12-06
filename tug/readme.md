@@ -21,7 +21,3 @@ Configure AWS credentials and set `AWS_REGION`, `BEDROCK_MODEL_ID`, `TUG_ATHENA_
 ```sh
 python -m flask --app tug.app run --port 8080
 ```
-
-## Runtime logs
-
-Tug emits one JSON completion record per invocation to stdout. It includes the request ID, outcome, HTTP status, timings for guardrail screening, Glue, Bedrock, and Athena, and the Athena query IDs. The screening fields record the check category, decision, score, and error code where available. `athena_bytes_scanned` is `null` when an execution has yet to report scan statistics. Warnings use the same request ID and include error codes where available. Prompts, SQL statements, and result rows stay out of these logs.

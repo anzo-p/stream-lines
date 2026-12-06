@@ -1,3 +1,4 @@
+import json
 import os
 
 import boto3
@@ -5,7 +6,7 @@ from botocore.config import Config
 from flask import Flask
 
 from .aws.athena import Athena
-from .aws.bedrock import Bedrock
+from .aws.bedrock import Bedrock, BedrockModel
 from .aws.guardrails import Guardrails
 from .deadline import AnswerWorkers
 from .http.api import register_routes
@@ -32,8 +33,12 @@ def create_app():
         boto3.client(
             "bedrock-runtime", region_name=region, config=aws_config.merge(Config(read_timeout=25))
         ),
-        model_id=os.environ["BEDROCK_MODEL_ID"],
     )
+    models = {
+        alias: BedrockModel(**config)
+        for alias, config in json.loads(os.environ.get("TUG_BEDROCK_MODELS", "{}")).items()
+    }
+    models["default"] = BedrockModel(os.environ["BEDROCK_MODEL_ID"], temperature=0)
     guardrails = Guardrails(boto3.client(
         "bedrock-runtime",
         region_name=region,
@@ -44,11 +49,13 @@ def create_app():
         bedrock=bedrock,
         guardrails=guardrails,
         guardrail_threshold=float(os.environ.get("TUG_PROMPT_INJECTION_THRESHOLD", "0.6")),
+        max_query_attempts=int(os.environ.get("TUG_MAX_QUERY_ATTEMPTS", "12")),
+        max_model_turns=int(os.environ.get("TUG_MAX_MODEL_TURNS", "14")),
         bars=bars,
         logger=app.logger,
     )
 
     # Match the number of Gunicorn request threads and keep timed-out work bounded.
     answer_workers = AnswerWorkers(max_workers=4)
-    register_routes(app, answer=workflow.answer, answer_workers=answer_workers)
+    register_routes(app, answer=workflow.answer, answer_workers=answer_workers, models=models)
     return app

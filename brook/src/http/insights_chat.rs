@@ -23,6 +23,7 @@ pub(super) fn router(tug: Option<InsightsChat>) -> Router {
 #[serde(deny_unknown_fields)]
 struct MarketDataRequest {
     prompt: String,
+    model: Option<String>,
 }
 
 async fn reply(
@@ -37,8 +38,17 @@ async fn reply(
     if request.prompt.trim().is_empty() || request.prompt.chars().count() > MAX_PROMPT_CHARS {
         return Err(AppError::InvalidPrompt(MAX_PROMPT_CHARS).into());
     }
+    if let Some(model) = &request.model
+        && (model.is_empty()
+            || model.len() > 32
+            || !model
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-'))
+    {
+        return Err(AppError::UnsupportedTugModel.into());
+    }
     let reply = tug
-        .invoke(&user, &request.prompt)
+        .invoke(&user, &request.prompt, request.model.as_deref())
         .await
         .map_err(AppError::from)?;
     Ok(([(header::CACHE_CONTROL, "no-store")], Json(reply)).into_response())

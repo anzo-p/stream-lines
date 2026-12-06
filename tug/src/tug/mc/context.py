@@ -4,7 +4,7 @@ from . import instructions
 from .schemas import describe_columns
 
 
-def market_data_context(table_name, columns, partitions, *, max_rows, today=None):
+def market_data_context(table_name, columns, partitions, *, max_rows, max_query_attempts, today=None):
     partition_context = ""
     if partitions is not None:
         today = today or datetime.now(timezone.utc).date()
@@ -20,5 +20,5 @@ def market_data_context(table_name, columns, partitions, *, max_rows, today=None
         f"{instructions.BAR_TIMESTAMPS}"
         f"{partition_context}"
         f"{instructions.REGULAR_SESSION_METRICS}"
-        f"{instructions.QUERY_AND_ANSWER.format(max_rows=max_rows)}"
+        f"{instructions.QUERY_AND_ANSWER.format(max_rows=max_rows, max_query_attempts=max_query_attempts)}"
     )

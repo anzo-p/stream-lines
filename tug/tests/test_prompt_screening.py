@@ -26,7 +26,7 @@ class PromptScreeningTests(unittest.TestCase):
             "output": {"message": {"content": [{"text": "An answer with no market evidence."}]}},
         }
 
-    def client(self, threshold="0.6"):
+    def client(self, threshold="0.6", **environment):
         def sdk_client(service, *, region_name, config):
             if service == "bedrock-runtime":
                 return self.aws.screening if config.read_timeout == 3 else self.aws.model
@@ -35,10 +35,12 @@ class PromptScreeningTests(unittest.TestCase):
         settings = {
             "AWS_REGION": "eu-north-1",
             "BEDROCK_MODEL_ID": "fixture-model",
+            "TUG_BEDROCK_MODELS": "{}",
             "TUG_ATHENA_DATABASE": "markets",
             "TUG_ATHENA_TABLE": "bars",
             "TUG_ATHENA_WORKGROUP": "fixture",
             "TUG_PROMPT_INJECTION_THRESHOLD": threshold,
+            **environment,
         }
         with patch.dict(os.environ, settings), patch("tug.app.boto3.client", side_effect=sdk_client):
             return create_app().test_client()
@@ -52,7 +54,7 @@ class PromptScreeningTests(unittest.TestCase):
 
     def test_allowed_prompt_is_screened_once_before_the_workflow(self):
         self.aws.screening.invoke_guardrail_checks.return_value = screening_response(0.6)
-        response, log = self.invoke(self.client(threshold="0.8"))
+        response, log = self.invoke(self.client(threshold="0.8", TUG_MAX_QUERY_ATTEMPTS="11"))
 
         self.assertEqual(response.status_code, 200)
         self.aws.screening.invoke_guardrail_checks.assert_called_once_with(
@@ -64,6 +66,7 @@ class PromptScreeningTests(unittest.TestCase):
         ])
         self.assertEqual(log["guardrail_decision"], "allow")
         self.assertEqual(log["guardrail_score"], 0.6)
+        self.assertIn("up to 11 SQL attempts", self.aws.model.converse.call_args.kwargs["system"][0]["text"])
 
     def test_score_at_threshold_blocks_before_glue_nova_or_athena(self):
         self.aws.screening.invoke_guardrail_checks.return_value = screening_response(0.6)
@@ -110,3 +113,44 @@ class PromptScreeningTests(unittest.TestCase):
             response = self.client().post("/invocations", json={"prompt": "  "})
         self.assertEqual(response.status_code, 400)
         self.assertEqual(self.aws.mock_calls, [])
+
+    def test_selects_an_approved_model_for_each_request(self):
+        self.aws.screening.invoke_guardrail_checks.return_value = screening_response(0)
+        client = self.client(TUG_BEDROCK_MODELS=json.dumps({
+            "sonnet": {"model_id": "fixture-sonnet", "max_tokens": 8192},
+            "gpt": {"model_id": "fixture-gpt", "max_tokens": 4096},
+        }))
+
+        for alias, expected_model, options in (
+            ("sonnet", "fixture-sonnet", {"maxTokens": 8192}),
+            ("gpt", "fixture-gpt", {"maxTokens": 4096}),
+            (None, "fixture-model", {"maxTokens": 1600, "temperature": 0}),
+        ):
+            with self.subTest(alias=alias), self.assertLogs("tug.invocations", level="INFO") as logs:
+                payload = {"prompt": PROMPT}
+                if alias is not None:
+                    payload["model"] = alias
+                response = client.post("/invocations", json=payload)
+
+                self.assertEqual(response.status_code, 200)
+                request = self.aws.model.converse.call_args.kwargs
+                self.assertEqual(request["modelId"], expected_model)
+                self.assertEqual(request["inferenceConfig"], options)
+                self.assertEqual(json.loads(logs.records[0].getMessage())["model_id"], expected_model)
+
+    def test_rejects_an_unapproved_model_before_calling_aws(self):
+        with self.assertLogs("tug.invocations", level="INFO"):
+            response = self.client().post("/invocations", json={"prompt": PROMPT, "model": "fixture-model"})
+        self.assertEqual(response.get_json(), {"code": "unsupported_model"})
+        self.assertEqual(self.aws.mock_calls, [])
+
+    def test_reports_a_model_access_error_without_falling_back(self):
+        self.aws.screening.invoke_guardrail_checks.return_value = screening_response(0)
+        self.aws.model.converse.side_effect = ClientError({"Error": {"Code": "AccessDeniedException"}}, "Converse")
+        with self.assertLogs("tug.invocations", level="INFO"):
+            response = self.client(TUG_BEDROCK_MODELS='{"sonnet":{"model_id":"fixture-sonnet"}}').post(
+                "/invocations", json={"prompt": PROMPT, "model": "sonnet"},
+            )
+        self.assertEqual(response.get_json(), {"code": "model_unavailable"})
+        self.aws.model.converse.assert_called_once()
+        self.assertEqual(self.aws.model.converse.call_args.kwargs["modelId"], "fixture-sonnet")

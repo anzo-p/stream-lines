@@ -115,10 +115,17 @@ mod tests {
                     .insert("x-amzn-errortype", "RetryableConflictException");
                 conflict
             } else {
-                HttpResponse::new(
-                    200.try_into().unwrap(),
-                    SdkBody::from(r#"{"answer":"Fixture answer","query_ids":[]}"#),
+                let prompt: serde_json::Value = serde_json::from_slice(
+                    request.body().bytes().expect("Brook sends a JSON request"),
                 )
+                .unwrap();
+                let body = match prompt["model"].as_str() {
+                    Some("sonnet") => r#"{"answer":"Selected Sonnet","query_ids":[]}"#,
+                    Some("unknown") => r#"{"code":"unsupported_model"}"#,
+                    Some("opus") => r#"{"code":"model_unavailable"}"#,
+                    _ => r#"{"answer":"Fixture answer","query_ids":[]}"#,
+                };
+                HttpResponse::new(200.try_into().unwrap(), SdkBody::from(body))
             };
             response
                 .headers_mut()
@@ -191,15 +198,45 @@ mod tests {
             .status(),
             StatusCode::UNPROCESSABLE_ENTITY
         );
-        for token in [TOKEN, REFRESHED_TOKEN, OTHER_USER_TOKEN] {
-            assert_eq!(
-                send(Some(token), prompt).await.unwrap().status(),
-                StatusCode::OK
-            );
+        assert_eq!(
+            send(Some(TOKEN), prompt).await.unwrap().status(),
+            StatusCode::OK
+        );
+        let response = send(
+            Some(REFRESHED_TOKEN),
+            r#"{"prompt":"Test question","model":"sonnet"}"#,
+        )
+        .await
+        .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), 1024)
+            .await
+            .unwrap();
+        assert_eq!(&body[..], br#"{"answer":"Selected Sonnet","query_ids":[]}"#);
+        assert_eq!(
+            send(Some(OTHER_USER_TOKEN), prompt).await.unwrap().status(),
+            StatusCode::OK
+        );
+
+        for (request, status) in [
+            (
+                r#"{"prompt":"Test question","model":"unknown"}"#,
+                StatusCode::BAD_REQUEST,
+            ),
+            (
+                r#"{"prompt":"Test question","model":"opus"}"#,
+                StatusCode::SERVICE_UNAVAILABLE,
+            ),
+            (
+                r#"{"prompt":"Test question","model":"global.openai.gpt-6.2-sol"}"#,
+                StatusCode::BAD_REQUEST,
+            ),
+        ] {
+            assert_eq!(send(Some(TOKEN), request).await.unwrap().status(), status);
         }
 
         let sessions = fixture.0.lock().unwrap();
-        assert_eq!(sessions.len(), 4);
+        assert_eq!(sessions.len(), 6);
         assert_eq!(sessions[0].len(), 64);
         assert!(sessions[0].bytes().all(|byte| byte.is_ascii_hexdigit()));
         assert_eq!(

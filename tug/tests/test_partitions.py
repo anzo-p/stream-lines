@@ -5,7 +5,7 @@ from time import monotonic
 from unittest.mock import Mock
 
 from tug.aws.athena import Athena
-from tug.aws.bedrock import Bedrock
+from tug.aws.bedrock import Bedrock, BedrockModel
 from tug.aws.guardrails import Guardrails
 from tug.aws.glue import partition_projection
 from tug.invocation import Invocation
@@ -155,15 +155,16 @@ class PartitionTests(unittest.TestCase):
             {"stopReason": "tool_use", "output": {"message": assistant_message}},
             {"stopReason": "end_turn", "output": {"message": {"content": [{"text": "40 bars"}]}}},
         ]
-        bedrock = Bedrock(bedrock_client, model_id="fixture")
+        bedrock = Bedrock(bedrock_client)
         guardrails = Mock(spec=Guardrails)
         guardrails.prompt_injection_score.return_value = 0
         workflow = MarketDataWorkflow(
-            glue=glue, bedrock=bedrock, guardrails=guardrails, guardrail_threshold=0.6, bars=bars, logger=logger,
+            glue=glue, bedrock=bedrock, guardrails=guardrails, guardrail_threshold=0.6,
+            max_query_attempts=8, max_model_turns=10, bars=bars, logger=logger,
         )
         invocation = Invocation()
         prompt = "How many bars were there?"
-        outcome, result = workflow.answer(prompt, monotonic() + 10, invocation)
+        outcome, result = workflow.answer(prompt, monotonic() + 10, invocation, model=BedrockModel("fixture", temperature=0))
         self.assertEqual(outcome, "answered")
         self.assertEqual(result, {"answer": "40 bars", "query_ids": ["fixture-query"]})
         guardrails.prompt_injection_score.assert_called_once_with(prompt)

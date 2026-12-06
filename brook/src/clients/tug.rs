@@ -38,13 +38,19 @@ impl InsightsChat {
         &self,
         user: &AuthenticatedUser,
         prompt: &str,
+        model: Option<&str>,
     ) -> Result<MarketDataReply, TugError> {
         let _permit = self.slots.try_acquire().map_err(|_| TugError::Busy)?;
         let started = Instant::now();
         let mut response_headers_ms = None;
         let result = timeout(
             TUG_TIMEOUT,
-            self.invoke_runtime(user, prompt, started, &mut response_headers_ms),
+            self.invoke_runtime(
+                user,
+                TugPrompt { prompt, model },
+                started,
+                &mut response_headers_ms,
+            ),
         )
         .await
         .unwrap_or(Err(TugError::Timeout));
@@ -69,11 +75,11 @@ impl InsightsChat {
     async fn invoke_runtime(
         &self,
         user: &AuthenticatedUser,
-        prompt: &str,
+        prompt: TugPrompt<'_>,
         started: Instant,
         response_headers_ms: &mut Option<u128>,
     ) -> Result<MarketDataReply, TugError> {
-        let payload = serde_json::to_vec(&TugPrompt { prompt }).map_err(|_| TugError::Encode)?;
+        let payload = serde_json::to_vec(&prompt).map_err(|_| TugError::Encode)?;
         let request = self
             .client
             .invoke_agent_runtime()
@@ -115,7 +121,15 @@ impl InsightsChat {
             body.extend_from_slice(&chunk);
         }
 
-        serde_json::from_slice(&body).map_err(|_| TugError::InvalidReply)
+        match serde_json::from_slice(&body).map_err(|_| TugError::InvalidReply)? {
+            TugRuntimeReply::Answer(reply) => Ok(reply),
+            TugRuntimeReply::Failure {
+                code: TugFailureCode::UnsupportedModel,
+            } => Err(TugError::UnsupportedModel),
+            TugRuntimeReply::Failure {
+                code: TugFailureCode::ModelUnavailable,
+            } => Err(TugError::ModelUnavailable),
+        }
     }
 }
 
@@ -133,6 +147,8 @@ pub(crate) enum TugError {
     Busy,
     Timeout,
     Encode,
+    UnsupportedModel,
+    ModelUnavailable,
     Throttled,
     InvocationFailed(String),
     Interrupted,
@@ -146,6 +162,8 @@ impl TugError {
             Self::Busy => "busy",
             Self::Timeout => "timeout",
             Self::Encode => "encode_error",
+            Self::UnsupportedModel => "unsupported_model",
+            Self::ModelUnavailable => "model_unavailable",
             Self::Throttled => "ThrottlingException",
             Self::InvocationFailed(code) => code,
             Self::Interrupted => "interrupted",
@@ -158,6 +176,22 @@ impl TugError {
 #[derive(Serialize)]
 struct TugPrompt<'a> {
     prompt: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    model: Option<&'a str>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum TugFailureCode {
+    UnsupportedModel,
+    ModelUnavailable,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum TugRuntimeReply {
+    Answer(MarketDataReply),
+    Failure { code: TugFailureCode },
 }
 
 #[derive(Deserialize, Serialize)]

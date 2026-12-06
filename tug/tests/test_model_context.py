@@ -37,12 +37,13 @@ class ModelContextTests(unittest.TestCase):
         )
         context = market_data_context(
             "markets.bars", columns, BarPartitions(date(2026, 6, 1), date(2026, 12, 1)),
-            max_rows=75, today=date(2026, 12, 6),
+            max_rows=75, max_query_attempts=8, today=date(2026, 12, 6),
         )
         self.assertIn("markets.bars, with columns market_timestamp timestamp, ticker string, partition_start string.", context)
         self.assertIn("Today's UTC date is 2026-12-06.", context)
         self.assertIn("2026-06-01 through 2026-12-01.", context)
         self.assertIn("75 rows per query.", context)
+        self.assertIn("up to 8 SQL attempts", context)
 
-        context = market_data_context("markets.bars", columns[:-1], None, max_rows=75)
+        context = market_data_context("markets.bars", columns[:-1], None, max_rows=75, max_query_attempts=8)
         self.assertNotIn("partition_start", context)

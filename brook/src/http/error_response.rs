@@ -40,10 +40,13 @@ impl From<AppError> for HttpError {
         let status = match error {
             AppError::InvalidRequest(_)
             | AppError::InvalidMessages(_)
-            | AppError::InvalidPrompt(_) => StatusCode::BAD_REQUEST,
+            | AppError::InvalidPrompt(_)
+            | AppError::UnsupportedTugModel => StatusCode::BAD_REQUEST,
             AppError::Unauthorized => StatusCode::UNAUTHORIZED,
             AppError::InsufficientScope => StatusCode::FORBIDDEN,
-            AppError::Busy(_) | AppError::TugNotConfigured => StatusCode::SERVICE_UNAVAILABLE,
+            AppError::Busy(_) | AppError::TugNotConfigured | AppError::TugModelUnavailable => {
+                StatusCode::SERVICE_UNAVAILABLE
+            }
             AppError::EncodeError => StatusCode::INTERNAL_SERVER_ERROR,
             AppError::UpstreamTimeout(_) => StatusCode::GATEWAY_TIMEOUT,
             AppError::UpstreamError(_)

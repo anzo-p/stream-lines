@@ -24,6 +24,14 @@ export class TugStack extends cdk.NestedStack {
 
     const { appBucket: bucket, parquetPrefix: prefix, databaseName, tableName, workgroupName } = props;
     const modelId = 'amazon.nova-lite-v1:0';
+    const modelProfiles = {
+      astra: { model_id: 'global.openai.gpt-6.2-astra', max_tokens: 8192 },
+      ergo: { model_id: 'global.amazon.ergo-1.0', max_tokens: 16_384 },
+      gpt: { model_id: 'global.openai.gpt-6.2-sol', max_tokens: 8192 },
+      nova: { model_id: 'eu.amazon.nova-2-lite-v1:0', max_tokens: 4096, temperature: 0 },
+      opus: { model_id: 'eu.anthropic.claude-opus-5-5', max_tokens: 8192 },
+      sonnet: { model_id: 'eu.anthropic.claude-sonnet-5-5', max_tokens: 8192 }
+    };
     const runtimeName = 'tug_market_data';
 
     const image = new ecrAssets.DockerImageAsset(this, 'AgentImage', {
@@ -67,6 +75,33 @@ export class TugStack extends cdk.NestedStack {
       arnFormat: cdk.ArnFormat.COLON_RESOURCE_NAME
     });
 
+    const profileStatements = Object.values(modelProfiles).flatMap(({ model_id }): iam.PolicyStatementProps[] => {
+      const profileArn = this.formatArn({ service: 'bedrock', resource: 'inference-profile', resourceName: model_id });
+      const foundationModelId = model_id.slice(model_id.indexOf('.') + 1);
+      // A geographic profile restricts the destinations. A global profile also uses a regionless model ARN.
+      const regions = model_id.startsWith('global.') ? [this.region, ''] : ['*'];
+      return [
+        {
+          actions: ['bedrock:InvokeModel'],
+          resources: [profileArn],
+          conditions: { StringEquals: { 'aws:RequestedRegion': this.region } }
+        },
+        {
+          actions: ['bedrock:InvokeModel'],
+          resources: regions.map((region) =>
+            this.formatArn({
+              service: 'bedrock',
+              region,
+              account: '',
+              resource: 'foundation-model',
+              resourceName: foundationModelId
+            })
+          ),
+          conditions: { ArnEquals: { 'bedrock:InferenceProfileArn': profileArn } }
+        }
+      ];
+    });
+
     const statements: iam.PolicyStatementProps[] = [
       {
         actions: ['bedrock:InvokeModel'],
@@ -79,6 +114,7 @@ export class TugStack extends cdk.NestedStack {
           })
         ]
       },
+      ...profileStatements,
       {
         actions: [
           'athena:StartQueryExecution',
@@ -144,6 +180,9 @@ export class TugStack extends cdk.NestedStack {
         TUG_ATHENA_DATABASE: databaseName,
         TUG_ATHENA_TABLE: tableName,
         TUG_ATHENA_WORKGROUP: workgroupName,
+        TUG_BEDROCK_MODELS: JSON.stringify(modelProfiles),
+        TUG_MAX_MODEL_TURNS: process.env.TUG_MAX_MODEL_TURNS ?? '14',
+        TUG_MAX_QUERY_ATTEMPTS: process.env.TUG_MAX_QUERY_ATTEMPTS ?? '12',
         TUG_PROMPT_INJECTION_THRESHOLD: process.env.TUG_PROMPT_INJECTION_THRESHOLD ?? '0.6'
       },
       lifecycleConfiguration: { idleRuntimeSessionTimeout: 120, maxLifetime: 900 }

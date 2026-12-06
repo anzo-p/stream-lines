@@ -4,22 +4,30 @@ from .aws.glue import get_table_metadata
 from .aws.guardrails import PROMPT_INJECTION, GuardrailUnavailable
 from .deadline import require_time_remaining
 from .mc.context import market_data_context
+from .mc.instructions import FINAL_ANSWER
 from .mc.tools import LATEST_VWAP_TOOL, QUERY_BARS_TOOL, market_data_tools
 from .models.semi_hourly_bar.query import MAX_ROWS
 
 
-MAX_QUERIES = 3
 THINKING = re.compile(r"<thinking\b[^>]*>.*?(?:</thinking\s*>|\Z)", re.IGNORECASE | re.DOTALL)
 
 
 class MarketDataWorkflow:
-    def __init__(self, *, glue, bedrock, guardrails, guardrail_threshold, bars, logger):
+    def __init__(
+        self, *, glue, bedrock, guardrails, guardrail_threshold, max_query_attempts, max_model_turns, bars, logger,
+    ):
         if not 0 < guardrail_threshold <= 1:
             raise ValueError("TUG_PROMPT_INJECTION_THRESHOLD must be greater than 0 and at most 1.")
+        if max_query_attempts < 1:
+            raise ValueError("TUG_MAX_QUERY_ATTEMPTS must be at least 1.")
+        if max_model_turns < 2:
+            raise ValueError("TUG_MAX_MODEL_TURNS must be at least 2.")
         self.glue = glue
         self.bedrock = bedrock
         self.guardrails = guardrails
         self.guardrail_threshold = guardrail_threshold
+        self.max_query_attempts = max_query_attempts
+        self.max_model_turns = max_model_turns
         self.bars = bars
         self.logger = logger
         self.table_name = f"{bars.database}.{bars.table}"
@@ -58,7 +66,7 @@ class MarketDataWorkflow:
             return "ambiguous_data", {"answer": f"{bar} The source returned conflicting VWAPs.", "query_ids": query_ids}
         return "answered", {"answer": f"{bar} Its VWAP was {vwap}.", "query_ids": query_ids}
 
-    def answer(self, prompt, deadline, invocation):
+    def answer(self, prompt, deadline, invocation, *, model):
         require_time_remaining(deadline)
         try:
             with invocation.measure("guardrail"):
@@ -77,18 +85,23 @@ class MarketDataWorkflow:
 
         with invocation.measure("glue"):
             columns, partitions = get_table_metadata(self.glue, self.bars.database, self.bars.table)
-        instructions = market_data_context(self.table_name, columns, partitions, max_rows=MAX_ROWS)
-        conversation = self.bedrock.start_conversation(prompt, instructions, self.tools)
+        instructions = market_data_context(
+            self.table_name, columns, partitions, max_rows=MAX_ROWS, max_query_attempts=self.max_query_attempts,
+        )
+        conversation = self.bedrock.start_conversation(prompt, instructions, self.tools, model=model)
         evidence_query_ids = []
         empty_query_ids = []
         last_failure = None
-        model_answer = "Query limit reached. Try a more specific market-data question."
+        model_answer = "I found some results, but the research limit was reached before I could summarize them."
         model_outcome = "query_limit"
-        remaining = MAX_QUERIES
-        for turn_index in range(MAX_QUERIES + 1):
+        attempts = 0
+        for turn_index in range(self.max_model_turns):
             require_time_remaining(deadline)
+            final_turn = attempts >= self.max_query_attempts or turn_index == self.max_model_turns - 1
+            if final_turn and not evidence_query_ids:
+                break
             with invocation.measure("bedrock"):
-                turn = conversation.next_turn()
+                turn = conversation.next_turn(instruction=FINAL_ANSWER if final_turn else None)
                 invocation.record_stop_reason(turn.stop_reason)
             require_time_remaining(deadline)
             if not turn.needs_tools:
@@ -97,7 +110,7 @@ class MarketDataWorkflow:
                 model_outcome = "answered" if text else "no_model_answer"
                 break
 
-            if remaining == 0:
+            if final_turn:
                 break
             calls = turn.tool_calls
             if turn_index == 0 and len(calls) == 1 and calls[0].name == LATEST_VWAP_TOOL:
@@ -105,10 +118,10 @@ class MarketDataWorkflow:
                 return self._latest_vwap(calls[0], latest_partition, deadline, invocation)
             tool_results = []
             for tool in calls:
-                if tool.name != QUERY_BARS_TOOL or remaining == 0:
+                if tool.name != QUERY_BARS_TOOL or attempts >= self.max_query_attempts:
                     result = {"error": "Tool unavailable. Answer using the results already returned."}
                 else:
-                    remaining -= 1
+                    attempts = invocation.record_sql_query_attempt()
                     try:
                         with invocation.measure("athena"):
                             result = self.bars.query_bars(

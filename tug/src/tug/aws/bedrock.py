@@ -2,8 +2,21 @@
 
 from dataclasses import dataclass
 
+from botocore.exceptions import ClientError
+
 
 _TOOL_USE = "tool_use"
+
+
+@dataclass(frozen=True)
+class BedrockModel:
+    model_id: str
+    max_tokens: int = 1600
+    temperature: float | None = None
+
+
+class ModelUnavailable(Exception):
+    pass
 
 
 @dataclass(frozen=True)
@@ -25,30 +38,42 @@ class ModelTurn:
 
 
 class Bedrock:
-    def __init__(self, client, *, model_id):
+    def __init__(self, client):
         self._client = client
-        self._model_id = model_id
 
-    def start_conversation(self, prompt, instructions, tools):
-        return _Conversation(self._client, self._model_id, prompt, instructions, tools)
+    def start_conversation(self, prompt, instructions, tools, *, model):
+        return _Conversation(self._client, model, prompt, instructions, tools)
 
 
 class _Conversation:
-    def __init__(self, client, model_id, prompt, instructions, tools):
+    def __init__(self, client, model, prompt, instructions, tools):
         self._client = client
-        self._model_id = model_id
+        self._model_id = model.model_id
+        self._inference_config = {"maxTokens": model.max_tokens}
+        if model.temperature is not None:
+            self._inference_config["temperature"] = model.temperature
         self._system = [{"text": instructions}]
         self._tool_config = tool_config(tools)
         self._messages = [{"role": "user", "content": [{"text": prompt}]}]
 
-    def next_turn(self):
-        response = self._client.converse(
-            modelId=self._model_id,
-            system=self._system,
-            messages=self._messages.copy(),
-            toolConfig=self._tool_config,
-            inferenceConfig={"maxTokens": 1600, "temperature": 0},
-        )
+    def next_turn(self, *, instruction=None):
+        messages = self._messages.copy()
+        if instruction is not None:
+            # This user message has yet to be sent. Keep the signed prefix intact.
+            messages[-1] = {"role": "user", "content": [*messages[-1]["content"], {"text": instruction}]}
+        try:
+            response = self._client.converse(
+                modelId=self._model_id,
+                system=self._system,
+                messages=messages,
+                toolConfig=self._tool_config,
+                inferenceConfig=self._inference_config,
+            )
+        except ClientError as error:
+            code = error.response.get("Error", {}).get("Code")
+            if code in {"AccessDeniedException", "ResourceNotFoundException"}:
+                raise ModelUnavailable(code) from error
+            raise
         stop_reason = response["stopReason"]
         message = response["output"]["message"]
         if stop_reason == _TOOL_USE:
