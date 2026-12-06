@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use crate::{
     clients::{influx::Influx, s3::Archive},
-    models::daily_bars_30::{BarWriter, DATASET_NAME},
+    models::semi_hourly_bar::{BarWriter, PARQUET_DATASET_DIR},
     parquet::Destination,
     partition::{self, Window},
     release::state::{PartitionFile, Release},
@@ -65,7 +65,7 @@ pub(super) async fn export_partition(
     }
     writer.finish().context("finalize partition Parquet file")?;
     let key = format!(
-        "releases/{}/{DATASET_NAME}/{}={partition_start}/{}.parquet",
+        "releases/{}/{PARQUET_DATASET_DIR}/{}={partition_start}/{}.parquet",
         release.id,
         partition::KEY,
         Uuid::new_v4()

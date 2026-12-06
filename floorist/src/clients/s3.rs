@@ -14,7 +14,7 @@ use chrono::NaiveDate;
 use serde::{Serialize, de::DeserializeOwned};
 use uuid::Uuid;
 
-use crate::{models::daily_bars_30::DATASET_NAME, parquet::Destination, partition};
+use crate::{models::semi_hourly_bar::DATASET_NAME, parquet::Destination, partition};
 
 use super::load_aws_config;
 

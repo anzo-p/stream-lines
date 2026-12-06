@@ -10,6 +10,7 @@ use parquet::{arrow::ArrowWriter, basic::Compression, file::properties::WriterPr
 use serde::Deserialize;
 
 pub(crate) const DATASET_NAME: &str = "bars_30m";
+pub(crate) const PARQUET_DATASET_DIR: &str = "semi_hourly_bar";
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]

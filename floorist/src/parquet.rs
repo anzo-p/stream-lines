@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use crate::{
     clients::{load_aws_config, s3::upload_new_file},
-    models::daily_bars_30::{Bar, DATASET_NAME, write_parquet},
+    models::semi_hourly_bar::{Bar, PARQUET_DATASET_DIR, write_parquet},
 };
 
 #[derive(Clone)]
@@ -60,7 +60,7 @@ impl Destination {
                 "provide an S3 prefix or Parquet file key"
             );
             *key = format!(
-                "{prefix}/staging/{DATASET_NAME}/{}/bars.parquet",
+                "{prefix}/staging/{PARQUET_DATASET_DIR}/{}/bars.parquet",
                 Uuid::new_v4()
             );
         }
@@ -105,7 +105,7 @@ mod tests {
             let destination: Destination = uri.parse().unwrap();
             let resolved = destination.for_single_export().unwrap().to_string();
             let run = resolved
-                .strip_prefix("s3://bucket/parquet/staging/bars_30m/")
+                .strip_prefix("s3://bucket/parquet/staging/semi_hourly_bar/")
                 .unwrap()
                 .strip_suffix("/bars.parquet")
                 .unwrap();

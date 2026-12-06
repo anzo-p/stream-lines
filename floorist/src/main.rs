@@ -20,7 +20,7 @@ use crate::{
         influx::Influx,
         s3::Archive,
     },
-    models::daily_bars_30::DATASET_NAME,
+    models::semi_hourly_bar::DATASET_NAME,
     workflows::{export, rebuild, sync},
 };
 

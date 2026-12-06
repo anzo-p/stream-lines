@@ -8,7 +8,7 @@ use chrono::NaiveDate;
 use uuid::Uuid;
 
 use crate::{
-    models::daily_bars_30::DATASET_NAME,
+    models::semi_hourly_bar::DATASET_NAME,
     partition::{self, PartitionPeriod},
 };
 

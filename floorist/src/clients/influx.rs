@@ -5,7 +5,7 @@ use chrono::{DateTime, Utc};
 use csv::{ReaderBuilder, StringRecord};
 use reqwest::{Client, Url, header, redirect};
 
-use crate::models::daily_bars_30::Bar;
+use crate::models::semi_hourly_bar::Bar;
 
 const MAX_RESPONSE_BYTES: usize = 64 * 1024 * 1024;
 
@@ -220,7 +220,7 @@ mod tests {
         assert!(bars[1].regular_trading_hours);
 
         let mut file = tempfile().unwrap();
-        crate::models::daily_bars_30::write_parquet(&mut file, &bars).unwrap();
+        crate::models::semi_hourly_bar::write_parquet(&mut file, &bars).unwrap();
         let reader = ParquetRecordBatchReaderBuilder::try_new(file).unwrap();
         assert_eq!(
             reader.metadata().row_group(0).column(0).compression(),
