@@ -7,9 +7,9 @@ name = "stream-lines-tug"
 version = "0.1.0"
 description = "Market-data agent for Amazon Bedrock AgentCore"
 readme = "readme.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 dependencies = [
-    "boto3==1.42.30",
+    "boto3==1.44.19",
     "Flask==3.1.2",
     "gunicorn==23.0.0",
     "sqlglot==28.6.0",

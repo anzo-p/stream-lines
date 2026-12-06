@@ -6,6 +6,7 @@ from unittest.mock import Mock
 
 from tug.aws.athena import Athena
 from tug.aws.bedrock import Bedrock
+from tug.aws.guardrails import Guardrails
 from tug.aws.glue import partition_projection
 from tug.invocation import Invocation
 from tug.models.semi_hourly_bar.bars import Bars
@@ -155,12 +156,17 @@ class PartitionTests(unittest.TestCase):
             {"stopReason": "end_turn", "output": {"message": {"content": [{"text": "40 bars"}]}}},
         ]
         bedrock = Bedrock(bedrock_client, model_id="fixture")
-        workflow = MarketDataWorkflow(glue=glue, bedrock=bedrock, bars=bars, logger=logger)
+        guardrails = Mock(spec=Guardrails)
+        guardrails.prompt_injection_score.return_value = 0
+        workflow = MarketDataWorkflow(
+            glue=glue, bedrock=bedrock, guardrails=guardrails, guardrail_threshold=0.6, bars=bars, logger=logger,
+        )
         invocation = Invocation()
         prompt = "How many bars were there?"
         outcome, result = workflow.answer(prompt, monotonic() + 10, invocation)
         self.assertEqual(outcome, "answered")
         self.assertEqual(result, {"answer": "40 bars", "query_ids": ["fixture-query"]})
+        guardrails.prompt_injection_score.assert_called_once_with(prompt)
         glue.get_table.assert_called_once_with(DatabaseName="markets", Name="bars")
         self.assertIn(
             "bars.partition_start = '2026-11-01'", client.start_query_execution.call_args.kwargs["QueryString"],

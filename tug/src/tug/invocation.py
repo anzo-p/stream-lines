@@ -21,8 +21,9 @@ class Invocation:
         self.started_at = monotonic()
         self.outcome = None
         self._lock = Lock()
-        self._service_seconds = {"glue": 0.0, "bedrock": 0.0, "athena": 0.0}
+        self._service_seconds = {"guardrail": 0.0, "glue": 0.0, "bedrock": 0.0, "athena": 0.0}
         self._active_call = None
+        self._guardrail = {}
         self._bedrock_calls = 0
         self._stop_reason = None
         self._submitted_sql = set()
@@ -45,6 +46,15 @@ class Invocation:
     def record_stop_reason(self, reason):
         with self._lock:
             self._stop_reason = reason
+
+    def record_guardrail(self, category, *, decision, score=None, error_code=None):
+        with self._lock:
+            self._guardrail = {
+                "guardrail_category": category,
+                "guardrail_decision": decision,
+                "guardrail_score": score,
+                "guardrail_error_code": error_code,
+            }
 
     def submit_sql(self, sql):
         with self._lock:
@@ -72,6 +82,8 @@ class Invocation:
                 "outcome": self.outcome or ("internal_error" if status_code >= 500 else "invalid_request"),
                 "http_status": status_code,
                 "elapsed_ms": round(1000 * (now - self.started_at)),
+                "guardrail_ms": round(1000 * seconds["guardrail"]),
+                **self._guardrail,
                 "glue_ms": round(1000 * seconds["glue"]),
                 "bedrock_ms": round(1000 * seconds["bedrock"]),
                 "athena_ms": round(1000 * seconds["athena"]),

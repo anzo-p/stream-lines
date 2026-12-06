@@ -3,7 +3,9 @@ import * as cdk from 'aws-cdk-lib';
 import * as agentcore from 'aws-cdk-lib/aws-bedrockagentcore';
 import * as ecrAssets from 'aws-cdk-lib/aws-ecr-assets';
 import * as iam from 'aws-cdk-lib/aws-iam';
+import * as logs from 'aws-cdk-lib/aws-logs';
 import * as s3 from 'aws-cdk-lib/aws-s3';
+import * as cr from 'aws-cdk-lib/custom-resources';
 import { Construct } from 'constructs';
 
 interface TugStackProps extends cdk.NestedStackProps {
@@ -35,6 +37,7 @@ export class TugStack extends cdk.NestedStack {
       resource: 'runtime',
       resourceName: runtimeName + '-*'
     });
+
     const role = new iam.Role(this, 'AgentRole', {
       assumedBy: new iam.ServicePrincipal('bedrock-agentcore.amazonaws.com', {
         conditions: {
@@ -43,10 +46,29 @@ export class TugStack extends cdk.NestedStack {
         }
       })
     });
+
     image.repository.grantPull(role);
 
-    role.addToPolicy(
-      new iam.PolicyStatement({
+    const promptScreening = iam.Grant.addToPrincipal({
+      grantee: role,
+      actions: ['bedrock:InvokeGuardrailChecks'],
+      resourceArns: ['*'],
+      conditions: { StringEquals: { 'aws:RequestedRegion': this.region } }
+    });
+
+    const manifest = prefix + '/published/bars_30m';
+    const snapshots = prefix + '/published/bars_30m_partitioned/snapshots';
+    const releases = prefix + '/releases';
+    const results = prefix + '/athena-results';
+    const logGroups = this.formatArn({
+      service: 'logs',
+      resource: 'log-group',
+      resourceName: '/aws/bedrock-agentcore/runtimes/' + runtimeName + '-*',
+      arnFormat: cdk.ArnFormat.COLON_RESOURCE_NAME
+    });
+
+    const statements: iam.PolicyStatementProps[] = [
+      {
         actions: ['bedrock:InvokeModel'],
         resources: [
           this.formatArn({
@@ -56,57 +78,36 @@ export class TugStack extends cdk.NestedStack {
             resourceName: modelId
           })
         ]
-      })
-    );
-    role.addToPolicy(
-      new iam.PolicyStatement({
+      },
+      {
         actions: [
           'athena:StartQueryExecution',
           'athena:GetQueryExecution',
           'athena:GetQueryResults',
           'athena:StopQueryExecution'
         ],
-        resources: [
-          this.formatArn({
-            service: 'athena',
-            resource: 'workgroup',
-            resourceName: workgroupName
-          })
-        ]
-      })
-    );
-    role.addToPolicy(
-      new iam.PolicyStatement({
+        resources: [this.formatArn({ service: 'athena', resource: 'workgroup', resourceName: workgroupName })]
+      },
+      {
         actions: ['glue:GetDatabase', 'glue:GetTable', 'glue:GetPartition', 'glue:GetPartitions'],
         resources: [
           this.formatArn({ service: 'glue', resource: 'catalog' }),
           this.formatArn({ service: 'glue', resource: 'database', resourceName: databaseName }),
           this.formatArn({ service: 'glue', resource: 'table', resourceName: databaseName + '/' + tableName })
         ]
-      })
-    );
-
-    const manifest = prefix + '/published/bars_30m';
-    const snapshots = prefix + '/published/bars_30m_partitioned/snapshots';
-    const releases = prefix + '/releases';
-    const results = prefix + '/athena-results';
-    role.addToPolicy(
-      new iam.PolicyStatement({
+      },
+      {
         actions: ['s3:GetBucketLocation', 's3:ListBucketMultipartUploads'],
         resources: [bucket.bucketArn]
-      })
-    );
-    role.addToPolicy(
-      new iam.PolicyStatement({
+      },
+      {
         actions: ['s3:ListBucket'],
         resources: [bucket.bucketArn],
         conditions: {
           StringLike: { 's3:prefix': [manifest, manifest + '/*', snapshots + '/*', releases + '/*', results + '*'] }
         }
-      })
-    );
-    role.addToPolicy(
-      new iam.PolicyStatement({
+      },
+      {
         actions: ['s3:GetObject'],
         resources: [
           bucket.arnForObjects(manifest + '/manifest.txt'),
@@ -114,30 +115,21 @@ export class TugStack extends cdk.NestedStack {
           // Published manifests can reference Parquet files under either directory name.
           bucket.arnForObjects(releases + '/*/bars_30m/month=*/*.parquet'),
           bucket.arnForObjects(releases + '/*/bars_30m/partition_start=*/*.parquet'),
-          bucket.arnForObjects(releases + '/*/semi_hourly_bar/partition_start=*/*.parquet'),
-          bucket.arnForObjects(results + '/*')
+          bucket.arnForObjects(releases + '/*/semi_hourly_bar/partition_start=*/*.parquet')
         ]
-      })
-    );
-    role.addToPolicy(
-      new iam.PolicyStatement({
-        actions: ['s3:PutObject', 's3:AbortMultipartUpload', 's3:ListMultipartUploadParts'],
+      },
+      {
+        actions: ['s3:GetObject', 's3:PutObject', 's3:AbortMultipartUpload', 's3:ListMultipartUploadParts'],
         resources: [bucket.arnForObjects(results + '/*')]
-      })
-    );
-
-    const logGroups = this.formatArn({
-      service: 'logs',
-      resource: 'log-group',
-      resourceName: '/aws/bedrock-agentcore/runtimes/' + runtimeName + '-*',
-      arnFormat: cdk.ArnFormat.COLON_RESOURCE_NAME
-    });
-    role.addToPolicy(
-      new iam.PolicyStatement({
+      },
+      {
         actions: ['logs:CreateLogGroup', 'logs:DescribeLogStreams', 'logs:CreateLogStream', 'logs:PutLogEvents'],
         resources: [logGroups]
-      })
-    );
+      }
+    ];
+    for (const statement of statements) {
+      role.addToPolicy(new iam.PolicyStatement(statement));
+    }
 
     const runtime = new agentcore.CfnRuntime(this, 'AgentRuntime', {
       agentRuntimeName: runtimeName,
@@ -151,11 +143,38 @@ export class TugStack extends cdk.NestedStack {
         BEDROCK_MODEL_ID: modelId,
         TUG_ATHENA_DATABASE: databaseName,
         TUG_ATHENA_TABLE: tableName,
-        TUG_ATHENA_WORKGROUP: workgroupName
+        TUG_ATHENA_WORKGROUP: workgroupName,
+        TUG_PROMPT_INJECTION_THRESHOLD: process.env.TUG_PROMPT_INJECTION_THRESHOLD ?? '0.6'
       },
       lifecycleConfiguration: { idleRuntimeSessionTimeout: 120, maxLifetime: 900 }
     });
     runtime.node.addDependency(role);
+    promptScreening.applyBefore(runtime);
+
+    const runtimeLogGroupName = `/aws/bedrock-agentcore/runtimes/${runtime.attrAgentRuntimeId}-DEFAULT`;
+    const runtimeLogGroupArn = this.formatArn({
+      service: 'logs',
+      resource: 'log-group',
+      resourceName: runtimeLogGroupName,
+      arnFormat: cdk.ArnFormat.COLON_RESOURCE_NAME
+    });
+    const cleanupLogGroup = new logs.LogGroup(this, 'LogCleanupFunctionLogs', {
+      removalPolicy: cdk.RemovalPolicy.DESTROY,
+      retention: logs.RetentionDays.ONE_WEEK
+    });
+
+    new cr.AwsCustomResource(this, 'DeleteRuntimeLogs', {
+      resourceType: 'Custom::DeleteTugRuntimeLogs',
+      onDelete: {
+        service: 'CloudWatchLogs',
+        action: 'deleteLogGroup',
+        parameters: { logGroupName: runtimeLogGroupName },
+        ignoreErrorCodesMatching: '^ResourceNotFoundException$'
+      },
+      policy: cr.AwsCustomResourcePolicy.fromSdkCalls({ resources: [runtimeLogGroupArn] }),
+      logGroup: cleanupLogGroup,
+      installLatestAwsSdk: false
+    });
 
     this.runtimeArn = runtime.attrAgentRuntimeArn;
   }

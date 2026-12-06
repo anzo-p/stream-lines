@@ -3,6 +3,7 @@ import json
 from botocore.exceptions import BotoCoreError, ClientError
 from flask import g, request
 
+from ..aws.guardrails import GuardrailUnavailable
 from ..deadline import REQUEST_TIMEOUT, RequestDeadlineExceeded
 from ..invocation import Invocation, invocation_logger
 from .validation import INVALID_PROMPT, MAX_BODY_BYTES, read_prompt
@@ -35,6 +36,9 @@ def register_routes(app, *, answer, answer_workers):
         try:
             invocation.outcome, reply = answer_workers.run(answer, prompt, deadline, invocation)
             return reply
+        except GuardrailUnavailable:
+            invocation.outcome = "guardrail_unavailable"
+            return {"error": "Prompt screening is temporarily unavailable. Try again shortly."}, 503
         except RequestDeadlineExceeded:
             invocation.outcome = "timeout"
             return {

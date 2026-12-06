@@ -1,6 +1,7 @@
 import re
 
 from .aws.glue import get_table_metadata
+from .aws.guardrails import PROMPT_INJECTION, GuardrailUnavailable
 from .deadline import require_time_remaining
 from .mc.context import market_data_context
 from .mc.tools import LATEST_VWAP_TOOL, QUERY_BARS_TOOL, market_data_tools
@@ -12,9 +13,13 @@ THINKING = re.compile(r"<thinking\b[^>]*>.*?(?:</thinking\s*>|\Z)", re.IGNORECAS
 
 
 class MarketDataWorkflow:
-    def __init__(self, *, glue, bedrock, bars, logger):
+    def __init__(self, *, glue, bedrock, guardrails, guardrail_threshold, bars, logger):
+        if not 0 < guardrail_threshold <= 1:
+            raise ValueError("TUG_PROMPT_INJECTION_THRESHOLD must be greater than 0 and at most 1.")
         self.glue = glue
         self.bedrock = bedrock
+        self.guardrails = guardrails
+        self.guardrail_threshold = guardrail_threshold
         self.bars = bars
         self.logger = logger
         self.table_name = f"{bars.database}.{bars.table}"
@@ -55,6 +60,21 @@ class MarketDataWorkflow:
 
     def answer(self, prompt, deadline, invocation):
         require_time_remaining(deadline)
+        try:
+            with invocation.measure("guardrail"):
+                score = self.guardrails.prompt_injection_score(prompt)
+        except GuardrailUnavailable as error:
+            invocation.record_guardrail(PROMPT_INJECTION, decision="unavailable", error_code=error.code)
+            raise
+        require_time_remaining(deadline)
+        blocked = score >= self.guardrail_threshold
+        invocation.record_guardrail(PROMPT_INJECTION, decision="block" if blocked else "allow", score=score)
+        if blocked:
+            return "prompt_blocked", {
+                "answer": "I couldn't process that prompt. Try rephrasing it as a market-data question.",
+                "query_ids": [],
+            }
+
         with invocation.measure("glue"):
             columns, partitions = get_table_metadata(self.glue, self.bars.database, self.bars.table)
         instructions = market_data_context(self.table_name, columns, partitions, max_rows=MAX_ROWS)

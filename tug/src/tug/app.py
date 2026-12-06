@@ -6,6 +6,7 @@ from flask import Flask
 
 from .aws.athena import Athena
 from .aws.bedrock import Bedrock
+from .aws.guardrails import Guardrails
 from .deadline import AnswerWorkers
 from .http.api import register_routes
 from .models.semi_hourly_bar.bars import Bars
@@ -33,9 +34,16 @@ def create_app():
         ),
         model_id=os.environ["BEDROCK_MODEL_ID"],
     )
+    guardrails = Guardrails(boto3.client(
+        "bedrock-runtime",
+        region_name=region,
+        config=Config(connect_timeout=2, read_timeout=3, retries={"total_max_attempts": 1}),
+    ))
     workflow = MarketDataWorkflow(
         glue=boto3.client("glue", region_name=region, config=aws_config),
         bedrock=bedrock,
+        guardrails=guardrails,
+        guardrail_threshold=float(os.environ.get("TUG_PROMPT_INJECTION_THRESHOLD", "0.6")),
         bars=bars,
         logger=app.logger,
     )
