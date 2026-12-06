@@ -87,6 +87,7 @@ export class TugStack extends cdk.NestedStack {
     );
 
     const manifest = prefix + '/published/bars_30m';
+    const snapshots = prefix + '/published/bars_30m_partitioned/snapshots';
     const releases = prefix + '/releases';
     const results = prefix + '/athena-results';
     role.addToPolicy(
@@ -100,7 +101,7 @@ export class TugStack extends cdk.NestedStack {
         actions: ['s3:ListBucket'],
         resources: [bucket.bucketArn],
         conditions: {
-          StringLike: { 's3:prefix': [manifest + '*', releases + '/*', results + '*'] }
+          StringLike: { 's3:prefix': [manifest, manifest + '/*', snapshots + '/*', releases + '/*', results + '*'] }
         }
       })
     );
@@ -109,7 +110,9 @@ export class TugStack extends cdk.NestedStack {
         actions: ['s3:GetObject'],
         resources: [
           bucket.arnForObjects(manifest + '/manifest.txt'),
+          bucket.arnForObjects(snapshots + '/*/partition_start=*/manifest.txt'),
           bucket.arnForObjects(releases + '/*/bars_30m/month=*/*.parquet'),
+          bucket.arnForObjects(releases + '/*/bars_30m/partition_start=*/*.parquet'),
           bucket.arnForObjects(results + '/*')
         ]
       })

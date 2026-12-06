@@ -25,6 +25,7 @@ class Invocation:
         self._active_call = None
         self._bedrock_calls = 0
         self._stop_reason = None
+        self._submitted_sql = set()
         self._queries = {}
 
     @contextmanager
@@ -44,6 +45,12 @@ class Invocation:
     def record_stop_reason(self, reason):
         with self._lock:
             self._stop_reason = reason
+
+    def submit_sql(self, sql):
+        with self._lock:
+            if sql in self._submitted_sql:
+                raise ValueError("Tug already submitted this SQL. Change the query before retrying.")
+            self._submitted_sql.add(sql)
 
     def record_query(self, query_id, bytes_scanned=None):
         with self._lock:

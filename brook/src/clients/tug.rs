@@ -1,40 +1,50 @@
 use std::{sync::Arc, time::Duration};
 
+use aws_lc_rs::hmac;
 use aws_sdk_bedrockagentcore::{Client, error::ProvideErrorMetadata, primitives::Blob};
 use serde::{Deserialize, Serialize};
 use tokio::{
     sync::Semaphore,
-    time::{Instant, timeout},
+    time::{Instant, sleep, timeout},
 };
 use tracing::{info, warn};
+
+use crate::auth::AuthenticatedUser;
 
 const MAX_REPLY_BYTES: usize = 64 * 1024;
 const MAX_IN_FLIGHT: usize = 32;
 const TUG_TIMEOUT: Duration = Duration::from_secs(180);
+const SESSION_START_RETRY_DELAYS_MS: [u64; 6] = [100, 200, 400, 800, 1600, 3200];
 
 #[derive(Clone)]
 pub struct InsightsChat {
     client: Client,
     runtime_arn: Arc<str>,
+    session_key: Arc<hmac::Key>,
     slots: Arc<Semaphore>,
 }
 
 impl InsightsChat {
-    pub fn new(client: Client, runtime_arn: String) -> Self {
+    pub fn new(client: Client, runtime_arn: String, session_key: hmac::Key) -> Self {
         Self {
             client,
             runtime_arn: runtime_arn.into(),
+            session_key: Arc::new(session_key),
             slots: Arc::new(Semaphore::new(MAX_IN_FLIGHT)),
         }
     }
 
-    pub(crate) async fn invoke(&self, prompt: &str) -> Result<MarketDataReply, TugError> {
+    pub(crate) async fn invoke(
+        &self,
+        user: &AuthenticatedUser,
+        prompt: &str,
+    ) -> Result<MarketDataReply, TugError> {
         let _permit = self.slots.try_acquire().map_err(|_| TugError::Busy)?;
         let started = Instant::now();
         let mut response_headers_ms = None;
         let result = timeout(
             TUG_TIMEOUT,
-            self.invoke_runtime(prompt, started, &mut response_headers_ms),
+            self.invoke_runtime(user, prompt, started, &mut response_headers_ms),
         )
         .await
         .unwrap_or(Err(TugError::Timeout));
@@ -58,31 +68,42 @@ impl InsightsChat {
 
     async fn invoke_runtime(
         &self,
+        user: &AuthenticatedUser,
         prompt: &str,
         started: Instant,
         response_headers_ms: &mut Option<u128>,
     ) -> Result<MarketDataReply, TugError> {
         let payload = serde_json::to_vec(&TugPrompt { prompt }).map_err(|_| TugError::Encode)?;
-        let mut output = self
+        let request = self
             .client
             .invoke_agent_runtime()
             .agent_runtime_arn(self.runtime_arn.as_ref())
+            .runtime_session_id(session_id(&self.session_key, user))
             .content_type("application/json")
             .accept("application/json")
-            .payload(Blob::new(payload))
-            .send()
-            .await
-            .map_err(|error| {
-                let code = error
-                    .as_service_error()
-                    .and_then(ProvideErrorMetadata::code)
-                    .unwrap_or("transport");
-                if code == "ThrottlingException" {
-                    TugError::Throttled
-                } else {
-                    TugError::InvocationFailed(code.to_owned())
+            .payload(Blob::new(payload));
+        let mut retry_delays = SESSION_START_RETRY_DELAYS_MS.into_iter();
+        let mut output = loop {
+            match request.clone().send().await {
+                Ok(output) => break output,
+                Err(error) => {
+                    let code = error
+                        .as_service_error()
+                        .and_then(ProvideErrorMetadata::code)
+                        .unwrap_or("transport");
+                    if code == "RetryableConflictException"
+                        && let Some(delay) = retry_delays.next()
+                    {
+                        sleep(Duration::from_millis(delay)).await;
+                        continue;
+                    }
+                    return Err(match code {
+                        "ThrottlingException" => TugError::Throttled,
+                        _ => TugError::InvocationFailed(code.to_owned()),
+                    });
                 }
-            })?;
+            }
+        };
 
         *response_headers_ms = Some(started.elapsed().as_millis());
         let mut body = Vec::new();
@@ -96,6 +117,16 @@ impl InsightsChat {
 
         serde_json::from_slice(&body).map_err(|_| TugError::InvalidReply)
     }
+}
+
+fn session_id(key: &hmac::Key, user: &AuthenticatedUser) -> String {
+    let mut tag = hmac::Context::with_key(key);
+    tag.update(b"brook-tug-session-v1");
+    // Length-prefix the issuer so each issuer and subject pair has a unique encoding.
+    tag.update(&(user.issuer.len() as u64).to_be_bytes());
+    tag.update(user.issuer.as_bytes());
+    tag.update(user.subject.as_bytes());
+    hex::encode(tag.sign())
 }
 
 pub(crate) enum TugError {
@@ -139,6 +170,22 @@ pub(crate) struct MarketDataReply {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn session_ids_scope_subjects_to_their_issuer_and_session_key() {
+        let key = hmac::Key::new(hmac::HMAC_SHA256, &[1; 32]);
+        let same_key = hmac::Key::new(hmac::HMAC_SHA256, &[1; 32]);
+        let different_key = hmac::Key::new(hmac::HMAC_SHA256, &[2; 32]);
+        let mut user = AuthenticatedUser {
+            issuer: "https://first.test".into(),
+            subject: "user-1".into(),
+        };
+        let session = session_id(&key, &user);
+        assert_eq!(session, session_id(&same_key, &user));
+        assert_ne!(session, session_id(&different_key, &user));
+        user.issuer = "https://second.test".into();
+        assert_ne!(session, session_id(&key, &user));
+    }
 
     #[test]
     fn forwards_the_public_reply_fields() {

@@ -4,7 +4,7 @@
   <img src="docs/tug.png" alt="Brook image" />
 </div>
 
-Tug is a definition to an AI Agent in AWS Bedrock AgentCore.
+Tug is an AI Agent for AWS Bedrock AgentCore that uses our own data from InfluxDb as its context, though a parquet-athena setup.
 
 ## Run locally
 

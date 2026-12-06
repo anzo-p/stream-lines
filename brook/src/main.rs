@@ -6,6 +6,7 @@ mod http;
 use std::{env, fs, net::SocketAddr, sync::Arc};
 
 use anyhow::{Context, Result, ensure};
+use aws_lc_rs::{hmac, rand::SystemRandom};
 use tokio::net::TcpListener;
 use tracing::info;
 use tracing_subscriber::EnvFilter;
@@ -60,6 +61,7 @@ async fn main() -> Result<()> {
             Some(clients::tug::InsightsChat::new(
                 aws_sdk_bedrockagentcore::Client::new(&aws),
                 runtime_arn,
+                tug_session_key()?,
             ))
         }
         Err(env::VarError::NotPresent) => None,
@@ -77,6 +79,21 @@ async fn main() -> Result<()> {
     );
     http::serve(listener, chat, tug, authorizer, shutdown_signal()).await?;
     Ok(())
+}
+
+fn tug_session_key() -> Result<hmac::Key> {
+    let value = match env::var("BROOK_TUG_SESSION_KEY") {
+        Ok(value) => value,
+        Err(env::VarError::NotPresent) => {
+            return hmac::Key::generate(hmac::HMAC_SHA256, &SystemRandom::new())
+                .context("generate Brook's Tug session key");
+        }
+        Err(error) => return Err(error).context("read BROOK_TUG_SESSION_KEY"),
+    };
+    let mut key = [0; 32];
+    hex::decode_to_slice(value, &mut key)
+        .context("BROOK_TUG_SESSION_KEY must be 32 bytes encoded as hex")?;
+    Ok(hmac::Key::new(hmac::HMAC_SHA256, &key))
 }
 
 async fn shutdown_signal() {

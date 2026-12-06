@@ -59,12 +59,154 @@ fn bearer_token(headers: &HeaderMap) -> Option<&str> {
 
 async fn require_chat_access(
     State(authorizer): State<Arc<Authorizer>>,
-    request: Request,
+    mut request: Request,
     next: Next,
 ) -> Result<Response, HttpError> {
     let token = bearer_token(request.headers()).ok_or(AppError::Unauthorized)?;
-    authorizer
+    let user = authorizer
         .authorize(token, CHAT_SCOPE)
         .map_err(AppError::from)?;
+    request.extensions_mut().insert(user);
     Ok(next.run(request).await)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use aws_lc_rs::hmac;
+    use aws_sdk_bedrockagentcore::{
+        config::{BehaviorVersion, Config, Credentials, Region},
+        primitives::SdkBody,
+    };
+    use aws_smithy_runtime_api::client::{
+        http::{HttpConnector, HttpConnectorFuture, SharedHttpConnector, http_client_fn},
+        orchestrator::{HttpRequest, HttpResponse},
+    };
+    use axum::body::Body;
+    use tower::ServiceExt;
+
+    use crate::auth::tests::{
+        AUDIENCE, CLIENT_ID, ISSUER, OTHER_USER_TOKEN, PUBLIC_KEY, REFRESHED_TOKEN, TOKEN,
+    };
+
+    use super::*;
+
+    #[derive(Clone, Debug, Default)]
+    struct AgentCoreFixture(Arc<Mutex<Vec<String>>>);
+
+    impl HttpConnector for AgentCoreFixture {
+        fn call(&self, request: HttpRequest) -> HttpConnectorFuture {
+            let mut sessions = self.0.lock().unwrap();
+            sessions.push(
+                request
+                    .headers()
+                    .get("x-amzn-bedrock-agentcore-runtime-session-id")
+                    .expect("Brook supplies a session ID")
+                    .to_owned(),
+            );
+            let mut response = if sessions.len() == 1 {
+                let mut conflict = HttpResponse::new(
+                    409.try_into().unwrap(),
+                    SdkBody::from(r#"{"message":"Session is starting"}"#),
+                );
+                conflict
+                    .headers_mut()
+                    .insert("x-amzn-errortype", "RetryableConflictException");
+                conflict
+            } else {
+                HttpResponse::new(
+                    200.try_into().unwrap(),
+                    SdkBody::from(r#"{"answer":"Fixture answer","query_ids":[]}"#),
+                )
+            };
+            response
+                .headers_mut()
+                .insert("content-type", "application/json");
+            HttpConnectorFuture::ready(Ok(response))
+        }
+    }
+
+    #[tokio::test]
+    async fn reuses_tug_sessions_for_refreshed_tokens_and_isolates_users() {
+        let fixture = AgentCoreFixture::default();
+        let connector = fixture.clone();
+        let client = aws_sdk_bedrockagentcore::Client::from_conf(
+            Config::builder()
+                .behavior_version(BehaviorVersion::latest())
+                .region(Region::new("eu-north-1"))
+                .credentials_provider(Credentials::new(
+                    "fixture-key",
+                    "fixture-secret",
+                    None,
+                    None,
+                    "test",
+                ))
+                .http_client(http_client_fn(move |_, _| {
+                    SharedHttpConnector::new(connector.clone())
+                }))
+                .build(),
+        );
+        let tug = InsightsChat::new(
+            client,
+            "arn:aws:bedrock-agentcore:eu-north-1:123456789012:runtime/tug_test-a1b2c3d4e5".into(),
+            hmac::Key::new(hmac::HMAC_SHA256, &[1; 32]),
+        );
+        let direct_connector = fixture.clone();
+        let bedrock = BedrockChat::new(
+            aws_sdk_bedrockruntime::Client::from_conf(
+                aws_sdk_bedrockruntime::Config::builder()
+                    .behavior_version(BehaviorVersion::latest())
+                    .region(Region::new("eu-north-1"))
+                    .http_client(http_client_fn(move |_, _| {
+                        SharedHttpConnector::new(direct_connector.clone())
+                    }))
+                    .build(),
+            ),
+            "fixture-model".into(),
+        );
+        let authorizer =
+            Authorizer::new(PUBLIC_KEY, ISSUER, AUDIENCE, CLIENT_ID.to_owned()).unwrap();
+        let app = router(bedrock, Some(tug), Arc::new(authorizer));
+        let send = |token: Option<&str>, body: &'static str| {
+            let mut request = axum::http::Request::post("/v1/market-data/chat")
+                .header(header::CONTENT_TYPE, "application/json");
+            if let Some(token) = token {
+                request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
+            }
+            app.clone().oneshot(request.body(Body::from(body)).unwrap())
+        };
+        let prompt = r#"{"prompt":"Test question"}"#;
+        assert_eq!(
+            send(None, prompt).await.unwrap().status(),
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            send(
+                Some(TOKEN),
+                r#"{"prompt":"Test question","runtimeSessionId":"client-chosen"}"#
+            )
+            .await
+            .unwrap()
+            .status(),
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        for token in [TOKEN, REFRESHED_TOKEN, OTHER_USER_TOKEN] {
+            assert_eq!(
+                send(Some(token), prompt).await.unwrap().status(),
+                StatusCode::OK
+            );
+        }
+
+        let sessions = fixture.0.lock().unwrap();
+        assert_eq!(sessions.len(), 4);
+        assert_eq!(sessions[0].len(), 64);
+        assert!(sessions[0].bytes().all(|byte| byte.is_ascii_hexdigit()));
+        assert_eq!(
+            sessions[0], sessions[1],
+            "the conflict retries the same session"
+        );
+        assert_eq!(sessions[0], sessions[2], "token refresh keeps the session");
+        assert_ne!(sessions[0], sessions[3], "users have separate sessions");
+    }
 }

@@ -1,5 +1,5 @@
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     extract::{State, rejection::JsonRejection},
     http::header,
     response::{IntoResponse, Response},
@@ -7,7 +7,7 @@ use axum::{
 };
 use serde::Deserialize;
 
-use crate::{app_error::AppError, clients::tug::InsightsChat};
+use crate::{app_error::AppError, auth::AuthenticatedUser, clients::tug::InsightsChat};
 
 use super::error_response::HttpError;
 
@@ -27,6 +27,7 @@ struct MarketDataRequest {
 
 async fn reply(
     State(tug): State<Option<InsightsChat>>,
+    Extension(user): Extension<AuthenticatedUser>,
     payload: Result<Json<MarketDataRequest>, JsonRejection>,
 ) -> Result<Response, HttpError> {
     let tug = tug.ok_or(AppError::TugNotConfigured)?;
@@ -36,6 +37,9 @@ async fn reply(
     if request.prompt.trim().is_empty() || request.prompt.chars().count() > MAX_PROMPT_CHARS {
         return Err(AppError::InvalidPrompt(MAX_PROMPT_CHARS).into());
     }
-    let reply = tug.invoke(&request.prompt).await.map_err(AppError::from)?;
+    let reply = tug
+        .invoke(&user, &request.prompt)
+        .await
+        .map_err(AppError::from)?;
     Ok(([(header::CACHE_CONTROL, "no-store")], Json(reply)).into_response())
 }

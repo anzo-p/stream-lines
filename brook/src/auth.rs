@@ -7,8 +7,15 @@ pub struct Authorizer {
     client_id: String,
 }
 
+#[derive(Clone)]
+pub(crate) struct AuthenticatedUser {
+    pub(crate) issuer: String,
+    pub(crate) subject: String,
+}
+
 #[derive(Deserialize)]
 struct AccessClaims {
+    iss: String,
     sub: String,
     client_id: String,
     token_use: String,
@@ -44,7 +51,11 @@ impl Authorizer {
         })
     }
 
-    pub(crate) fn authorize(&self, token: &str, required_scope: &str) -> Result<(), AuthError> {
+    pub(crate) fn authorize(
+        &self,
+        token: &str,
+        required_scope: &str,
+    ) -> Result<AuthenticatedUser, AuthError> {
         let claims = decode::<AccessClaims>(token, &self.key, &self.validation)
             .map_err(|_| AuthError::InvalidToken)?
             .claims;
@@ -61,38 +72,63 @@ impl Authorizer {
         {
             return Err(AuthError::InsufficientScope);
         }
-        Ok(())
+        Ok(AuthenticatedUser {
+            issuer: claims.iss,
+            subject: claims.sub,
+        })
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    const ISSUER: &str = "https://brook.test";
-    const AUDIENCE: &str = "https://brook.test/api";
-    const CLIENT_ID: &str = "brook-test";
-    // The token was signed with a disposable test key.
-    const PUBLIC_KEY: &[u8] = br"-----BEGIN PUBLIC KEY-----
-MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwNT7CfqUYd4WqwFKf7QR
-S/XvXXJTmU07zP6yjV979LF70Euf5FYsnH2uyY7xyyMGT0CWcyfMRSwUYj7jTtlj
-2hrOBqa8j4SXWvfTUykkwzTi36lP+BAGB1g6ef3PPdjXLjhB52Z2fU3fmefa0VgT
-B5xyCtCw0cnZAPyuIEU/d/jDuVDyKcBsQ40K4w8dPmb0eLg2jTzW2AunrYTmLITf
-VNSRs7ShH2m0xqyS7ItJg9sGdaTX7Ak7xUzXGCeIQgg+eaPBO221wvDNR2sDxbSy
-YnfQ4gkIL6AfesvFp4dVF5cyQuNJs6okeguz3j1tDR996dJRrLmYrHLlm9ncQdbM
-lwIDAQAB
+    pub(crate) const ISSUER: &str = "https://brook.test";
+    pub(crate) const AUDIENCE: &str = "https://brook.test/api";
+    pub(crate) const CLIENT_ID: &str = "brook-test";
+    // The test tokens were signed with a disposable key.
+    pub(crate) const PUBLIC_KEY: &[u8] = br"-----BEGIN PUBLIC KEY-----
+MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA1GPmJtnERnr5vzrE/oL/
+u/GiFGV4MeG91qfQp29F0ItubzfMabCuS8rLznoJB7oePr0YIgGmU6CASVDIblc3
+KTtviguT1SyrCOyMEexFvX9hZrfLRccVhv8vnYt9oytKpRPNR0YWmIjnYgC63u6O
+v+28dKtz3dU74H+pL5IACBSedNrPgH03sU1xQAJHyKc6nFeUx7potGEN8uu541Qi
+0csKaWsc+ZBdONkkJXP0TiVMuNqNOf8JpOqhs6FB4a0tlalFSTb8KLhtN30OJyYG
+E9NfWY/ytdeoNOI2K5llW2rOcaecj7mcZxDxtgY6spP5vh7IooUEg1sQLVGpQDRW
+DQIDAQAB
 -----END PUBLIC KEY-----
 ";
-    const TOKEN: &str = concat!(
+    pub(crate) const TOKEN: &str = concat!(
         "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJodHRwczovL2Jyb29rLnRlc3QiLCJ",
         "hdWQiOiJodHRwczovL2Jyb29rLnRlc3QvYXBpIiwiY2xpZW50X2lkIjoiYnJvb2stdGVzdCIsInN",
         "1YiI6InRlc3Qtc3ViamVjdCIsInRva2VuX3VzZSI6ImFjY2VzcyIsInNjb3BlIjoiYnJvb2svY2h",
-        "hdCBicm9vay9yZWFkIiwiZXhwIjo0MTAyNDQ0ODAwfQ.G9cIragr5mUSdssTixj4Wtvl6eXgLsG2",
-        "aF6Qru15P0wEifLzd2HdhBjr-dYvxNa9ad0k8gEf8JtsXRu7qyAXVoWKJO07RU-OpthYHUzlwm2g",
-        "dclJZ1GiLbJ6Hczvyvei4k8O1kq3pX6eZSpTi1OBs7F5-gK7GbaPUOEKjcbP3Z3eGp5n2ynBYer1",
-        "m4e6WWzb7LF91tpwyYL7SlF884tmtjr1HM9mv6Po85h0_hKa6KRme7GN12StQ5uxad5CwMubg2IL",
-        "quSux8_MSWlO7EGp2hgXJo2Aq4tIMRce9qmcrsWl_RQj8g0SwrHfkFX0UumZVopglK5l99FnfzJs",
-        "UVY-MQ",
+        "hdCBicm9vay9yZWFkIiwiZXhwIjo0MTAyNDQ0ODAwfQ.09_tMPnPKGNl4Jpv_6HY36mgtKHRgesL",
+        "89cljigirgf9WNcAvcVHrW_J2JC_hUtcd9fc2JzFqIJZj4Z7FkMMLGvjhienpL5Kx_GBFga60s4W",
+        "tjW2tSBk9gRBNpqc7M5gj7F2g_-vS-HiC4m4SKGTCkmfR52p-iLZySRTMNFr-u46r6qnssXSn6zR",
+        "d8eTn0ftaqXF-TRUeU22BiWtK_t3Q2pcAJYX5YZ2HyJO6udRbbNED3ck4delaHOyv0XvEEE4q2Az",
+        "hdVWoUgn5S7sYTFJCBiHMxatkUJxbHvs9GnkA-X2oqTvUBX5Jd1kYkLbeGwhOdPmLJ0ie6oZhh1D",
+        "OA87Fg",
+    );
+    pub(crate) const REFRESHED_TOKEN: &str = concat!(
+        "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJodHRwczovL2Jyb29rLnRlc3QiLCJ",
+        "hdWQiOiJodHRwczovL2Jyb29rLnRlc3QvYXBpIiwiY2xpZW50X2lkIjoiYnJvb2stdGVzdCIsInN",
+        "1YiI6InRlc3Qtc3ViamVjdCIsInRva2VuX3VzZSI6ImFjY2VzcyIsInNjb3BlIjoiYnJvb2svY2h",
+        "hdCBicm9vay9yZWFkIiwiZXhwIjo0MTAyNTMxMjAwfQ.acdZPwV9nj4quQSYEnn-bYKrp_WvkCfs",
+        "qGtblxjWY7x1pAuO5uiBEA0uM3pYs4gjV_-7TrLZb6MUrpQZY6NcO3jxeUf59Zo184nG9VvWGcGb",
+        "j3lfQ6U-eyfAbQT86KKQ_TxPa_QfhSFeXm8H4n0zB-alYXi8vzGKtDMcu_p-Q8h4W5GO2cKBZPGN",
+        "t8-mGR4pv4w1B1REoL5OGEhnojBxcWbcjSKtbPcnpY4tP-OGvHJORWZAbLbgtpI8sKG9sT06U9TC",
+        "xzB-NmlImn6XFcGmiM8tJObzc31zwjRZxKNFhyoTtdU0g4OYe5p8KH2rpHwMU1-dkaxKkwFceTT3",
+        "h4TDiA",
+    );
+    pub(crate) const OTHER_USER_TOKEN: &str = concat!(
+        "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJodHRwczovL2Jyb29rLnRlc3QiLCJ",
+        "hdWQiOiJodHRwczovL2Jyb29rLnRlc3QvYXBpIiwiY2xpZW50X2lkIjoiYnJvb2stdGVzdCIsInN",
+        "1YiI6ImFub3RoZXItdGVzdC1zdWJqZWN0IiwidG9rZW5fdXNlIjoiYWNjZXNzIiwic2NvcGUiOiJ",
+        "icm9vay9jaGF0IGJyb29rL3JlYWQiLCJleHAiOjQxMDI0NDQ4MDB9.dbkoJJHBbmuxBc9s_ibPa7",
+        "rqdZLFY3Y8WN-qMaHeW7SRp937uayHGDweTE4W59V70lH_B8lBtXfOqvC7oZvYvxGYrYJi2om_Tf",
+        "vkE7UgKA3-wyPvlGvRxQCC-a22IrnnASjzOSg2wCotJhSYkAvNiR_BqKLcD_QK1i9UjK4RWhn6zR",
+        "5eRYLBEwKhNGFi0tfeQ33iVqlbXk7jxYmPtCuwusSZq3klmY29Si4IXeADJFDZSenWLNQDw2GbRR",
+        "TmFUNAR1plJt4oKgrUNtP4GvOWOukUxPMY6Hx0G3oQ47OR7nMiD7KxtFtUBB9FfPUmD33blAK-cy",
+        "aGNS2jZQQzExtHMg",
     );
 
     #[test]
@@ -100,7 +136,11 @@ lwIDAQAB
         let authorizer =
             Authorizer::new(PUBLIC_KEY, ISSUER, AUDIENCE, CLIENT_ID.to_owned()).unwrap();
 
-        assert!(authorizer.authorize(TOKEN, "brook/chat").is_ok());
+        let user = authorizer
+            .authorize(TOKEN, "brook/chat")
+            .unwrap_or_else(|_| panic!("the signed token should be authorized"));
+        assert_eq!(user.issuer, ISSUER);
+        assert_eq!(user.subject, "test-subject");
         assert!(matches!(
             authorizer.authorize(TOKEN, "brook/cha"),
             Err(AuthError::InsufficientScope)

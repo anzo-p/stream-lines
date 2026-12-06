@@ -70,9 +70,31 @@ class AthenaBars:
         self.workgroup = workgroup
         self.logger = logger
 
+    def latest_regular_bar_vwap(self, ticker, latest_partition, deadline, invocation):
+        if not isinstance(ticker, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,14}", ticker):
+            raise ValueError("Provide one ticker symbol, such as NVDA.")
+        ticker = ticker.upper()
+        base = (
+            "SELECT market_timestamp, MIN(volume_weighted_avg_price) AS vwap, "
+            "MAX(volume_weighted_avg_price) AS max_vwap "
+            f"FROM {self.database}.{self.table} "
+            f"WHERE ticker = '{ticker}' AND regular_trading_hours = true"
+        )
+        newest = " GROUP BY market_timestamp ORDER BY market_timestamp DESC LIMIT 1"
+        if latest_partition is not None:
+            result = self.query_bars(
+                f"{base} AND partition_start = '{latest_partition.isoformat()}'{newest}",
+                deadline,
+                invocation,
+            )
+            if result.get("rows") or "error" in result:
+                return ticker, result
+        return ticker, self.query_bars(base + newest, deadline, invocation)
+
     def query_bars(self, sql, deadline, invocation):
         validated_sql = read_only_sql(sql, self.database, self.table)
         require_time_remaining(deadline)
+        invocation.submit_sql(validated_sql)
         execution_id = self.client.start_query_execution(
             QueryString=validated_sql,
             QueryExecutionContext={"Catalog": CATALOG, "Database": self.database},
@@ -115,10 +137,13 @@ class AthenaBars:
             reason = status.get("StateChangeReason", state)
             summary = "Athena cancelled the query." if state == "CANCELLED" else "The Athena query failed."
             code, _, _ = reason.partition(":")
+            if "AmazonS3Exception" in reason and "AccessDenied" in reason:
+                summary = "Athena was denied access to the data in S3."
+                code = "S3_ACCESS_DENIED"
             return {
                 "error": reason[:1000],
                 "failure_summary": summary,
-                "failure_code": code if re.fullmatch(r"[A-Z][A-Z_]{1,63}", code) else state,
+                "failure_code": code if re.fullmatch(r"[A-Z][A-Z0-9_]{1,63}", code) else state,
                 "query_id": execution_id,
             }
 
