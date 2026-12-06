@@ -9,7 +9,9 @@ def get_table_metadata(client, database, name):
 
 
 def partition_projection(table):
-    key = next((key for key in table.get("PartitionKeys", ()) if key["Name"] == PARTITION_KEY), None)
+    key = next(
+        (key for key in table.get("PartitionKeys", ()) if key["Name"] == PARTITION_KEY), None
+    )
     if key is None:
         return None
 
@@ -23,7 +25,9 @@ def partition_projection(table):
     ):
         return BarPartitions()
     try:
-        first, last = (parse_iso_date(bound.strip()) for bound in settings[prefix + "range"].split(","))
+        first, last = (
+            parse_iso_date(bound.strip()) for bound in settings[prefix + "range"].split(",")
+        )
         interval = int(settings[prefix + "interval"])
         unit = settings[prefix + "interval.unit"]
     except (KeyError, ValueError):

@@ -91,7 +91,11 @@ def _literal_day(expression, name):
     expression = expression.unnest()
     if name == PARTITION_KEY:
         return (parse_iso_date(expression.this), True) if expression.is_string else None
-    if not isinstance(expression, exp.Cast) or not expression.this.is_string or expression.to.expressions:
+    if (
+        not isinstance(expression, exp.Cast)
+        or not expression.this.is_string
+        or expression.to.expressions
+    ):
         return None
     kind = expression.to.this
     value = expression.this.this
@@ -131,7 +135,11 @@ def _bounds(predicate, name, alias, single_source):
         )
 
     try:
-        if isinstance(predicate, exp.Between) and not predicate.args.get("symmetric") and column(predicate.this):
+        if (
+            isinstance(predicate, exp.Between)
+            and not predicate.args.get("symmetric")
+            and column(predicate.this)
+        ):
             low = _literal_day(predicate.args["low"], name)
             high = _literal_day(predicate.args["high"], name)
             return (low[0], high[0]) if low is not None and high is not None else None
@@ -146,7 +154,9 @@ def _bounds(predicate, name, alias, single_source):
                 literal = _literal_day(predicate.expression, name)
             elif column(predicate.expression):
                 literal = _literal_day(predicate.this, name)
-                kind = {exp.LT: exp.GT, exp.LTE: exp.GTE, exp.GT: exp.LT, exp.GTE: exp.LTE}.get(kind, kind)
+                kind = {exp.LT: exp.GT, exp.LTE: exp.GTE, exp.GT: exp.LT, exp.GTE: exp.LTE}.get(
+                    kind, kind
+                )
             else:
                 return None
             if literal is not None:
@@ -168,19 +178,27 @@ def _bounds(predicate, name, alias, single_source):
 def _is_dated(predicate, timestamp_names):
     predicate = predicate.unnest()
     if isinstance(predicate, exp.And):
-        return _is_dated(predicate.this, timestamp_names) or _is_dated(predicate.expression, timestamp_names)
+        return _is_dated(predicate.this, timestamp_names) or _is_dated(
+            predicate.expression, timestamp_names
+        )
     if isinstance(predicate, exp.Or):
-        return _is_dated(predicate.this, timestamp_names) and _is_dated(predicate.expression, timestamp_names)
+        return _is_dated(predicate.this, timestamp_names) and _is_dated(
+            predicate.expression, timestamp_names
+        )
     if isinstance(predicate, exp.Not):
-        return isinstance(predicate.this.unnest(), COMPARISONS) and _is_dated(predicate.this, timestamp_names)
+        return isinstance(predicate.this.unnest(), COMPARISONS) and _is_dated(
+            predicate.this, timestamp_names
+        )
     if not isinstance(predicate, DATE_PREDICATES):
         return False
     if isinstance(predicate, COMPARISONS) and all(
-        isinstance(operand.unnest(), exp.Column) for operand in (predicate.this, predicate.expression)
+        isinstance(operand.unnest(), exp.Column)
+        for operand in (predicate.this, predicate.expression)
     ):
         return False
     return any(
-        column.name.lower() in timestamp_names for column in find_all_in_scope(predicate, exp.Column)
+        column.name.lower() in timestamp_names
+        for column in find_all_in_scope(predicate, exp.Column)
     )
 
 
@@ -189,7 +207,9 @@ def _enforce_partition_filters(scopes, partitions):
     timestamp_names = {TIMESTAMP}
     for scope, _ in scopes:
         for value in scope.expression.args.get("expressions", ()):
-            if isinstance(value, exp.Alias) and any(_column(value.this, name) for name in timestamp_names):
+            if isinstance(value, exp.Alias) and any(
+                _column(value.this, name) for name in timestamp_names
+            ):
                 timestamp_names.add(value.alias.lower())
 
     dated_query = False
@@ -198,18 +218,30 @@ def _enforce_partition_filters(scopes, partitions):
         query = scope.expression
         where = query.args.get("where")
         filters = [where.this] if where is not None else []
-        filters.extend(join.args["on"] for join in query.args.get("joins", ()) if join.args.get("on"))
+        filters.extend(
+            join.args["on"] for join in query.args.get("joins", ()) if join.args.get("on")
+        )
         filters.extend(
             node.expression.this if isinstance(node.expression, exp.Where) else node.expression
             for node in find_all_in_scope(query, exp.Filter)
         )
-        dated_query = dated_query or any(_is_dated(predicate, timestamp_names) for predicate in filters)
+        dated_query = dated_query or any(
+            _is_dated(predicate, timestamp_names) for predicate in filters
+        )
         single_source = len(scope.selected_sources) == 1
         for alias, source in scans.items():
-            explicit = _bounds(where.this, PARTITION_KEY, alias, single_source) if where is not None else None
-            bounds = _bounds(where.this, TIMESTAMP, alias, single_source) if where is not None else None
+            explicit = (
+                _bounds(where.this, PARTITION_KEY, alias, single_source)
+                if where is not None
+                else None
+            )
+            bounds = (
+                _bounds(where.this, TIMESTAMP, alias, single_source) if where is not None else None
+            )
             if partitions.first is not None and bounds is not None and any(bounds):
-                lower, upper = [partitions.start_of(day) if day is not None else None for day in bounds]
+                lower, upper = [
+                    partitions.start_of(day) if day is not None else None for day in bounds
+                ]
                 if explicit is not None:
                     first = max(lower or partitions.first, partitions.first)
                     last = min(upper or partitions.latest, partitions.latest)
@@ -230,13 +262,17 @@ def _enforce_partition_filters(scopes, partitions):
                 else:
                     if lower is not None:
                         query.where(
-                            exp.GTE(this=column.copy(), expression=exp.Literal.string(lower.isoformat())),
-                            append=True, copy=False,
+                            exp.GTE(
+                                this=column.copy(), expression=exp.Literal.string(lower.isoformat())
+                            ),
+                            append=True,
+                            copy=False,
                         )
                     if upper is not None:
                         query.where(
                             exp.LTE(this=column, expression=exp.Literal.string(upper.isoformat())),
-                            append=True, copy=False,
+                            append=True,
+                            copy=False,
                         )
             elif explicit is None or not any(explicit):
                 unpruned_scan = True

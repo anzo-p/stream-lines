@@ -14,7 +14,16 @@ THINKING = re.compile(r"<thinking\b[^>]*>.*?(?:</thinking\s*>|\Z)", re.IGNORECAS
 
 class MarketDataWorkflow:
     def __init__(
-        self, *, glue, bedrock, guardrails, guardrail_threshold, max_query_attempts, max_model_turns, bars, logger,
+        self,
+        *,
+        glue,
+        bedrock,
+        guardrails,
+        guardrail_threshold,
+        max_query_attempts,
+        max_model_turns,
+        bars,
+        logger,
     ):
         if not 0 < guardrail_threshold <= 1:
             raise ValueError("TUG_PROMPT_INJECTION_THRESHOLD must be greater than 0 and at most 1.")
@@ -47,23 +56,34 @@ class MarketDataWorkflow:
         ticker = tool.arguments.get("ticker")
         try:
             with invocation.measure("athena"):
-                ticker, result = self.bars.latest_regular_bar_vwap(ticker, latest_partition, deadline, invocation)
+                ticker, result = self.bars.latest_regular_bar_vwap(
+                    ticker, latest_partition, deadline, invocation
+                )
         except ValueError as error:
             return "no_evidence", {"answer": str(error), "query_ids": []}
         if "error" in result:
             failure = self._query_failure(result, invocation)
-            return "no_evidence", {"answer": f"I couldn't verify an answer. {failure}", "query_ids": []}
+            return "no_evidence", {
+                "answer": f"I couldn't verify an answer. {failure}",
+                "query_ids": [],
+            }
 
         query_ids = [result["query_id"]]
         if not result["rows"]:
-            return "no_data", {"answer": f"No regular-session bars were found for {ticker}.", "query_ids": query_ids}
+            return "no_data", {
+                "answer": f"No regular-session bars were found for {ticker}.",
+                "query_ids": query_ids,
+            }
 
         timestamp, vwap, highest = result["rows"][0]
         bar = f"The latest regular-session 30-minute bar for {ticker} started at {timestamp} UTC."
         if vwap is None:
             return "no_data", {"answer": f"{bar} Its VWAP is missing.", "query_ids": query_ids}
         if vwap != highest:
-            return "ambiguous_data", {"answer": f"{bar} The source returned conflicting VWAPs.", "query_ids": query_ids}
+            return "ambiguous_data", {
+                "answer": f"{bar} The source returned conflicting VWAPs.",
+                "query_ids": query_ids,
+            }
         return "answered", {"answer": f"{bar} Its VWAP was {vwap}.", "query_ids": query_ids}
 
     def answer(self, prompt, deadline, invocation, *, model):
@@ -72,11 +92,15 @@ class MarketDataWorkflow:
             with invocation.measure("guardrail"):
                 score = self.guardrails.prompt_injection_score(prompt)
         except GuardrailUnavailable as error:
-            invocation.record_guardrail(PROMPT_INJECTION, decision="unavailable", error_code=error.code)
+            invocation.record_guardrail(
+                PROMPT_INJECTION, decision="unavailable", error_code=error.code
+            )
             raise
         require_time_remaining(deadline)
         blocked = score >= self.guardrail_threshold
-        invocation.record_guardrail(PROMPT_INJECTION, decision="block" if blocked else "allow", score=score)
+        invocation.record_guardrail(
+            PROMPT_INJECTION, decision="block" if blocked else "allow", score=score
+        )
         if blocked:
             return "prompt_blocked", {
                 "answer": "I couldn't process that prompt. Try rephrasing it as a market-data question.",
@@ -86,9 +110,15 @@ class MarketDataWorkflow:
         with invocation.measure("glue"):
             columns, partitions = get_table_metadata(self.glue, self.bars.database, self.bars.table)
         instructions = market_data_context(
-            self.table_name, columns, partitions, max_rows=MAX_ROWS, max_query_attempts=self.max_query_attempts,
+            self.table_name,
+            columns,
+            partitions,
+            max_rows=MAX_ROWS,
+            max_query_attempts=self.max_query_attempts,
         )
-        conversation = self.bedrock.start_conversation(prompt, instructions, self.tools, model=model)
+        conversation = self.bedrock.start_conversation(
+            prompt, instructions, self.tools, model=model
+        )
         evidence_query_ids = []
         empty_query_ids = []
         last_failure = None
@@ -97,7 +127,9 @@ class MarketDataWorkflow:
         attempts = 0
         for turn_index in range(self.max_model_turns):
             require_time_remaining(deadline)
-            final_turn = attempts >= self.max_query_attempts or turn_index == self.max_model_turns - 1
+            final_turn = (
+                attempts >= self.max_query_attempts or turn_index == self.max_model_turns - 1
+            )
             if final_turn and not evidence_query_ids:
                 break
             with invocation.measure("bedrock"):
@@ -119,18 +151,25 @@ class MarketDataWorkflow:
             tool_results = []
             for tool in calls:
                 if tool.name != QUERY_BARS_TOOL or attempts >= self.max_query_attempts:
-                    result = {"error": "Tool unavailable. Answer using the results already returned."}
+                    result = {
+                        "error": "Tool unavailable. Answer using the results already returned."
+                    }
                 else:
                     attempts = invocation.record_sql_query_attempt()
                     try:
                         with invocation.measure("athena"):
                             result = self.bars.query_bars(
-                                tool.arguments.get("sql"), deadline, invocation, partitions=partitions
+                                tool.arguments.get("sql"),
+                                deadline,
+                                invocation,
+                                partitions=partitions,
                             )
                     except ValueError as error:
                         result = {"error": str(error)}
                         last_failure = f"Tug rejected the generated SQL. {error}"
-                        self.logger.warning("Rejected generated Athena SQL (request_id=%s)", invocation.request_id)
+                        self.logger.warning(
+                            "Rejected generated Athena SQL (request_id=%s)", invocation.request_id
+                        )
                     else:
                         query_id = result["query_id"]
                         if "error" in result:
@@ -152,6 +191,11 @@ class MarketDataWorkflow:
         if last_failure is None:
             last_failure = "The model did not submit an Athena query."
             self.logger.warning(
-                "No Athena query was attempted (request_id=%s, stop_reason=%s)", invocation.request_id, turn.stop_reason
+                "No Athena query was attempted (request_id=%s, stop_reason=%s)",
+                invocation.request_id,
+                turn.stop_reason,
             )
-        return "no_evidence", {"answer": f"I couldn't verify an answer. {last_failure}", "query_ids": []}
+        return "no_evidence", {
+            "answer": f"I couldn't verify an answer. {last_failure}",
+            "query_ids": [],
+        }

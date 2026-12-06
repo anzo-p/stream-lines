@@ -4,11 +4,15 @@ from . import instructions
 from .schemas import describe_columns
 
 
-def market_data_context(table_name, columns, partitions, *, max_rows, max_query_attempts, today=None):
+def market_data_context(
+    table_name, columns, partitions, *, max_rows, max_query_attempts, today=None
+):
     partition_context = ""
     if partitions is not None:
         today = today or datetime.now(timezone.utc).date()
-        partition_context = f"Today's UTC date is {today.isoformat()}. {instructions.PARTITION_FILTERS}"
+        partition_context = (
+            f"Today's UTC date is {today.isoformat()}. {instructions.PARTITION_FILTERS}"
+        )
         if partitions.first is not None:
             partition_context += (
                 f"The published partition_start keys are YYYY-MM-DD strings from {partitions.first} "

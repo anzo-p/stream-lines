@@ -39,11 +39,13 @@ def create_app():
         for alias, config in json.loads(os.environ.get("TUG_BEDROCK_MODELS", "{}")).items()
     }
     models["default"] = BedrockModel(os.environ["BEDROCK_MODEL_ID"], temperature=0)
-    guardrails = Guardrails(boto3.client(
-        "bedrock-runtime",
-        region_name=region,
-        config=Config(connect_timeout=2, read_timeout=3, retries={"total_max_attempts": 1}),
-    ))
+    guardrails = Guardrails(
+        boto3.client(
+            "bedrock-runtime",
+            region_name=region,
+            config=Config(connect_timeout=2, read_timeout=3, retries={"total_max_attempts": 1}),
+        )
+    )
     workflow = MarketDataWorkflow(
         glue=boto3.client("glue", region_name=region, config=aws_config),
         bedrock=bedrock,

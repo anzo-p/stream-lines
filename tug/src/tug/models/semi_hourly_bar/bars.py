@@ -13,7 +13,9 @@ class Bars:
         self.table = table
 
     def latest_regular_bar_vwap(self, ticker, latest_partition, deadline, invocation):
-        if not isinstance(ticker, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,14}", ticker):
+        if not isinstance(ticker, str) or not re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9.-]{0,14}", ticker
+        ):
             raise ValueError("Provide one ticker symbol, such as NVDA.")
         ticker = ticker.upper()
         base = (

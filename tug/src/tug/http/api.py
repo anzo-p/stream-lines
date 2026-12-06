@@ -45,11 +45,15 @@ def register_routes(app, *, answer, answer_workers, models):
             return {"code": "unsupported_model"}
         invocation.model_id = model.model_id
         try:
-            invocation.outcome, reply = answer_workers.run(partial(answer, model=model), prompt, deadline, invocation)
+            invocation.outcome, reply = answer_workers.run(
+                partial(answer, model=model), prompt, deadline, invocation
+            )
             return reply
         except ModelUnavailable as error:
             invocation.outcome = "model_unavailable"
-            app.logger.warning("Bedrock model unavailable (request_id=%s, code=%s)", invocation.request_id, error)
+            app.logger.warning(
+                "Bedrock model unavailable (request_id=%s, code=%s)", invocation.request_id, error
+            )
             return {"code": "model_unavailable"}
         except GuardrailUnavailable:
             invocation.outcome = "guardrail_unavailable"
@@ -65,5 +69,7 @@ def register_routes(app, *, answer, answer_workers, models):
             code = type(error).__name__
             if isinstance(error, ClientError):
                 code = error.response.get("Error", {}).get("Code", code)
-            app.logger.error("AWS call failed (request_id=%s, code=%s)", invocation.request_id, code)
+            app.logger.error(
+                "AWS call failed (request_id=%s, code=%s)", invocation.request_id, code
+            )
             return {"error": "An AWS call failed. Check the AgentCore runtime logs."}, 502

@@ -15,6 +15,12 @@ dependencies = [
     "sqlglot==28.6.0",
 ]
 
+[project.optional-dependencies]
+dev = ["ruff==0.17.6"]
+
 [tool.setuptools.packages.find]
 where = ["src"]
 namespaces = false
+
+[tool.ruff]
+line-length = 100

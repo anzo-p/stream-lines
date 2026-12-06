@@ -31,7 +31,9 @@ class Athena:
         execution = {}
         try:
             while monotonic() < poll_deadline:
-                execution = self.client.get_query_execution(QueryExecutionId=execution_id)["QueryExecution"]
+                execution = self.client.get_query_execution(QueryExecutionId=execution_id)[
+                    "QueryExecution"
+                ]
                 status = execution["Status"]
                 if status["State"] in TERMINAL_QUERY_STATES:
                     break
@@ -44,7 +46,9 @@ class Athena:
                     "query_id": execution_id,
                 }
         finally:
-            invocation.record_query(execution_id, execution.get("Statistics", {}).get("DataScannedInBytes"))
+            invocation.record_query(
+                execution_id, execution.get("Statistics", {}).get("DataScannedInBytes")
+            )
             if status.get("State") not in TERMINAL_QUERY_STATES:
                 try:
                     self.client.stop_query_execution(QueryExecutionId=execution_id)
@@ -60,7 +64,11 @@ class Athena:
         if status["State"] != "SUCCEEDED":
             state = status["State"]
             reason = status.get("StateChangeReason", state)
-            summary = "Athena cancelled the query." if state == "CANCELLED" else "The Athena query failed."
+            summary = (
+                "Athena cancelled the query."
+                if state == "CANCELLED"
+                else "The Athena query failed."
+            )
             code, _, _ = reason.partition(":")
             if "AmazonS3Exception" in reason and "AccessDenied" in reason:
                 summary = "Athena was denied access to the data in S3."
@@ -72,7 +80,9 @@ class Athena:
                 "query_id": execution_id,
             }
 
-        results = self.client.get_query_results(QueryExecutionId=execution_id, MaxResults=max_rows + 1)
+        results = self.client.get_query_results(
+            QueryExecutionId=execution_id, MaxResults=max_rows + 1
+        )
         require_time_remaining(deadline)
         result_set = results["ResultSet"]
         columns = [column["Name"] for column in result_set["ResultSetMetadata"]["ColumnInfo"]]

@@ -28,7 +28,9 @@ class Guardrails:
 
         try:
             findings = response["results"]["promptAttack"]["results"]
-            score, = (item["severityScore"] for item in findings if item["category"] == PROMPT_INJECTION)
+            (score,) = (
+                item["severityScore"] for item in findings if item["category"] == PROMPT_INJECTION
+            )
         except (KeyError, TypeError, ValueError):
             raise GuardrailUnavailable("InvalidGuardrailResponse") from None
         if type(score) not in (int, float) or not 0 <= score <= 1:

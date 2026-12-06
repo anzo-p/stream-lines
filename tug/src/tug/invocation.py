@@ -61,7 +61,9 @@ class Invocation:
     def submit_sql(self, sql):
         with self._lock:
             if sql in self._submitted_sql:
-                raise ValueError("Tug already submitted this SQL. Change the query before retrying.")
+                raise ValueError(
+                    "Tug already submitted this SQL. Change the query before retrying."
+                )
             self._submitted_sql.add(sql)
 
     def record_sql_query_attempt(self):
@@ -86,7 +88,8 @@ class Invocation:
             return {
                 "event": "invocation_completed",
                 "request_id": self.request_id,
-                "outcome": self.outcome or ("internal_error" if status_code >= 500 else "invalid_request"),
+                "outcome": self.outcome
+                or ("internal_error" if status_code >= 500 else "invalid_request"),
                 "http_status": status_code,
                 "model_id": self.model_id,
                 "elapsed_ms": round(1000 * (now - self.started_at)),

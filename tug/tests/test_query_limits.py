@@ -10,10 +10,24 @@ from tug.workflow import MarketDataWorkflow
 
 
 def tool_turn(*queries):
-    return {"stopReason": "tool_use", "output": {"message": {"role": "assistant", "content": [
-        {"toolUse": {"toolUseId": f"tool-{index}", "name": "query_bars", "input": {"sql": sql}}}
-        for index, sql in enumerate(queries)
-    ]}}}
+    return {
+        "stopReason": "tool_use",
+        "output": {
+            "message": {
+                "role": "assistant",
+                "content": [
+                    {
+                        "toolUse": {
+                            "toolUseId": f"tool-{index}",
+                            "name": "query_bars",
+                            "input": {"sql": sql},
+                        }
+                    }
+                    for index, sql in enumerate(queries)
+                ],
+            }
+        },
+    }
 
 
 def query_result(query_id):
@@ -32,18 +46,30 @@ class QueryLimitsTests(unittest.TestCase):
 
     def answer(self, *, max_query_attempts, max_model_turns):
         workflow = MarketDataWorkflow(
-            glue=self.glue, bedrock=Bedrock(self.client),
-            guardrails=self.guardrails, guardrail_threshold=0.6,
-            max_query_attempts=max_query_attempts, max_model_turns=max_model_turns,
-            bars=self.bars, logger=logging.getLogger("test-tug-query-limits"),
+            glue=self.glue,
+            bedrock=Bedrock(self.client),
+            guardrails=self.guardrails,
+            guardrail_threshold=0.6,
+            max_query_attempts=max_query_attempts,
+            max_model_turns=max_model_turns,
+            bars=self.bars,
+            logger=logging.getLogger("test-tug-query-limits"),
         )
-        return workflow.answer("Compare the two periods", monotonic() + 10, self.invocation, model=BedrockModel("fixture"))
+        return workflow.answer(
+            "Compare the two periods",
+            monotonic() + 10,
+            self.invocation,
+            model=BedrockModel("fixture"),
+        )
 
     def test_sql_budget_counts_rejections_and_reserves_a_final_turn(self):
         self.bars.query_bars.side_effect = [ValueError("Invalid query"), query_result("query-2")]
         self.client.converse.side_effect = [
             tool_turn("invalid", "valid", "over budget"),
-            {"stopReason": "end_turn", "output": {"message": {"content": [{"text": "40 bars in one period."}]}}},
+            {
+                "stopReason": "end_turn",
+                "output": {"message": {"content": [{"text": "40 bars in one period."}]}},
+            },
         ]
 
         outcome, reply = self.answer(max_query_attempts=2, max_model_turns=5)
@@ -58,9 +84,12 @@ class QueryLimitsTests(unittest.TestCase):
         self.assertIn("toolConfig", final)
         content = final["messages"][-1]["content"]
         self.assertEqual(content[-1], {"text": FINAL_ANSWER})
-        self.assertEqual(content[-2]["toolResult"]["content"][0]["json"], {
-            "error": "Tool unavailable. Answer using the results already returned.",
-        })
+        self.assertEqual(
+            content[-2]["toolResult"]["content"][0]["json"],
+            {
+                "error": "Tool unavailable. Answer using the results already returned.",
+            },
+        )
 
     def test_a_tool_requested_on_the_final_model_turn_is_not_run(self):
         self.bars.query_bars.return_value = query_result("query-1")
@@ -72,13 +101,19 @@ class QueryLimitsTests(unittest.TestCase):
         self.assertEqual(reply["query_ids"], ["query-1"])
         self.assertEqual(self.bars.query_bars.call_count, 1)
         self.assertEqual(self.client.converse.call_count, 2)
-        self.assertEqual(self.client.converse.call_args.kwargs["messages"][-1]["content"][-1], {"text": FINAL_ANSWER})
+        self.assertEqual(
+            self.client.converse.call_args.kwargs["messages"][-1]["content"][-1],
+            {"text": FINAL_ANSWER},
+        )
 
     def test_higher_budgets_allow_more_than_three_sql_attempts(self):
         self.bars.query_bars.side_effect = [query_result(f"query-{index}") for index in range(4)]
         self.client.converse.side_effect = [
             *(tool_turn(f"query {index}") for index in range(4)),
-            {"stopReason": "end_turn", "output": {"message": {"content": [{"text": "Both periods covered."}]}}},
+            {
+                "stopReason": "end_turn",
+                "output": {"message": {"content": [{"text": "Both periods covered."}]}},
+            },
         ]
 
         outcome, reply = self.answer(max_query_attempts=4, max_model_turns=5)
@@ -86,6 +121,7 @@ class QueryLimitsTests(unittest.TestCase):
         self.assertEqual(outcome, "answered")
         self.assertEqual(reply["query_ids"], [f"query-{index}" for index in range(4)])
         self.assertEqual(
-            [query.args[0] for query in self.bars.query_bars.call_args_list], [f"query {index}" for index in range(4)],
+            [query.args[0] for query in self.bars.query_bars.call_args_list],
+            [f"query {index}" for index in range(4)],
         )
         self.assertEqual(self.client.converse.call_count, 5)

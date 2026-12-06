@@ -60,7 +60,10 @@ class _Conversation:
         messages = self._messages.copy()
         if instruction is not None:
             # This user message has yet to be sent. Keep the signed prefix intact.
-            messages[-1] = {"role": "user", "content": [*messages[-1]["content"], {"text": instruction}]}
+            messages[-1] = {
+                "role": "user",
+                "content": [*messages[-1]["content"], {"text": instruction}],
+            }
         try:
             response = self._client.converse(
                 modelId=self._model_id,
@@ -84,28 +87,36 @@ class _Conversation:
                 if "toolUse" in block:
                     tool = block["toolUse"]
                     arguments = tool.get("input")
-                    calls.append(ToolCall(
-                        tool["toolUseId"], tool["name"], arguments if isinstance(arguments, dict) else {},
-                    ))
+                    calls.append(
+                        ToolCall(
+                            tool["toolUseId"],
+                            tool["name"],
+                            arguments if isinstance(arguments, dict) else {},
+                        )
+                    )
             return ModelTurn(stop_reason, tool_calls=tuple(calls))
         text = "\n".join(block["text"] for block in message["content"] if "text" in block)
         return ModelTurn(stop_reason, text=text)
 
     def add_tool_results(self, results):
-        self._messages.append({
-            "role": "user",
-            "content": [tool_result(call_id, result) for call_id, result in results],
-        })
+        self._messages.append(
+            {
+                "role": "user",
+                "content": [tool_result(call_id, result) for call_id, result in results],
+            }
+        )
 
 
 def tool_config(tools):
     return {
         "tools": [
-            {"toolSpec": {
-                "name": tool["name"],
-                "description": tool["description"],
-                "inputSchema": {"json": tool["inputSchema"]},
-            }}
+            {
+                "toolSpec": {
+                    "name": tool["name"],
+                    "description": tool["description"],
+                    "inputSchema": {"json": tool["inputSchema"]},
+                }
+            }
             for tool in tools
         ]
     }

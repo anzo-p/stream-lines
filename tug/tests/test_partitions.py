@@ -35,7 +35,9 @@ def published_table(unit, interval, date_range):
 
 class PartitionTests(unittest.TestCase):
     def sql(self, where, partitions=MONTHLY):
-        return read_only_sql(f"SELECT * FROM bars WHERE {where}", "markets", "bars", partitions=partitions)
+        return read_only_sql(
+            f"SELECT * FROM bars WHERE {where}", "markets", "bars", partitions=partitions
+        )
 
     def test_monthly_bounds_keep_exact_timestamp_filter_and_exclude_midnight_partition(self):
         sql = self.sql(
@@ -57,7 +59,9 @@ class PartitionTests(unittest.TestCase):
     def test_fixed_day_partitions_use_the_published_anchor(self):
         table = published_table("DAYS", 7, "2026-11-03,2026-12-01")
         layout = partition_projection(table)
-        sql = self.sql("CAST(market_timestamp AS DATE) BETWEEN DATE '2026-11-08' AND DATE '2026-11-11'", layout)
+        sql = self.sql(
+            "CAST(market_timestamp AS DATE) BETWEEN DATE '2026-11-08' AND DATE '2026-11-11'", layout
+        )
         self.assertIn("bars.partition_start >= '2026-11-03'", sql)
         self.assertIn("bars.partition_start <= '2026-11-10'", sql)
         self.assertEqual(layout.latest, date(2026, 12, 1))
@@ -67,13 +71,17 @@ class PartitionTests(unittest.TestCase):
             "WITH earlier AS (SELECT * FROM bars a WHERE DATE(a.market_timestamp) = DATE '2026-11-05') "
             "SELECT later.* FROM bars later JOIN earlier ON later.ticker = earlier.ticker "
             "WHERE later.market_timestamp >= TIMESTAMP '2026-12-01 00:00:00'",
-            "markets", "bars", partitions=MONTHLY,
+            "markets",
+            "bars",
+            partitions=MONTHLY,
         )
         self.assertIn("a.partition_start = '2026-11-01'", sql)
         self.assertIn("later.partition_start >= '2026-12-01'", sql)
 
     def test_or_can_prune_when_both_branches_are_dated(self):
-        sql = self.sql("DATE(market_timestamp) = DATE '2026-11-05' OR DATE(market_timestamp) = DATE '2026-12-02'")
+        sql = self.sql(
+            "DATE(market_timestamp) = DATE '2026-11-05' OR DATE(market_timestamp) = DATE '2026-12-02'"
+        )
         self.assertIn("bars.partition_start >= '2026-11-01'", sql)
         self.assertIn("bars.partition_start <= '2026-12-01'", sql)
         sql = self.sql("DATE(market_timestamp) = DATE '2026-11-05' OR ticker = 'NVDA'")
@@ -92,7 +100,9 @@ class PartitionTests(unittest.TestCase):
                 read_only_sql(query, "markets", "bars", partitions=MONTHLY)
 
     def test_explicit_bounds_allow_relative_dates_and_are_not_duplicated(self):
-        sql = self.sql("market_timestamp >= CURRENT_DATE - INTERVAL '7' DAY AND partition_start >= '2026-11-01'")
+        sql = self.sql(
+            "market_timestamp >= CURRENT_DATE - INTERVAL '7' DAY AND partition_start >= '2026-11-01'"
+        )
         self.assertEqual(sql.count("partition_start"), 1)
 
     def test_partition_filter_must_cover_the_timestamp_range(self):
@@ -102,26 +112,37 @@ class PartitionTests(unittest.TestCase):
             "partition_start < '2026-11-01'",
         )
         for window in windows:
-            with self.subTest(window=window), self.assertRaisesRegex(ValueError, "excludes a partition"):
+            with (
+                self.subTest(window=window),
+                self.assertRaisesRegex(ValueError, "excludes a partition"),
+            ):
                 self.sql(
                     "market_timestamp >= TIMESTAMP '2026-11-16 00:00:00' "
                     "AND market_timestamp < TIMESTAMP '2026-12-01 00:00:00' AND " + window
                 )
-        sql = self.sql("DATE(market_timestamp) = DATE '2026-11-16' AND partition_start = '2026-11-01'")
+        sql = self.sql(
+            "DATE(market_timestamp) = DATE '2026-11-16' AND partition_start = '2026-11-01'"
+        )
         self.assertEqual(sql.count("partition_start"), 1)
 
     def test_unpartitioned_and_all_history_queries_stay_available(self):
         self.assertIsNone(partition_projection({}))
         self.assertNotIn("partition_start", self.sql("market_timestamp >= DATE '2026-11-05'", None))
-        self.assertNotIn("partition_start", self.sql("ticker = 'NVDA' AND market_timestamp IS NOT NULL"))
+        self.assertNotIn(
+            "partition_start", self.sql("ticker = 'NVDA' AND market_timestamp IS NOT NULL")
+        )
 
     def test_unknown_projection_requires_literal_partition_bounds(self):
         layout = partition_projection(published_table("DAYS", 7, "2026-11-03,2026-12-02"))
         with self.assertRaisesRegex(ValueError, "every bars scan"):
             self.sql("market_timestamp >= DATE '2026-11-05'", layout)
-        self.assertIn("partition_start", self.sql(
-            "market_timestamp >= DATE '2026-11-05' AND partition_start >= '2026-11-03'", layout,
-        ))
+        self.assertIn(
+            "partition_start",
+            self.sql(
+                "market_timestamp >= DATE '2026-11-05' AND partition_start >= '2026-11-03'",
+                layout,
+            ),
+        )
 
     def test_bars_validates_sql_before_calling_athena(self):
         athena = Mock(spec=Athena)
@@ -133,24 +154,42 @@ class PartitionTests(unittest.TestCase):
     def test_query_tool_sends_the_rewritten_sql_to_athena(self):
         client = Mock()
         client.start_query_execution.return_value = {"QueryExecutionId": "fixture-query"}
-        client.get_query_execution.return_value = {"QueryExecution": {"Status": {"State": "SUCCEEDED"}}}
-        client.get_query_results.return_value = {"ResultSet": {
-            "ResultSetMetadata": {"ColumnInfo": [{"Name": "count"}]},
-            "Rows": [{"Data": [{"VarCharValue": "count"}]}, {"Data": [{"VarCharValue": "40"}]}],
-        }}
+        client.get_query_execution.return_value = {
+            "QueryExecution": {"Status": {"State": "SUCCEEDED"}}
+        }
+        client.get_query_results.return_value = {
+            "ResultSet": {
+                "ResultSetMetadata": {"ColumnInfo": [{"Name": "count"}]},
+                "Rows": [{"Data": [{"VarCharValue": "count"}]}, {"Data": [{"VarCharValue": "40"}]}],
+            }
+        }
         logger = logging.getLogger("test-tug")
         athena = Athena(client, workgroup="fixture", logger=logger)
         bars = Bars(athena, database="markets", table="bars")
         glue = Mock()
-        glue.get_table.return_value = {"Table": published_table("MONTHS", 1, "2026-06-01,2026-12-01")}
+        glue.get_table.return_value = {
+            "Table": published_table("MONTHS", 1, "2026-06-01,2026-12-01")
+        }
         bedrock_client = Mock()
-        assistant_message = {"role": "assistant", "content": [
-            {"reasoningContent": {"reasoningText": {"text": "fixture", "signature": "signed-fixture"}}},
-            {"toolUse": {
-                "name": "query_bars", "toolUseId": "fixture",
-                "input": {"sql": "SELECT count(*) FROM bars WHERE DATE(market_timestamp) = DATE '2026-11-05'"},
-            }},
-        ]}
+        assistant_message = {
+            "role": "assistant",
+            "content": [
+                {
+                    "reasoningContent": {
+                        "reasoningText": {"text": "fixture", "signature": "signed-fixture"}
+                    }
+                },
+                {
+                    "toolUse": {
+                        "name": "query_bars",
+                        "toolUseId": "fixture",
+                        "input": {
+                            "sql": "SELECT count(*) FROM bars WHERE DATE(market_timestamp) = DATE '2026-11-05'"
+                        },
+                    }
+                },
+            ],
+        }
         bedrock_client.converse.side_effect = [
             {"stopReason": "tool_use", "output": {"message": assistant_message}},
             {"stopReason": "end_turn", "output": {"message": {"content": [{"text": "40 bars"}]}}},
@@ -159,29 +198,64 @@ class PartitionTests(unittest.TestCase):
         guardrails = Mock(spec=Guardrails)
         guardrails.prompt_injection_score.return_value = 0
         workflow = MarketDataWorkflow(
-            glue=glue, bedrock=bedrock, guardrails=guardrails, guardrail_threshold=0.6,
-            max_query_attempts=8, max_model_turns=10, bars=bars, logger=logger,
+            glue=glue,
+            bedrock=bedrock,
+            guardrails=guardrails,
+            guardrail_threshold=0.6,
+            max_query_attempts=8,
+            max_model_turns=10,
+            bars=bars,
+            logger=logger,
         )
         invocation = Invocation()
         prompt = "How many bars were there?"
-        outcome, result = workflow.answer(prompt, monotonic() + 10, invocation, model=BedrockModel("fixture", temperature=0))
+        outcome, result = workflow.answer(
+            prompt, monotonic() + 10, invocation, model=BedrockModel("fixture", temperature=0)
+        )
         self.assertEqual(outcome, "answered")
         self.assertEqual(result, {"answer": "40 bars", "query_ids": ["fixture-query"]})
         guardrails.prompt_injection_score.assert_called_once_with(prompt)
         glue.get_table.assert_called_once_with(DatabaseName="markets", Name="bars")
         self.assertIn(
-            "bars.partition_start = '2026-11-01'", client.start_query_execution.call_args.kwargs["QueryString"],
+            "bars.partition_start = '2026-11-01'",
+            client.start_query_execution.call_args.kwargs["QueryString"],
         )
         first_call, second_call = bedrock_client.converse.call_args_list
-        self.assertIn("market_timestamp timestamp, partition_start string", first_call.kwargs["system"][0]["text"])
+        self.assertIn(
+            "market_timestamp timestamp, partition_start string",
+            first_call.kwargs["system"][0]["text"],
+        )
         self.assertEqual(first_call.kwargs["modelId"], "fixture")
-        self.assertEqual(first_call.kwargs["inferenceConfig"], {"maxTokens": 1600, "temperature": 0})
+        self.assertEqual(
+            first_call.kwargs["inferenceConfig"], {"maxTokens": 1600, "temperature": 0}
+        )
         user_message = {"role": "user", "content": [{"text": prompt}]}
         self.assertEqual(first_call.kwargs["messages"], [user_message])
-        self.assertEqual(second_call.kwargs["messages"], [user_message, assistant_message, {
-            "role": "user",
-            "content": [{"toolResult": {"toolUseId": "fixture", "content": [{"json": {
-                "columns": ["count"], "rows": [["40"]], "truncated": False, "query_id": "fixture-query",
-            }}]}}],
-        }])
+        self.assertEqual(
+            second_call.kwargs["messages"],
+            [
+                user_message,
+                assistant_message,
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "toolResult": {
+                                "toolUseId": "fixture",
+                                "content": [
+                                    {
+                                        "json": {
+                                            "columns": ["count"],
+                                            "rows": [["40"]],
+                                            "truncated": False,
+                                            "query_id": "fixture-query",
+                                        }
+                                    }
+                                ],
+                            }
+                        }
+                    ],
+                },
+            ],
+        )
         self.assertEqual(invocation.summary(200)["bedrock_stop_reason"], "end_turn")
