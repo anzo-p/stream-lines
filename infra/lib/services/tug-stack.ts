@@ -111,8 +111,10 @@ export class TugStack extends cdk.NestedStack {
         resources: [
           bucket.arnForObjects(manifest + '/manifest.txt'),
           bucket.arnForObjects(snapshots + '/*/partition_start=*/manifest.txt'),
+          // Published manifests can reference Parquet files under either directory name.
           bucket.arnForObjects(releases + '/*/bars_30m/month=*/*.parquet'),
           bucket.arnForObjects(releases + '/*/bars_30m/partition_start=*/*.parquet'),
+          bucket.arnForObjects(releases + '/*/semi_hourly_bar/partition_start=*/*.parquet'),
           bucket.arnForObjects(results + '/*')
         ]
       })

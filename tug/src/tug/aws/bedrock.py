@@ -1,0 +1,90 @@
+"""Run model conversations through the AWS Bedrock Converse API."""
+
+from dataclasses import dataclass
+
+
+_TOOL_USE = "tool_use"
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    id: str
+    name: str
+    arguments: dict
+
+
+@dataclass(frozen=True)
+class ModelTurn:
+    stop_reason: str
+    text: str = ""
+    tool_calls: tuple[ToolCall, ...] = ()
+
+    @property
+    def needs_tools(self):
+        return self.stop_reason == _TOOL_USE
+
+
+class Bedrock:
+    def __init__(self, client, *, model_id):
+        self._client = client
+        self._model_id = model_id
+
+    def start_conversation(self, prompt, instructions, tools):
+        return _Conversation(self._client, self._model_id, prompt, instructions, tools)
+
+
+class _Conversation:
+    def __init__(self, client, model_id, prompt, instructions, tools):
+        self._client = client
+        self._model_id = model_id
+        self._system = [{"text": instructions}]
+        self._tool_config = tool_config(tools)
+        self._messages = [{"role": "user", "content": [{"text": prompt}]}]
+
+    def next_turn(self):
+        response = self._client.converse(
+            modelId=self._model_id,
+            system=self._system,
+            messages=self._messages.copy(),
+            toolConfig=self._tool_config,
+            inferenceConfig={"maxTokens": 1600, "temperature": 0},
+        )
+        stop_reason = response["stopReason"]
+        message = response["output"]["message"]
+        if stop_reason == _TOOL_USE:
+            # Replay the full message, including any signed reasoning blocks.
+            self._messages.append(message)
+            calls = []
+            for block in message["content"]:
+                if "toolUse" in block:
+                    tool = block["toolUse"]
+                    arguments = tool.get("input")
+                    calls.append(ToolCall(
+                        tool["toolUseId"], tool["name"], arguments if isinstance(arguments, dict) else {},
+                    ))
+            return ModelTurn(stop_reason, tool_calls=tuple(calls))
+        text = "\n".join(block["text"] for block in message["content"] if "text" in block)
+        return ModelTurn(stop_reason, text=text)
+
+    def add_tool_results(self, results):
+        self._messages.append({
+            "role": "user",
+            "content": [tool_result(call_id, result) for call_id, result in results],
+        })
+
+
+def tool_config(tools):
+    return {
+        "tools": [
+            {"toolSpec": {
+                "name": tool["name"],
+                "description": tool["description"],
+                "inputSchema": {"json": tool["inputSchema"]},
+            }}
+            for tool in tools
+        ]
+    }
+
+
+def tool_result(tool_use_id, result):
+    return {"toolResult": {"toolUseId": tool_use_id, "content": [{"json": result}]}}

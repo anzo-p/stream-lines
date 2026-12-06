@@ -1,15 +1,18 @@
+"""Read-only query rules for the semi-hourly bars dataset."""
+
 import re
-from dataclasses import dataclass
 from datetime import date, time, timedelta
-from typing import Optional
 
-from sqlglot import exp
-from sqlglot.optimizer.scope import find_all_in_scope
+from sqlglot import exp, parse
+from sqlglot.errors import ErrorLevel, SqlglotError
+from sqlglot.optimizer.scope import find_all_in_scope, traverse_scope
+
+from .partitions import PARTITION_KEY, parse_iso_date
 
 
-PARTITION_KEY = "partition_start"
+CATALOG = "AwsDataCatalog"
+MAX_ROWS = 100
 TIMESTAMP = "market_timestamp"
-DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 CLOCK = re.compile(r"[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,3})?")
 COMPARISONS = (exp.EQ, exp.LT, exp.LTE, exp.GT, exp.GTE)
 DATE_PREDICATES = (*COMPARISONS, exp.Between, exp.In)
@@ -20,53 +23,56 @@ FILTER_HINT = (
 )
 
 
-def _day(value):
-    if not DAY.fullmatch(value):
-        raise ValueError("Expected YYYY-MM-DD")
-    return date.fromisoformat(value)
+def read_only_sql(sql, database, table, *, partitions=None):
+    if not isinstance(sql, str) or len(sql) > 12_000:
+        raise ValueError("The tool expects one SQL query of at most 12,000 characters.")
+    try:
+        statements = parse(sql, read="trino")
+        if len(statements) != 1 or not isinstance(statements[0], exp.Query):
+            raise ValueError("Use one SELECT query.")
+        query = statements[0]
+        if query.find(exp.Into, exp.Lock, exp.Command):
+            raise ValueError("Use a read-only SELECT query.")
 
+        found_table = False
+        scans_by_scope = []
+        for scope in traverse_scope(query):
+            scans = {}
+            for alias, (_, source) in scope.selected_sources.items():
+                if not isinstance(source, exp.Table):
+                    continue
+                if (
+                    not isinstance(source.this, exp.Identifier)
+                    or source.name.lower() != table
+                    or source.db.lower() not in ("", database)
+                    or source.catalog.lower() not in ("", CATALOG.lower())
+                ):
+                    raise ValueError(f"Only {database}.{table} can be queried.")
+                scans[alias.lower()] = source
+                found_table = True
+            scans_by_scope.append((scope, scans))
 
-@dataclass(frozen=True)
-class BarPartitions:
-    first: Optional[date] = None
-    latest: Optional[date] = None
-    days: Optional[int] = None
+        if not found_table:
+            raise ValueError(f"Query {database}.{table} to access market data.")
 
-    @classmethod
-    def from_table(cls, table):
-        key = next((key for key in table.get("PartitionKeys", ()) if key["Name"] == PARTITION_KEY), None)
-        if key is None:
-            return None
+        if partitions is not None:
+            _enforce_partition_filters(scans_by_scope, partitions)
 
-        settings = table.get("Parameters", {})
-        prefix = f"projection.{PARTITION_KEY}."
-        if (
-            key.get("Type") != "string"
-            or settings.get("projection.enabled") != "true"
-            or settings.get(prefix + "type") != "date"
-            or settings.get(prefix + "format") != "yyyy-MM-dd"
+        limit = query.args.get("limit")
+        if limit is None:
+            query = query.limit(MAX_ROWS)
+        elif (
+            not isinstance(limit, exp.Limit)
+            or not isinstance(limit.expression, exp.Literal)
+            or not limit.expression.is_int
+            or int(limit.expression.this) < 1
         ):
-            return cls()
-        try:
-            first, last = [_day(bound.strip()) for bound in settings[prefix + "range"].split(",")]
-            interval = int(settings[prefix + "interval"])
-            unit = settings[prefix + "interval.unit"]
-        except (KeyError, ValueError):
-            return cls()
-
-        if first <= last:
-            if unit == "MONTHS" and interval == 1 and first.day == last.day == 1:
-                return cls(first, last)
-            if unit == "DAYS" and interval > 0 and (last - first).days % interval == 0:
-                return cls(first, last, interval)
-        return cls()
-
-    def start_of(self, day):
-        if day < self.first:
-            return day
-        if self.days is None:
-            return day.replace(day=1)
-        return day - timedelta(days=(day - self.first).days % self.days)
+            raise ValueError("Use LIMIT with a positive integer.")
+        elif int(limit.expression.this) > MAX_ROWS:
+            limit.set("expression", exp.Literal.number(MAX_ROWS))
+        return query.sql(dialect="trino", comments=False, unsupported_level=ErrorLevel.RAISE)
+    except SqlglotError as error:
+        raise ValueError("Use valid Athena engine 3 SQL.") from error
 
 
 def _column(expression, name):
@@ -84,21 +90,21 @@ def _column(expression, name):
 def _literal_day(expression, name):
     expression = expression.unnest()
     if name == PARTITION_KEY:
-        return (_day(expression.this), True) if expression.is_string else None
+        return (parse_iso_date(expression.this), True) if expression.is_string else None
     if not isinstance(expression, exp.Cast) or not expression.this.is_string or expression.to.expressions:
         return None
     kind = expression.to.this
     value = expression.this.this
     if kind == exp.DataType.Type.DATE:
-        return _day(value), True
+        return parse_iso_date(value), True
     if kind == exp.DataType.Type.TIMESTAMP:
         parts = re.split("[ T]", value, maxsplit=1)
         if len(parts) == 1:
-            return _day(parts[0]), True
+            return parse_iso_date(parts[0]), True
         day, clock = parts
         if CLOCK.fullmatch(clock):
             midnight = time.fromisoformat(clock[:8]) == time.min and not clock[9:].strip("0")
-            return _day(day), midnight
+            return parse_iso_date(day), midnight
     return None
 
 
@@ -178,7 +184,7 @@ def _is_dated(predicate, timestamp_names):
     )
 
 
-def enforce_partition_filters(scopes, partitions):
+def _enforce_partition_filters(scopes, partitions):
     # Recognize simple aliases of the timestamp in outer WHERE clauses as well.
     timestamp_names = {TIMESTAMP}
     for scope, _ in scopes:
