@@ -12,7 +12,7 @@ export const handler: KinesisStreamHandler = async (event: KinesisStreamEvent) =
   const subscribersMessages: Record<string, Measurement[]> = {};
 
   async function processMessage(message: any) {
-    (await queryConnectionIdsBySymbol(message.symbol)).forEach(async (item) => {
+    (await queryConnectionIdsBySymbol(message.symbol)).forEach((item) => {
       const connectionId = item.connectionId.S;
       if (connectionId) {
         if (!subscribersMessages[connectionId]) {
@@ -47,30 +47,31 @@ export const handler: KinesisStreamHandler = async (event: KinesisStreamEvent) =
 };
 
 const sendMessage = async (connectionId: string, messages: Measurement[]) => {
-  try {
-    const batches: Measurement[][] = [];
-    while (messages.length > 0) {
-      batches.push(messages.splice(0, 7));
-    }
-
-    batches.forEach(async (batch) => {
-      const compressed = compress(JSON.stringify(batch));
-
-      await apiGwClient
-        .send(
-          new PostToConnectionCommand({
-            ConnectionId: connectionId,
-            Data: compressed
-          })
-        )
-        .catch(async (err) => {
-          if (err.statusCode === 410) {
-            console.error(`Messages not sent due to stale connection, removing: ${connectionId}`);
-            await removeConnection(connectionId);
-          }
-        });
-    });
-  } catch (err) {
-    console.error(`Error sending to connection ${connectionId}:`, err);
+  const batches: Measurement[][] = [];
+  while (messages.length > 0) {
+    batches.push(messages.splice(0, 7));
   }
+
+  await Promise.all(
+    batches.map(async (batch) => {
+      try {
+        const compressed = compress(JSON.stringify(batch));
+        await apiGwClient
+          .send(
+            new PostToConnectionCommand({
+              ConnectionId: connectionId,
+              Data: compressed
+            })
+          )
+          .catch(async (err) => {
+            if (err.statusCode === 410) {
+              console.error(`Messages not sent due to stale connection, removing: ${connectionId}`);
+              await removeConnection(connectionId);
+            }
+          });
+      } catch (err) {
+        console.error(`Error sending to connection ${connectionId}:`, err);
+      }
+    })
+  );
 };
