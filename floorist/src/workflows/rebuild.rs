@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     clients::{
         influx::Influx,
-        s3::{Archive, valid_component},
+        s3::{Archive, Stored, valid_component},
     },
     partition::{PartitionPeriod, Window},
     release::{publication::commit_checkpoint, state::Release},
@@ -45,6 +45,21 @@ fn dated_release_id(name: &str, date: NaiveDate) -> Result<String> {
     ))
 }
 
+async fn checkpoint_from_before_release_ids_were_dated(
+    archive: &Archive,
+    name: &str,
+    history: &Window,
+    base_etag: Option<&str>,
+) -> Result<Option<(String, Stored<Rebuild>)>> {
+    let key = format!("releases/{name}/rebuild.json");
+    let Some(stored) = archive.read_json::<Rebuild>(&key).await? else {
+        return Ok(None);
+    };
+    let is_this_rebuild =
+        stored.value.matches(name, history) && stored.value.base_etag.as_deref() == base_etag;
+    Ok(is_this_rebuild.then_some((key, stored)))
+}
+
 pub(crate) async fn run(
     source: &Influx,
     archive: &Archive,
@@ -82,16 +97,15 @@ pub(crate) async fn run(
     let base_etag = active.as_ref().map(|active| active.etag.as_str());
     let mut checkpoint_key = format!("releases/{id}/rebuild.json");
     let mut saved = archive.read_json::<Rebuild>(&checkpoint_key).await?;
-    if saved.is_none() && id != name {
-        let legacy_key = format!("releases/{name}/rebuild.json");
-        if let Some(legacy) = archive.read_json::<Rebuild>(&legacy_key).await?
-            && legacy.value.matches(&name, &history)
-            && legacy.value.base_etag.as_deref() == base_etag
-        {
-            id = name;
-            checkpoint_key = legacy_key;
-            saved = Some(legacy);
-        }
+    if saved.is_none()
+        && id != name
+        && let Some((predated_key, predated)) =
+            checkpoint_from_before_release_ids_were_dated(archive, &name, &history, base_etag)
+                .await?
+    {
+        id = name;
+        checkpoint_key = predated_key;
+        saved = Some(predated);
     }
     println!("rebuilding release {id}");
     let (mut checkpoint, mut etag) = match saved {

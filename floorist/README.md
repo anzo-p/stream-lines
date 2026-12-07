@@ -26,9 +26,10 @@ floorist sync
 
 Sync initializes the parquets, extends the tail partition, or adds files for new partitions, whichever remains undone.
 ```
-cargo run --release --locked -- sync \
+# --from and --to optional after first run
+cargo run --locked -- sync \
   --from yyyy-mm-ddThh:mm:ssZ \
-  --to yyyy-mm-ddThh:mm:ssZ # required only on first fresh run
+  --to yyyy-mm-ddThh:mm:ssZ
 ```
 
 ### Rebuild mode
