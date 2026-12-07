@@ -7,8 +7,9 @@ from flask import Flask
 
 from .aws.athena import Athena
 from .aws.bedrock import Bedrock, BedrockModel
+from .aws.code_interpreter import CodeInterpreter
 from .aws.guardrails import Guardrails
-from .deadline import AnswerWorkers
+from .deadline import REQUEST_TIMEOUT, AnswerWorkers
 from .http.api import register_routes
 from .models.semi_hourly_bar.bars import Bars
 from .workflow import MarketDataWorkflow
@@ -46,6 +47,25 @@ def create_app():
             config=Config(connect_timeout=2, read_timeout=3, retries={"total_max_attempts": 1}),
         )
     )
+    interpreter_id = os.environ.get("TUG_CODE_INTERPRETER_ID")
+    interpreter = None
+    if interpreter_id:
+        interpreter = CodeInterpreter(
+            boto3.client(
+                "bedrock-agentcore",
+                region_name=region,
+                config=Config(
+                    connect_timeout=3,
+                    # Stays above the sandbox's own generous session timeout (see
+                    # code_interpreter.py) so a long-running analysis gets a real result
+                    # instead of the socket giving up on it first.
+                    read_timeout=REQUEST_TIMEOUT + 10,
+                    retries={"total_max_attempts": 1},
+                ),
+            ),
+            interpreter_id,
+            app.logger,
+        )
     workflow = MarketDataWorkflow(
         glue=boto3.client("glue", region_name=region, config=aws_config),
         bedrock=bedrock,
@@ -55,6 +75,7 @@ def create_app():
         max_model_turns=int(os.environ.get("TUG_MAX_MODEL_TURNS", "14")),
         bars=bars,
         logger=app.logger,
+        interpreter=interpreter,
     )
 
     # Match the number of Gunicorn request threads and keep timed-out work bounded.

@@ -5,7 +5,15 @@ from .schemas import describe_columns
 
 
 def market_data_context(
-    table_name, columns, partitions, *, max_rows, max_query_attempts, today=None
+    table_name,
+    columns,
+    partitions,
+    *,
+    max_rows,
+    max_query_attempts,
+    python_enabled=False,
+    max_python_attempts=None,
+    today=None,
 ):
     partition_context = ""
     if partitions is not None:
@@ -18,8 +26,14 @@ def market_data_context(
                 f"The published partition_start keys are YYYY-MM-DD strings from {partitions.first} "
                 f"through {partitions.latest}. "
             )
+    python_context = (
+        instructions.PYTHON_ANALYSIS.format(max_python_attempts=max_python_attempts)
+        if python_enabled
+        else ""
+    )
     return (
         f"{instructions.TOOL_SELECTION}"
+        f"{python_context}"
         f"The only table is {table_name}, with columns {describe_columns(columns)}. "
         f"{instructions.BAR_TIMESTAMPS}"
         f"{partition_context}"

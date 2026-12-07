@@ -3,7 +3,7 @@ from threading import BoundedSemaphore
 from time import monotonic
 
 
-REQUEST_TIMEOUT = 120
+REQUEST_TIMEOUT = 240
 
 
 class RequestDeadlineExceeded(Exception):

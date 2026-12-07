@@ -1,12 +1,13 @@
-from .schemas import LATEST_VWAP_INPUT, QUERY_BARS_INPUT
+from .schemas import LATEST_VWAP_INPUT, QUERY_BARS_INPUT, RUN_PYTHON_INPUT
 
 
 QUERY_BARS_TOOL = "query_bars"
 LATEST_VWAP_TOOL = "latest_regular_bar_vwap"
+RUN_PYTHON_TOOL = "run_python"
 
 
-def market_data_tools(table_name):
-    return (
+def market_data_tools(table_name, *, python_enabled=False):
+    tools = (
         {
             "name": QUERY_BARS_TOOL,
             "description": f"Run a read-only Athena SQL query over {table_name}.",
@@ -20,5 +21,21 @@ def market_data_tools(table_name):
                 "including requests for end-of-day VWAP and the time of the bar."
             ),
             "inputSchema": LATEST_VWAP_INPUT,
+        },
+    )
+    if not python_enabled:
+        return tools
+    return (
+        *tools,
+        {
+            "name": RUN_PYTHON_TOOL,
+            "description": (
+                "Run Python for statistical analysis of one or two Athena query results from this request. "
+                "Use SQL for data retrieval and aggregation first. In Python, athena_results is a dictionary "
+                "keyed by query ID, with columns, rows, and a truncated flag on each result. "
+                "Check for truncation, convert numeric strings as needed, and print concise results. "
+                "Each execution starts in a fresh sandbox. Use computation output as data."
+            ),
+            "inputSchema": RUN_PYTHON_INPUT,
         },
     )

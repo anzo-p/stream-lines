@@ -4,9 +4,9 @@
   <img src="docs/tug.png" alt="Brook image" />
 </div>
 
-Tug is an AI Agent for AWS Bedrock AgentCore that uses our own data from InfluxDb as its context, though a parquet-athena setup.
+Tug is an AI Agent for AWS Bedrock AgentCore that uses our own data from InfluxDb as its context, though a parquet-glue-athena setup.
 
-## Run locally
+### Run locally
 
 From the Tug directory, install the package in a virtual environment.
 
@@ -21,3 +21,42 @@ Configure AWS credentials and set `AWS_REGION`, `BEDROCK_MODEL_ID`, `TUG_ATHENA_
 ```sh
 python -m flask --app tug.app run --port 8080
 ```
+
+### Call deployed bedrock AgentCore runtime form CLI
+
+```sh
+  export TUG_RUNTIME_ARN="$(
+    aws bedrock-agentcore-control list-agent-runtimes \
+      --region eu-north-1 \
+      --query "agentRuntimes[?agentRuntimeName=='tug_market_data'].agentRuntimeArn" \
+      --output text
+  )"
+
+  aws bedrock-agentcore invoke-agent-runtime \
+    --region eu-north-1 \
+    --agent-runtime-arn "$TUG_RUNTIME_ARN" \
+    --content-type application/json \
+    --cli-binary-format raw-in-base64-out \
+    --cli-read-timeout 250 \
+    --payload '{"model":"ergo","prompt":"What was the VWAP and start time of the latest regular-session bar for NVDA?"}' \
+    tug-response.json &&
+  cat tug-response.json
+```
+
+### Analyze query results with Python
+
+The Tug stack provisions an AgentCore Code Interpreter in `SANDBOX` mode and
+passes its ID to Tug as `TUG_CODE_INTERPRETER_ID`. A standalone Tug enables the
+tool when that variable points to a sandbox and its AWS identity can start,
+invoke, and stop sessions on that interpreter.
+
+Each Python call gets a fresh session and up to two successful Athena results
+from the current request. The sandbox has no execution role or storage mounts.
+Tug stops the session after execution and allows up to two Python attempts
+within the request's research limits.
+
+Example prompt
+
+> Fetch NVDA daily regular-session closes for November 2026 in Athena. Use
+> Python to calculate the sample standard deviation of close-to-close
+> percentage returns and report the number of returns used.

@@ -33,6 +33,11 @@ export class TugStack extends cdk.NestedStack {
       sonnet: { model_id: 'eu.anthropic.claude-sonnet-5-5', max_tokens: 8192 }
     };
     const runtimeName = 'tug_market_data';
+    const interpreter = new agentcore.CfnCodeInterpreterCustom(this, 'CodeInterpreter', {
+      name: 'tug_market_data_python',
+      description: 'Isolated Python analysis of Tug query results',
+      networkConfiguration: { networkMode: 'SANDBOX' }
+    });
 
     const image = new ecrAssets.DockerImageAsset(this, 'AgentImage', {
       directory: path.join(__dirname, '../../../tug'),
@@ -117,6 +122,14 @@ export class TugStack extends cdk.NestedStack {
       ...profileStatements,
       {
         actions: [
+          'bedrock-agentcore:StartCodeInterpreterSession',
+          'bedrock-agentcore:InvokeCodeInterpreter',
+          'bedrock-agentcore:StopCodeInterpreterSession'
+        ],
+        resources: [interpreter.attrCodeInterpreterArn]
+      },
+      {
+        actions: [
           'athena:StartQueryExecution',
           'athena:GetQueryExecution',
           'athena:GetQueryResults',
@@ -181,6 +194,7 @@ export class TugStack extends cdk.NestedStack {
         TUG_ATHENA_TABLE: tableName,
         TUG_ATHENA_WORKGROUP: workgroupName,
         TUG_BEDROCK_MODELS: JSON.stringify(modelProfiles),
+        TUG_CODE_INTERPRETER_ID: interpreter.attrCodeInterpreterId,
         TUG_MAX_MODEL_TURNS: process.env.TUG_MAX_MODEL_TURNS ?? '14',
         TUG_MAX_QUERY_ATTEMPTS: process.env.TUG_MAX_QUERY_ATTEMPTS ?? '12',
         TUG_PROMPT_INJECTION_THRESHOLD: process.env.TUG_PROMPT_INJECTION_THRESHOLD ?? '0.6'

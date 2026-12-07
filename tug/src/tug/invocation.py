@@ -22,7 +22,13 @@ class Invocation:
         self.outcome = None
         self.model_id = None
         self._lock = Lock()
-        self._service_seconds = {"guardrail": 0.0, "glue": 0.0, "bedrock": 0.0, "athena": 0.0}
+        self._service_seconds = {
+            "guardrail": 0.0,
+            "glue": 0.0,
+            "bedrock": 0.0,
+            "athena": 0.0,
+            "code_interpreter": 0.0,
+        }
         self._active_call = None
         self._guardrail = {}
         self._bedrock_calls = 0
@@ -98,6 +104,7 @@ class Invocation:
                 "glue_ms": round(1000 * seconds["glue"]),
                 "bedrock_ms": round(1000 * seconds["bedrock"]),
                 "athena_ms": round(1000 * seconds["athena"]),
+                "code_interpreter_ms": round(1000 * seconds["code_interpreter"]),
                 "active_service": active_service,
                 "bedrock_calls": self._bedrock_calls,
                 "bedrock_stop_reason": self._stop_reason,

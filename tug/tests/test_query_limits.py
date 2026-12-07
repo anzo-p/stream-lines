@@ -1,9 +1,12 @@
 import logging
 import unittest
 from time import monotonic
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
+
+from botocore.exceptions import ClientError
 
 from tug.aws.bedrock import Bedrock, BedrockModel
+from tug.aws.code_interpreter import CodeInterpreter
 from tug.invocation import Invocation
 from tug.mc.instructions import FINAL_ANSWER
 from tug.workflow import MarketDataWorkflow
@@ -44,7 +47,7 @@ class QueryLimitsTests(unittest.TestCase):
         self.guardrails = Mock()
         self.guardrails.prompt_injection_score.return_value = 0
 
-    def answer(self, *, max_query_attempts, max_model_turns):
+    def answer(self, *, max_query_attempts, max_model_turns, interpreter=None):
         workflow = MarketDataWorkflow(
             glue=self.glue,
             bedrock=Bedrock(self.client),
@@ -54,6 +57,7 @@ class QueryLimitsTests(unittest.TestCase):
             max_model_turns=max_model_turns,
             bars=self.bars,
             logger=logging.getLogger("test-tug-query-limits"),
+            interpreter=interpreter,
         )
         return workflow.answer(
             "Compare the two periods",
@@ -125,3 +129,141 @@ class QueryLimitsTests(unittest.TestCase):
             [f"query {index}" for index in range(4)],
         )
         self.assertEqual(self.client.converse.call_count, 5)
+
+    def test_python_uses_only_query_results_from_this_request(self):
+        def stream_with(text):
+            stream = MagicMock()
+            stream.__iter__.return_value = iter(
+                [{"result": {"content": [{"type": "text", "text": text}]}}]
+            )
+            return stream
+
+        aws = Mock()
+        aws.start_code_interpreter_session.return_value = {"sessionId": "session1"}
+        streams = [stream_with("Result: 40"), stream_with("Result: 41")]
+        aws.invoke_code_interpreter.side_effect = [{"stream": stream} for stream in streams]
+        interpreter = CodeInterpreter(aws, "interpreter", logging.getLogger("test-tug-python"))
+        self.bars.query_bars.return_value = query_result("query-1")
+        python_turn = tool_turn("unused")
+        call = python_turn["output"]["message"]["content"][0]["toolUse"]
+        call.update(
+            name="run_python",
+            input={"query_ids": ["query-1"], "code": "print(athena_results['query-1']['rows'])"},
+        )
+        self.client.converse.side_effect = [
+            python_turn,  # Rejected: query-1 doesn't exist yet. Must not spend an attempt.
+            tool_turn("select count(*)"),
+            python_turn,  # First real attempt.
+            python_turn,  # Second real attempt.
+            python_turn,  # Refused: the budget of 2 real attempts is now spent.
+            {
+                "stopReason": "end_turn",
+                "output": {"message": {"content": [{"text": "40 bars."}]}},
+            },
+        ]
+
+        outcome, reply = self.answer(
+            max_query_attempts=8, max_model_turns=6, interpreter=interpreter
+        )
+
+        self.assertEqual(
+            (outcome, reply), ("answered", {"answer": "40 bars.", "query_ids": ["query-1"]})
+        )
+        # The rejected first call never reached AWS, so only the two real attempts did.
+        self.assertEqual(aws.start_code_interpreter_session.call_count, 2)
+        self.assertEqual(aws.stop_code_interpreter_session.call_count, 2)
+        for stream in streams:
+            stream.close.assert_called_once()
+        request = aws.invoke_code_interpreter.call_args_list[0].kwargs
+        self.assertEqual(request["name"], "executeCode")
+        self.assertEqual(request["arguments"]["language"], "python")
+        self.assertIn('"rows": [["40"]]', request["arguments"]["code"])
+        first_result = self.client.converse.call_args_list[3].kwargs["messages"][-1]
+        self.assertEqual(
+            first_result["content"][0]["toolResult"]["content"][0]["json"]["output"],
+            "Result: 40",
+        )
+        second_result = self.client.converse.call_args_list[4].kwargs["messages"][-1]
+        self.assertEqual(
+            second_result["content"][0]["toolResult"]["content"][0]["json"]["output"],
+            "Result: 41",
+        )
+        refused = self.client.converse.call_args_list[5].kwargs["messages"][-1]
+        self.assertIn(
+            "Tool unavailable",
+            refused["content"][0]["toolResult"]["content"][0]["json"]["error"],
+        )
+
+    def test_run_python_sees_a_query_bars_result_from_earlier_in_the_same_turn(self):
+        aws = Mock()
+        aws.start_code_interpreter_session.return_value = {"sessionId": "session1"}
+        stream = MagicMock()
+        stream.__iter__.return_value = iter(
+            [{"result": {"content": [{"type": "text", "text": "Result: 40"}]}}]
+        )
+        aws.invoke_code_interpreter.return_value = {"stream": stream}
+        interpreter = CodeInterpreter(aws, "interpreter", logging.getLogger("test-tug-python"))
+        self.bars.query_bars.return_value = query_result("query-1")
+        # run_python is listed before query_bars. The fix must not depend on the model
+        # happening to order same-turn calls one way.
+        mixed_turn = {
+            "stopReason": "tool_use",
+            "output": {
+                "message": {
+                    "role": "assistant",
+                    "content": [
+                        {
+                            "toolUse": {
+                                "toolUseId": "tool-python",
+                                "name": "run_python",
+                                "input": {
+                                    "query_ids": ["query-1"],
+                                    "code": "print(athena_results['query-1']['rows'])",
+                                },
+                            }
+                        },
+                        {
+                            "toolUse": {
+                                "toolUseId": "tool-sql",
+                                "name": "query_bars",
+                                "input": {"sql": "select count(*)"},
+                            }
+                        },
+                    ],
+                }
+            },
+        }
+        self.client.converse.side_effect = [
+            mixed_turn,
+            {
+                "stopReason": "end_turn",
+                "output": {"message": {"content": [{"text": "40 bars."}]}},
+            },
+        ]
+
+        outcome, reply = self.answer(
+            max_query_attempts=8, max_model_turns=4, interpreter=interpreter
+        )
+
+        self.assertEqual(
+            (outcome, reply), ("answered", {"answer": "40 bars.", "query_ids": ["query-1"]})
+        )
+        aws.start_code_interpreter_session.assert_called_once()
+        sent = self.client.converse.call_args_list[1].kwargs["messages"][-1]["content"]
+        results_by_id = {entry["toolResult"]["toolUseId"]: entry["toolResult"] for entry in sent}
+        self.assertNotIn("error", results_by_id["tool-sql"]["content"][0]["json"])
+        self.assertEqual(
+            results_by_id["tool-python"]["content"][0]["json"]["output"], "Result: 40"
+        )
+
+    def test_python_stops_the_session_after_an_aws_error(self):
+        aws = Mock()
+        aws.start_code_interpreter_session.return_value = {"sessionId": "session1"}
+        aws.invoke_code_interpreter.side_effect = ClientError(
+            {"Error": {"Code": "ThrottlingException"}}, "InvokeCodeInterpreter"
+        )
+        interpreter = CodeInterpreter(aws, "interpreter", logging.getLogger("test-tug-python"))
+        with self.assertLogs("test-tug-python", level="WARNING"):
+            result = interpreter.run("print(1)", {}, monotonic() + 10, self.invocation)
+        self.assertIn("error", result)
+        aws.stop_code_interpreter_session.assert_called_once()
