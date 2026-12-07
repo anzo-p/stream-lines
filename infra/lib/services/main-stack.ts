@@ -10,7 +10,7 @@ import { CurrentsStack } from './currents-stack';
 // import { DashboardStack } from './dashboard-stack';
 import { DrawdownSagemakerStack } from './drawdown-sagemaker-stack';
 import { EcsTaskExecutionRole } from './ecs-task-exec-role';
-import { FlooristAthenaStack } from './athena-stack';
+import { AthenaStack } from './athena-stack';
 import { GatherStack } from './gather-stack';
 import { GatherTaskStack } from './gather-task-stack';
 import { IngestStack } from './ingest-stack';
@@ -248,21 +248,21 @@ export class ServicesStack extends cdk.Stack {
       xgboostImage: process.env.SAGEMAKER_XGBOOST_IMAGE!
     });
 
-    const flooristAthena = new FlooristAthenaStack(this, 'FlooristAthenaStack', {
+    const athena = new AthenaStack(this, 'AthenaStack', {
       appBucket,
-      parquetPath: process.env.FLOORIST_PARQUET_PATH ?? 'parquet'
+      parquetPath: process.env.PARQUET_PATH ?? 'parquet'
     });
 
     const tug = new TugStack(this, 'TugStack', {
       appBucket,
-      parquetPrefix: flooristAthena.parquetPrefix,
-      databaseName: flooristAthena.databaseName,
-      tableName: flooristAthena.tableName,
-      workgroupName: flooristAthena.workgroupName
+      parquetPrefix: athena.parquetPrefix,
+      databaseName: athena.databaseName,
+      tableName: athena.tableName,
+      workgroupName: athena.workgroupName
     });
-    tug.addDependency(flooristAthena);
+    tug.addDependency(athena);
 
-    new cdk.CfnOutput(this, 'FlooristManifestPublisherPolicyArn', { value: flooristAthena.manifestPublisherPolicyArn });
+    new cdk.CfnOutput(this, 'AthenaManifestPublisherPolicyArn', { value: athena.manifestPublisherPolicyArn });
     new cdk.CfnOutput(this, 'TugRuntimeArn', { value: tug.runtimeArn });
 
     if (!autoTeardownDenied) {

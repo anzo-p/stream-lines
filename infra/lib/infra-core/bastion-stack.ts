@@ -19,8 +19,6 @@ export class BastionStack extends cdk.NestedStack {
     const region = cdk.Stack.of(this).region;
     const keyPair = ec2.KeyPair.fromKeyPairName(this, 'BastionKeyPair', keyPairName);
 
-    securityGroup.connections.allowFromAnyIpv4(ec2.Port.tcp(22), 'SSH access into Bastion');
-
     const bastionInstance = new ec2.Instance(this, 'BastionHost', {
       instanceType: new ec2.InstanceType('t4g.nano'),
       keyPair,

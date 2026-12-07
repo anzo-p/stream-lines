@@ -238,37 +238,16 @@ aws ec2 import-key-pair \
   --public-key-material file://~/.ssh/stream-lines-bastion.pub.b64
 ```
 
-4. Access Influx via SSH tunnel through Bastion (optionA)
+4. Access via AWS SSM tunnel 
 ```
-INFLUX_PRIVATE_IP=<influx instance private IP>
-BASTION_PUBLIC_IP=<bastion instance public IP>
-
-ssh -i ~/.ssh/stream-lines-bastion \
-  -L 8086:$INFLUX_PRIVATE_IP:8086 ec2-user@$BASTION_PUBLIC_IP
+# ~/.aws/cli/alias
+[toplevel]
+influx-tunnel = ssm start-session
+    --target <bastion-ec2-instance-id>
+    --document-name AWS-StartPortForwardingSessionToRemoteHost
+    --parameters host=<INFLUX_PRIVATE_IP>,portNumber=8086,localPortNumber=8086
 ```
-
-4. Access via SSH tunnel, fancier.. (option B)
+...and then
 ```
-# ~/.ssh/config
-Host bastion
-    HostName <BASTION_PUBLIC_IP>
-    User ec2-user
-    IdentityFile ~/.ssh/<bastion key name>
-
-Host influx
-    HostName <INFLUX_PRIVATE_IP>
-    User ec2-user
-    IdentityFile ~/.ssh/<influx key name>
-    ProxyJump bastion
-```
-..and then a one liner to run between VPN resets
-```
-if [ "$(id -un)" != "ec2-user" ]; \
-then clear && ssh -L 8086:localhost:8086 influx; \
-else echo "already there"; fi
-```
-
-5. Check available disk
-```
-ssh influx 'df -h /mnt/influxdb-data'
+aws influx-tunnel
 ```

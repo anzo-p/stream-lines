@@ -5,25 +5,25 @@ import * as iam from 'aws-cdk-lib/aws-iam';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import { Construct } from 'constructs';
 
-export type FlooristAthenaStackProps = cdk.NestedStackProps & {
+export type AthenaStackProps = cdk.NestedStackProps & {
   appBucket: s3.IBucket;
   parquetPath: string;
 };
 
-export class FlooristAthenaStack extends cdk.NestedStack {
+export class AthenaStack extends cdk.NestedStack {
   readonly parquetPrefix: string;
   readonly databaseName: string;
   readonly tableName: string;
   readonly manifestPublisherPolicyArn: string;
   readonly workgroupName: string;
 
-  constructor(scope: Construct, id: string, props: FlooristAthenaStackProps) {
+  constructor(scope: Construct, id: string, props: AthenaStackProps) {
     super(scope, id, props);
 
     const { appBucket, parquetPath } = props;
     const prefix = parquetPath.replace(/\/+$/, '');
     if (!prefix.split('/').every((part) => /^[\w.-]+$/.test(part) && part !== '.' && part !== '..')) {
-      throw new Error('FLOORIST_PARQUET_PATH must be a relative S3 prefix with nonempty path components');
+      throw new Error('PARQUET_PATH must be a relative S3 prefix with nonempty path components');
     }
 
     this.parquetPrefix = prefix;
@@ -32,7 +32,7 @@ export class FlooristAthenaStack extends cdk.NestedStack {
       catalogId: this.account,
       databaseInput: {
         name: 'stream_lines_market_data',
-        description: 'Published Floorist market data'
+        description: 'Data exported to Parquet, Glue for Athena'
       }
     });
 
@@ -42,7 +42,7 @@ export class FlooristAthenaStack extends cdk.NestedStack {
       databaseName: database.ref,
       tableInput: {
         name: 'bars_30m',
-        description: 'Historical 30-minute bars from the current Floorist release',
+        description: 'Measurements exported from InfluxDB',
         tableType: 'EXTERNAL_TABLE',
         parameters: { classification: 'parquet' },
         partitionKeys: [],
@@ -103,9 +103,9 @@ export class FlooristAthenaStack extends cdk.NestedStack {
       ]
     });
 
-    const workgroup = new athena.CfnWorkGroup(this, 'FlooristWorkGroup', {
-      name: 'floorist',
-      description: 'Queries over published Floorist market data',
+    const workgroup = new athena.CfnWorkGroup(this, 'AthenaWorkGroup', {
+      name: 'athenaWorkGroup',
+      description: 'Queries over market data exported from InfluxDB',
       recursiveDeleteOption: true,
       workGroupConfiguration: {
         engineVersion: { selectedEngineVersion: 'Athena engine version 3' },
