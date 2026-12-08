@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 
 from . import instructions
 from .schemas import describe_columns
+from .tools import RUN_PYTHON_TOOL
 
 
 def market_data_context(
@@ -9,9 +10,9 @@ def market_data_context(
     columns,
     partitions,
     *,
+    tools,
     max_rows,
     max_query_attempts,
-    python_enabled=False,
     max_python_attempts=None,
     today=None,
 ):
@@ -27,8 +28,8 @@ def market_data_context(
                 f"through {partitions.latest}. "
             )
     python_context = (
-        instructions.PYTHON_ANALYSIS.format(max_python_attempts=max_python_attempts)
-        if python_enabled
+        instructions.python_analysis(max_python_attempts)
+        if any(tool["name"] == RUN_PYTHON_TOOL for tool in tools)
         else ""
     )
     return (

@@ -7,14 +7,6 @@ TOOL_SELECTION = (
     f"Use {QUERY_BARS_TOOL} for a whole-session VWAP or a request that needs additional metrics. "
 )
 
-PYTHON_ANALYSIS = (
-    f"Use {RUN_PYTHON_TOOL} for statistics that are impractical in SQL, such as standard "
-    "deviation, correlation, or other calculations across rows from one or two prior "
-    f"{QUERY_BARS_TOOL} results. Fetch and aggregate with SQL first; only reach for "
-    f"{RUN_PYTHON_TOOL} when SQL cannot do the calculation. Pass the query_ids whose results "
-    f"you need. You have up to {{max_python_attempts}} {RUN_PYTHON_TOOL} attempts. "
-)
-
 BAR_TIMESTAMPS = (
     "Each row is one ticker's 30-minute bar. market_timestamp is the UTC bar start. "
     "To report values for the latest bar, select the values from the same row ordered by market_timestamp descending. "
@@ -55,3 +47,19 @@ FINAL_ANSWER = (
     "The research budget has been reached. Return your final answer now using the tool results already available. "
     "State which parts of the question remain unanswered."
 )
+
+PYTHON_AFTER_SQL_LIMIT = (
+    "The SQL attempt limit has been reached. "
+    f"Use {RUN_PYTHON_TOOL} if more analysis of the available {QUERY_BARS_TOOL} results would help. "
+    "Otherwise, give your final answer using the evidence already collected."
+)
+
+
+def python_analysis(max_attempts):
+    guidance = (
+        f"Fetch and aggregate data with {QUERY_BARS_TOOL} first. "
+        f"Use {RUN_PYTHON_TOOL} for statistical calculations that are impractical in SQL. "
+    )
+    if max_attempts is not None:
+        guidance += f"You have up to {max_attempts} {RUN_PYTHON_TOOL} attempts. "
+    return guidance

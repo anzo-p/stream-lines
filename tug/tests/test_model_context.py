@@ -2,9 +2,15 @@ import unittest
 from datetime import date
 
 from tug.aws.bedrock import tool_config, tool_result
-from tug.mc.context import market_data_context
-from tug.mc.tools import market_data_tools
-from tug.models.semi_hourly_bar.partitions import BarPartitions
+from tug.model_context.context import market_data_context
+from tug.model_context.datasets.semi_hourly_bar.partitions import BarPartitions
+from tug.model_context.schemas import LATEST_VWAP_OUTPUT, QUERY_BARS_OUTPUT, RUN_PYTHON_OUTPUT
+from tug.model_context.tools import (
+    LATEST_VWAP_TOOL,
+    QUERY_BARS_TOOL,
+    RUN_PYTHON_TOOL,
+    market_data_tools,
+)
 
 
 class ModelContextTests(unittest.TestCase):
@@ -29,7 +35,13 @@ class ModelContextTests(unittest.TestCase):
             tool_config(tools),
             {
                 "tools": [
-                    {"toolSpec": {**tool, "inputSchema": {"json": tool["inputSchema"]}}}
+                    {
+                        "toolSpec": {
+                            "name": tool["name"],
+                            "description": tool["description"],
+                            "inputSchema": {"json": tool["inputSchema"]},
+                        }
+                    }
                     for tool in tools
                 ]
             },
@@ -41,7 +53,24 @@ class ModelContextTests(unittest.TestCase):
             },
         )
 
+    def test_tools_advertise_result_schemas(self):
+        tools = market_data_tools("markets.bars", python_enabled=True)
+        output_schemas = {
+            tool["name"]: tool["outputSchema"] for tool in tools if "outputSchema" in tool
+        }
+        self.assertEqual(
+            output_schemas,
+            {
+                QUERY_BARS_TOOL: QUERY_BARS_OUTPUT,
+                LATEST_VWAP_TOOL: LATEST_VWAP_OUTPUT,
+                RUN_PYTHON_TOOL: RUN_PYTHON_OUTPUT,
+            },
+        )
+        for tool in tool_config(tools)["tools"]:
+            self.assertNotIn("outputSchema", tool["toolSpec"])
+
     def test_system_context_uses_dataset_columns_and_partition_range(self):
+        tools = market_data_tools("markets.bars")
         columns = (
             ("market_timestamp", "timestamp"),
             ("ticker", "string"),
@@ -51,6 +80,7 @@ class ModelContextTests(unittest.TestCase):
             "markets.bars",
             columns,
             BarPartitions(date(2026, 6, 1), date(2026, 12, 1)),
+            tools=tools,
             max_rows=75,
             max_query_attempts=8,
             today=date(2026, 12, 6),
@@ -65,6 +95,25 @@ class ModelContextTests(unittest.TestCase):
         self.assertIn("up to 8 SQL attempts", context)
 
         context = market_data_context(
-            "markets.bars", columns[:-1], None, max_rows=75, max_query_attempts=8
+            "markets.bars", columns[:-1], None, tools=tools, max_rows=75, max_query_attempts=8
         )
         self.assertNotIn("partition_start", context)
+
+    def test_python_guidance_follows_the_advertised_tools(self):
+        for python_enabled in (False, True):
+            with self.subTest(python_enabled=python_enabled):
+                tools = market_data_tools("markets.bars", python_enabled=python_enabled)
+                context = market_data_context(
+                    "markets.bars",
+                    (),
+                    None,
+                    tools=tools,
+                    max_rows=75,
+                    max_query_attempts=8,
+                    max_python_attempts=3,
+                )
+                if python_enabled:
+                    self.assertIn(f"Use {RUN_PYTHON_TOOL}", context)
+                    self.assertIn(f"You have up to 3 {RUN_PYTHON_TOOL} attempts.", context)
+                else:
+                    self.assertNotIn(RUN_PYTHON_TOOL, context)

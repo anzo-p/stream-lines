@@ -1,4 +1,8 @@
-from ..models.semi_hourly_bar.partitions import PARTITION_KEY, BarPartitions, parse_iso_date
+from ..model_context.datasets.semi_hourly_bar.partitions import (
+    PARTITION_KEY,
+    BarPartitions,
+    parse_iso_date,
+)
 
 
 def get_table_metadata(client, database, name):

@@ -36,6 +36,10 @@ class ModelTurn:
     def needs_tools(self):
         return self.stop_reason == _TOOL_USE
 
+    @property
+    def hit_output_limit(self):
+        return self.stop_reason == "max_tokens"
+
 
 class Bedrock:
     def __init__(self, client):

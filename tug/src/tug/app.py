@@ -11,7 +11,7 @@ from .aws.code_interpreter import CodeInterpreter
 from .aws.guardrails import Guardrails
 from .deadline import REQUEST_TIMEOUT, AnswerWorkers
 from .http.api import register_routes
-from .models.semi_hourly_bar.bars import Bars
+from .model_context.datasets.semi_hourly_bar.operations import Bars
 from .workflow import MarketDataWorkflow
 
 
@@ -26,7 +26,6 @@ def create_app():
         logger=app.logger,
     )
     bars = Bars(
-        athena,
         database=os.environ["TUG_ATHENA_DATABASE"],
         table=os.environ["TUG_ATHENA_TABLE"],
     )
@@ -67,6 +66,7 @@ def create_app():
             app.logger,
         )
     workflow = MarketDataWorkflow(
+        athena=athena,
         glue=boto3.client("glue", region_name=region, config=aws_config),
         bedrock=bedrock,
         guardrails=guardrails,

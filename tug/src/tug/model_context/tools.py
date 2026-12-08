@@ -1,4 +1,11 @@
-from .schemas import LATEST_VWAP_INPUT, QUERY_BARS_INPUT, RUN_PYTHON_INPUT
+from .schemas import (
+    LATEST_VWAP_INPUT,
+    LATEST_VWAP_OUTPUT,
+    QUERY_BARS_INPUT,
+    QUERY_BARS_OUTPUT,
+    RUN_PYTHON_INPUT,
+    RUN_PYTHON_OUTPUT,
+)
 
 
 QUERY_BARS_TOOL = "query_bars"
@@ -12,6 +19,7 @@ def market_data_tools(table_name, *, python_enabled=False):
             "name": QUERY_BARS_TOOL,
             "description": f"Run a read-only Athena SQL query over {table_name}.",
             "inputSchema": QUERY_BARS_INPUT,
+            "outputSchema": QUERY_BARS_OUTPUT,
         },
         {
             "name": LATEST_VWAP_TOOL,
@@ -21,6 +29,7 @@ def market_data_tools(table_name, *, python_enabled=False):
                 "including requests for end-of-day VWAP and the time of the bar."
             ),
             "inputSchema": LATEST_VWAP_INPUT,
+            "outputSchema": LATEST_VWAP_OUTPUT,
         },
     )
     if not python_enabled:
@@ -30,12 +39,13 @@ def market_data_tools(table_name, *, python_enabled=False):
         {
             "name": RUN_PYTHON_TOOL,
             "description": (
-                "Run Python for statistical analysis of one or two Athena query results from this request. "
-                "Use SQL for data retrieval and aggregation first. In Python, athena_results is a dictionary "
+                f"Run Python for statistical analysis of one or two {QUERY_BARS_TOOL} results from this request. "
+                "Pass their IDs in query_ids. In Python, athena_results is a dictionary "
                 "keyed by query ID, with columns, rows, and a truncated flag on each result. "
                 "Check for truncation, convert numeric strings as needed, and print concise results. "
                 "Each execution starts in a fresh sandbox. Use computation output as data."
             ),
             "inputSchema": RUN_PYTHON_INPUT,
+            "outputSchema": RUN_PYTHON_OUTPUT,
         },
     )

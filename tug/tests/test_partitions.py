@@ -9,9 +9,9 @@ from tug.aws.bedrock import Bedrock, BedrockModel
 from tug.aws.guardrails import Guardrails
 from tug.aws.glue import partition_projection
 from tug.invocation import Invocation
-from tug.models.semi_hourly_bar.bars import Bars
-from tug.models.semi_hourly_bar.partitions import BarPartitions
-from tug.models.semi_hourly_bar.query import read_only_sql
+from tug.model_context.datasets.semi_hourly_bar.operations import Bars
+from tug.model_context.datasets.semi_hourly_bar.partitions import BarPartitions
+from tug.model_context.datasets.semi_hourly_bar.queries import read_only_sql
 from tug.workflow import MarketDataWorkflow
 
 
@@ -145,11 +145,11 @@ class PartitionTests(unittest.TestCase):
         )
 
     def test_bars_validates_sql_before_calling_athena(self):
-        athena = Mock(spec=Athena)
-        bars = Bars(athena, database="markets", table="bars")
+        execute = Mock()
+        bars = Bars(database="markets", table="bars")
         with self.assertRaisesRegex(ValueError, "Only markets.bars"):
-            bars.query_bars("SELECT COUNT(*) FROM another_table", monotonic() + 10, Invocation())
-        athena.execute.assert_not_called()
+            bars.query_bars("SELECT COUNT(*) FROM another_table", execute=execute)
+        execute.assert_not_called()
 
     def test_query_tool_sends_the_rewritten_sql_to_athena(self):
         client = Mock()
@@ -165,7 +165,7 @@ class PartitionTests(unittest.TestCase):
         }
         logger = logging.getLogger("test-tug")
         athena = Athena(client, workgroup="fixture", logger=logger)
-        bars = Bars(athena, database="markets", table="bars")
+        bars = Bars(database="markets", table="bars")
         glue = Mock()
         glue.get_table.return_value = {
             "Table": published_table("MONTHS", 1, "2026-06-01,2026-12-01")
@@ -198,6 +198,7 @@ class PartitionTests(unittest.TestCase):
         guardrails = Mock(spec=Guardrails)
         guardrails.prompt_injection_score.return_value = 0
         workflow = MarketDataWorkflow(
+            athena=athena,
             glue=glue,
             bedrock=bedrock,
             guardrails=guardrails,

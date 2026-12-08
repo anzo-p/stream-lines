@@ -13,7 +13,7 @@ use crate::auth::AuthenticatedUser;
 
 const MAX_REPLY_BYTES: usize = 64 * 1024;
 const MAX_IN_FLIGHT: usize = 32;
-const TUG_TIMEOUT: Duration = Duration::from_secs(180);
+const TUG_TIMEOUT: Duration = Duration::from_secs(250); // > REQUEST_TIMEOUT in Tug
 const SESSION_START_RETRY_DELAYS_MS: [u64; 6] = [100, 200, 400, 800, 1600, 3200];
 
 #[derive(Clone)]
