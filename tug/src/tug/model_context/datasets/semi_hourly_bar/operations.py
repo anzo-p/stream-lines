@@ -1,17 +1,27 @@
 """Run semi-hourly bar queries through a supplied SQL executor."""
 
-from .queries import CATALOG, MAX_ROWS, latest_regular_bar_vwap_sql, read_only_sql
+from collections.abc import Callable
+from datetime import date
+from typing import Any
 
+from .partitions import BarPartitions
+from .queries import CATALOG, MAX_ROWS, latest_regular_bar_vwap_sql, read_only_sql
 
 MAX_RESULT_BYTES = 24_000
 
 
 class Bars:
-    def __init__(self, *, database, table):
+    def __init__(self, *, database: str, table: str) -> None:
         self.database = database
         self.table = table
 
-    def latest_regular_bar_vwap(self, ticker, latest_partition, *, execute):
+    def latest_regular_bar_vwap(
+        self,
+        ticker: object,
+        latest_partition: date | None,
+        *,
+        execute: Callable[..., dict[str, Any]],
+    ) -> dict[str, Any]:
         ticker, sql = latest_regular_bar_vwap_sql(
             self.database, self.table, ticker, partition=latest_partition
         )
@@ -22,7 +32,7 @@ class Bars:
         if "error" in result:
             return result
 
-        finding = {
+        finding: dict[str, Any] = {
             "ticker": ticker,
             "query_id": result["query_id"],
             "status": "no_bar",
@@ -40,7 +50,13 @@ class Bars:
                 finding.update(status="found", vwap=vwap)
         return finding
 
-    def query_bars(self, sql, *, execute, partitions=None):
+    def query_bars(
+        self,
+        sql: object,
+        *,
+        execute: Callable[..., dict[str, Any]],
+        partitions: BarPartitions | None = None,
+    ) -> dict[str, Any]:
         validated_sql = read_only_sql(sql, self.database, self.table, partitions=partitions)
         return execute(
             validated_sql,

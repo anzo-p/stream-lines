@@ -1,12 +1,14 @@
 import logging
 import sys
+from collections.abc import Iterator
 from contextlib import contextmanager
 from threading import Lock
 from time import monotonic
+from typing import Any
 from uuid import uuid4
 
 
-def invocation_logger():
+def invocation_logger() -> logging.Logger:
     logger = logging.getLogger("tug.invocations")
     if not logger.handlers:
         logger.addHandler(logging.StreamHandler(sys.stdout))
@@ -16,11 +18,11 @@ def invocation_logger():
 
 
 class Invocation:
-    def __init__(self):
+    def __init__(self) -> None:
         self.request_id = uuid4().hex
         self.started_at = monotonic()
-        self.outcome = None
-        self.model_id = None
+        self.outcome: str | None = None
+        self.model_id: str | None = None
         self._lock = Lock()
         self._service_seconds = {
             "guardrail": 0.0,
@@ -29,16 +31,16 @@ class Invocation:
             "athena": 0.0,
             "code_interpreter": 0.0,
         }
-        self._active_call = None
-        self._guardrail = {}
+        self._active_call: tuple[str, float] | None = None
+        self._guardrail: dict[str, str | float | None] = {}
         self._bedrock_calls = 0
         self._sql_query_attempts = 0
-        self._stop_reason = None
-        self._submitted_sql = set()
-        self._queries = {}
+        self._stop_reason: str | None = None
+        self._submitted_sql: set[str] = set()
+        self._queries: dict[str, int | None] = {}
 
     @contextmanager
-    def measure(self, service):
+    def measure(self, service: str) -> Iterator[None]:
         started = monotonic()
         with self._lock:
             self._active_call = service, started
@@ -51,11 +53,18 @@ class Invocation:
                 self._service_seconds[service] += monotonic() - started
                 self._active_call = None
 
-    def record_stop_reason(self, reason):
+    def record_stop_reason(self, reason: str) -> None:
         with self._lock:
             self._stop_reason = reason
 
-    def record_guardrail(self, category, *, decision, score=None, error_code=None):
+    def record_guardrail(
+        self,
+        category: str,
+        *,
+        decision: str,
+        score: float | None = None,
+        error_code: str | None = None,
+    ) -> None:
         with self._lock:
             self._guardrail = {
                 "guardrail_category": category,
@@ -64,7 +73,7 @@ class Invocation:
                 "guardrail_error_code": error_code,
             }
 
-    def submit_sql(self, sql):
+    def submit_sql(self, sql: str) -> None:
         with self._lock:
             if sql in self._submitted_sql:
                 raise ValueError(
@@ -72,16 +81,16 @@ class Invocation:
                 )
             self._submitted_sql.add(sql)
 
-    def record_sql_query_attempt(self):
+    def record_sql_query_attempt(self) -> int:
         with self._lock:
             self._sql_query_attempts += 1
             return self._sql_query_attempts
 
-    def record_query(self, query_id, bytes_scanned=None):
+    def record_query(self, query_id: str, bytes_scanned: int | None = None) -> None:
         with self._lock:
             self._queries[query_id] = bytes_scanned
 
-    def summary(self, status_code):
+    def summary(self, status_code: int) -> dict[str, Any]:
         with self._lock:
             now = monotonic()
             seconds = self._service_seconds.copy()
@@ -90,7 +99,11 @@ class Invocation:
                 active_service, started = self._active_call
                 seconds[active_service] += now - started
             scan_sizes = list(self._queries.values())
-            bytes_scanned = sum(scan_sizes) if None not in scan_sizes else None
+            bytes_scanned = (
+                sum(size for size in scan_sizes if size is not None)
+                if None not in scan_sizes
+                else None
+            )
             return {
                 "event": "invocation_completed",
                 "request_id": self.request_id,

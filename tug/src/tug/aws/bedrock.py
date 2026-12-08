@@ -1,9 +1,10 @@
 """Run model conversations through the AWS Bedrock Converse API."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Any
 
 from botocore.exceptions import ClientError
-
 
 _TOOL_USE = "tool_use"
 
@@ -23,7 +24,7 @@ class ModelUnavailable(Exception):
 class ToolCall:
     id: str
     name: str
-    arguments: dict
+    arguments: dict[str, Any]
 
 
 @dataclass(frozen=True)
@@ -33,34 +34,48 @@ class ModelTurn:
     tool_calls: tuple[ToolCall, ...] = ()
 
     @property
-    def needs_tools(self):
+    def needs_tools(self) -> bool:
         return self.stop_reason == _TOOL_USE
 
     @property
-    def hit_output_limit(self):
+    def hit_output_limit(self) -> bool:
         return self.stop_reason == "max_tokens"
 
 
 class Bedrock:
-    def __init__(self, client):
+    def __init__(self, client: Any) -> None:
         self._client = client
 
-    def start_conversation(self, prompt, instructions, tools, *, model):
+    def start_conversation(
+        self,
+        prompt: str,
+        instructions: str,
+        tools: Sequence[dict[str, Any]],
+        *,
+        model: BedrockModel,
+    ) -> "_Conversation":
         return _Conversation(self._client, model, prompt, instructions, tools)
 
 
 class _Conversation:
-    def __init__(self, client, model, prompt, instructions, tools):
+    def __init__(
+        self,
+        client: Any,
+        model: BedrockModel,
+        prompt: str,
+        instructions: str,
+        tools: Sequence[dict[str, Any]],
+    ) -> None:
         self._client = client
         self._model_id = model.model_id
-        self._inference_config = {"maxTokens": model.max_tokens}
+        self._inference_config: dict[str, int | float] = {"maxTokens": model.max_tokens}
         if model.temperature is not None:
             self._inference_config["temperature"] = model.temperature
         self._system = [{"text": instructions}]
         self._tool_config = tool_config(tools)
-        self._messages = [{"role": "user", "content": [{"text": prompt}]}]
+        self._messages: list[dict[str, Any]] = [{"role": "user", "content": [{"text": prompt}]}]
 
-    def next_turn(self, *, instruction=None):
+    def next_turn(self, *, instruction: str | None = None) -> ModelTurn:
         messages = self._messages.copy()
         if instruction is not None:
             # This user message has yet to be sent. Keep the signed prefix intact.
@@ -102,7 +117,7 @@ class _Conversation:
         text = "\n".join(block["text"] for block in message["content"] if "text" in block)
         return ModelTurn(stop_reason, text=text)
 
-    def add_tool_results(self, results):
+    def add_tool_results(self, results: Sequence[tuple[str, dict[str, Any]]]) -> None:
         self._messages.append(
             {
                 "role": "user",
@@ -111,7 +126,7 @@ class _Conversation:
         )
 
 
-def tool_config(tools):
+def tool_config(tools: Sequence[dict[str, Any]]) -> dict[str, Any]:
     return {
         "tools": [
             {
@@ -126,5 +141,5 @@ def tool_config(tools):
     }
 
 
-def tool_result(tool_use_id, result):
+def tool_result(tool_use_id: str, result: dict[str, Any]) -> dict[str, Any]:
     return {"toolResult": {"toolUseId": tool_use_id, "content": [{"json": result}]}}

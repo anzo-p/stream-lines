@@ -15,7 +15,7 @@ from .model_context.datasets.semi_hourly_bar.operations import Bars
 from .workflow import MarketDataWorkflow
 
 
-def create_app():
+def create_app() -> Flask:
     app = Flask(__name__)
 
     region = os.environ["AWS_REGION"]

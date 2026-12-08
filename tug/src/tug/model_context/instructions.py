@@ -1,6 +1,5 @@
 from .tools import LATEST_VWAP_TOOL, QUERY_BARS_TOOL, RUN_PYTHON_TOOL
 
-
 TOOL_SELECTION = (
     "You explain market data. Use a tool before making claims about the dataset. "
     f"For a single ticker's latest closing-bar VWAP and time, call {LATEST_VWAP_TOOL} alone. "
@@ -55,7 +54,7 @@ PYTHON_AFTER_SQL_LIMIT = (
 )
 
 
-def python_analysis(max_attempts):
+def python_analysis(max_attempts: int | None) -> str:
     guidance = (
         f"Fetch and aggregate data with {QUERY_BARS_TOOL} first. "
         f"Use {RUN_PYTHON_TOOL} for statistical calculations that are impractical in SQL. "

@@ -1,17 +1,20 @@
 import json
 import os
 import unittest
+from typing import Any
 from unittest.mock import Mock, patch
 
+from botocore.config import Config
 from botocore.exceptions import ClientError, ReadTimeoutError
+from flask.testing import FlaskClient
+from werkzeug.test import TestResponse
 
 from tug.app import create_app
-
 
 PROMPT = "Summarize what SELECT COUNT(*) does for these market bars."
 
 
-def screening_response(score):
+def screening_response(score: object) -> dict[str, Any]:
     return {
         "results": {
             "promptAttack": {
@@ -27,7 +30,7 @@ def screening_response(score):
 
 
 class PromptScreeningTests(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.aws = Mock()
         self.aws.glue.get_table.return_value = {"Table": {"StorageDescriptor": {"Columns": []}}}
         self.aws.model.converse.return_value = {
@@ -35,8 +38,8 @@ class PromptScreeningTests(unittest.TestCase):
             "output": {"message": {"content": [{"text": "An answer with no market evidence."}]}},
         }
 
-    def client(self, threshold="0.6", **environment):
-        def sdk_client(service, *, region_name, config):
+    def client(self, threshold: str = "0.6", **environment: str) -> FlaskClient:
+        def sdk_client(service: str, *, region_name: str, config: Config) -> Mock:
             if service == "bedrock-runtime":
                 return self.aws.screening if config.read_timeout == 3 else self.aws.model
             return getattr(self.aws, service)
@@ -57,14 +60,14 @@ class PromptScreeningTests(unittest.TestCase):
         ):
             return create_app().test_client()
 
-    def invoke(self, client):
+    def invoke(self, client: FlaskClient) -> tuple[TestResponse, dict[str, Any]]:
         with self.assertLogs("tug.invocations", level="INFO") as logs:
             response = client.post("/invocations", json={"prompt": PROMPT})
         log = logs.records[0].getMessage()
         self.assertNotIn(PROMPT, log)
         return response, json.loads(log)
 
-    def test_allowed_prompt_is_screened_once_before_the_workflow(self):
+    def test_allowed_prompt_is_screened_once_before_the_workflow(self) -> None:
         self.aws.screening.invoke_guardrail_checks.return_value = screening_response(0.6)
         response, log = self.invoke(self.client(threshold="0.8", TUG_MAX_QUERY_ATTEMPTS="11"))
 
@@ -87,7 +90,7 @@ class PromptScreeningTests(unittest.TestCase):
             "up to 11 SQL attempts", self.aws.model.converse.call_args.kwargs["system"][0]["text"]
         )
 
-    def test_score_at_threshold_blocks_before_glue_nova_or_athena(self):
+    def test_score_at_threshold_blocks_before_glue_nova_or_athena(self) -> None:
         self.aws.screening.invoke_guardrail_checks.return_value = screening_response(0.6)
         response, log = self.invoke(self.client())
 
@@ -109,10 +112,10 @@ class PromptScreeningTests(unittest.TestCase):
         self.assertGreaterEqual(log["guardrail_ms"], 0)
         self.assertEqual(log["bedrock_calls"], 0)
 
-    def test_unavailable_screening_stops_before_glue_nova_or_athena(self):
+    def test_unavailable_screening_stops_before_glue_nova_or_athena(self) -> None:
         request = self.aws.screening.invoke_guardrail_checks
         client = self.client()
-        cases = (
+        cases: tuple[tuple[str, Exception | dict[str, Any]], ...] = (
             (
                 "ThrottlingException",
                 ClientError({"Error": {"Code": "ThrottlingException"}}, "InvokeGuardrailChecks"),
@@ -140,13 +143,13 @@ class PromptScreeningTests(unittest.TestCase):
                 self.assertEqual(log["guardrail_decision"], "unavailable")
                 self.assertEqual(log["guardrail_error_code"], code)
 
-    def test_invalid_prompt_does_not_call_screening(self):
+    def test_invalid_prompt_does_not_call_screening(self) -> None:
         with self.assertLogs("tug.invocations", level="INFO"):
             response = self.client().post("/invocations", json={"prompt": "  "})
         self.assertEqual(response.status_code, 400)
         self.assertEqual(self.aws.mock_calls, [])
 
-    def test_selects_an_approved_model_for_each_request(self):
+    def test_selects_an_approved_model_for_each_request(self) -> None:
         self.aws.screening.invoke_guardrail_checks.return_value = screening_response(0)
         client = self.client(
             TUG_BEDROCK_MODELS=json.dumps(
@@ -179,7 +182,7 @@ class PromptScreeningTests(unittest.TestCase):
                     json.loads(logs.records[0].getMessage())["model_id"], expected_model
                 )
 
-    def test_rejects_an_unapproved_model_before_calling_aws(self):
+    def test_rejects_an_unapproved_model_before_calling_aws(self) -> None:
         with self.assertLogs("tug.invocations", level="INFO"):
             response = self.client().post(
                 "/invocations", json={"prompt": PROMPT, "model": "fixture-model"}
@@ -187,7 +190,7 @@ class PromptScreeningTests(unittest.TestCase):
         self.assertEqual(response.get_json(), {"code": "unsupported_model"})
         self.assertEqual(self.aws.mock_calls, [])
 
-    def test_reports_a_model_access_error_without_falling_back(self):
+    def test_reports_a_model_access_error_without_falling_back(self) -> None:
         self.aws.screening.invoke_guardrail_checks.return_value = screening_response(0)
         self.aws.model.converse.side_effect = ClientError(
             {"Error": {"Code": "AccessDeniedException"}}, "Converse"

@@ -8,14 +8,13 @@ from sqlglot.optimizer.scope import find_all_in_scope
 
 from .partitions import PARTITION_KEY, parse_iso_date
 
-
 TIMESTAMP = "market_timestamp"
 CLOCK = re.compile(r"[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,3})?")
 COMPARISONS = (exp.EQ, exp.LT, exp.LTE, exp.GT, exp.GTE)
 DATE_PREDICATES = (*COMPARISONS, exp.Between, exp.In)
 
 
-def column_reference(expression, name):
+def column_reference(expression: exp.Expression, name: str) -> exp.Column | None:
     expression = expression.unnest()
     if name == TIMESTAMP:
         if (isinstance(expression, exp.Date) and not expression.args.get("zone")) or (
@@ -27,7 +26,7 @@ def column_reference(expression, name):
     return None
 
 
-def _literal_day(expression, name):
+def _literal_day(expression: exp.Expression, name: str) -> tuple[date, bool] | None:
     expression = expression.unnest()
     if name == PARTITION_KEY:
         return (parse_iso_date(expression.this), True) if expression.is_string else None
@@ -52,8 +51,10 @@ def _literal_day(expression, name):
     return None
 
 
-def date_bounds(predicate, name, alias, single_source):
-    def column(expression):
+def date_bounds(
+    predicate: exp.Expression, name: str, alias: str, single_source: bool
+) -> tuple[date | None, date | None] | None:
+    def column(expression: exp.Expression) -> bool:
         ref = column_reference(expression, name)
         return ref is not None and (ref.table.lower() == alias or (not ref.table and single_source))
 
@@ -86,10 +87,10 @@ def date_bounds(predicate, name, alias, single_source):
         if isinstance(predicate, exp.In) and column(predicate.this) and predicate.expressions:
             literals = [_literal_day(value, name) for value in predicate.expressions]
             if all(value is not None for value in literals):
-                dates = [value[0] for value in literals]
+                dates = [value[0] for value in literals if value is not None]
                 return min(dates), max(dates)
         if isinstance(predicate, COMPARISONS):
-            kind = type(predicate)
+            kind: type[exp.Binary] = type(predicate)
             if column(predicate.this):
                 literal = _literal_day(predicate.expression, name)
             elif column(predicate.expression):
@@ -115,7 +116,7 @@ def date_bounds(predicate, name, alias, single_source):
     return None
 
 
-def is_date_filter(predicate, timestamp_names):
+def is_date_filter(predicate: exp.Expression, timestamp_names: set[str]) -> bool:
     predicate = predicate.unnest()
     if isinstance(predicate, exp.And):
         return is_date_filter(predicate.this, timestamp_names) or is_date_filter(

@@ -14,7 +14,7 @@ from tug.model_context.tools import (
 
 
 class ModelContextTests(unittest.TestCase):
-    def test_tool_definitions_and_bedrock_envelopes(self):
+    def test_tool_definitions_and_bedrock_envelopes(self) -> None:
         tools = market_data_tools("markets.bars")
         self.assertEqual(len(tools), 2)
         for tool, name, argument in zip(
@@ -53,7 +53,7 @@ class ModelContextTests(unittest.TestCase):
             },
         )
 
-    def test_tools_advertise_result_schemas(self):
+    def test_tools_advertise_result_schemas(self) -> None:
         tools = market_data_tools("markets.bars", python_enabled=True)
         output_schemas = {
             tool["name"]: tool["outputSchema"] for tool in tools if "outputSchema" in tool
@@ -69,7 +69,7 @@ class ModelContextTests(unittest.TestCase):
         for tool in tool_config(tools)["tools"]:
             self.assertNotIn("outputSchema", tool["toolSpec"])
 
-    def test_system_context_uses_dataset_columns_and_partition_range(self):
+    def test_system_context_uses_dataset_columns_and_partition_range(self) -> None:
         tools = market_data_tools("markets.bars")
         columns = (
             ("market_timestamp", "timestamp"),
@@ -99,7 +99,7 @@ class ModelContextTests(unittest.TestCase):
         )
         self.assertNotIn("partition_start", context)
 
-    def test_python_guidance_follows_the_advertised_tools(self):
+    def test_python_guidance_follows_the_advertised_tools(self) -> None:
         for python_enabled in (False, True):
             with self.subTest(python_enabled=python_enabled):
                 tools = market_data_tools("markets.bars", python_enabled=python_enabled)

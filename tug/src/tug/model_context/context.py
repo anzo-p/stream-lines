@@ -1,21 +1,24 @@
-from datetime import datetime, timezone
+from collections.abc import Sequence
+from datetime import date, datetime, timezone
+from typing import Any
 
 from . import instructions
+from .datasets.semi_hourly_bar.partitions import BarPartitions
 from .schemas import describe_columns
 from .tools import RUN_PYTHON_TOOL
 
 
 def market_data_context(
-    table_name,
-    columns,
-    partitions,
+    table_name: str,
+    columns: Sequence[tuple[str, str]],
+    partitions: BarPartitions | None,
     *,
-    tools,
-    max_rows,
-    max_query_attempts,
-    max_python_attempts=None,
-    today=None,
-):
+    tools: Sequence[dict[str, Any]],
+    max_rows: int,
+    max_query_attempts: int,
+    max_python_attempts: int | None = None,
+    today: date | None = None,
+) -> str:
     partition_context = ""
     if partitions is not None:
         today = today or datetime.now(timezone.utc).date()

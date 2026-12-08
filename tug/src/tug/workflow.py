@@ -1,11 +1,20 @@
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from functools import partial
+from logging import Logger
+from typing import Any
 
+from .aws.athena import Athena
+from .aws.bedrock import Bedrock, BedrockModel, ToolCall, _Conversation
+from .aws.code_interpreter import CodeInterpreter
 from .aws.glue import get_table_metadata
-from .aws.guardrails import PROMPT_INJECTION, GuardrailUnavailable
+from .aws.guardrails import PROMPT_INJECTION, Guardrails, GuardrailUnavailable
 from .deadline import require_time_remaining
+from .invocation import Invocation
 from .model_context.context import market_data_context
+from .model_context.datasets.semi_hourly_bar.operations import Bars
+from .model_context.datasets.semi_hourly_bar.partitions import BarPartitions
 from .model_context.datasets.semi_hourly_bar.queries import MAX_ROWS
 from .model_context.instructions import FINAL_ANSWER, PYTHON_AFTER_SQL_LIMIT
 from .model_context.tools import (
@@ -15,14 +24,13 @@ from .model_context.tools import (
     market_data_tools,
 )
 
-
 THINKING = re.compile(r"<thinking\b[^>]*>.*?(?:</thinking\s*>|\Z)", re.IGNORECASE | re.DOTALL)
 MAX_PYTHON_ATTEMPTS = 2
 
 
 @dataclass
 class _ResearchState:
-    evidence: dict[str, dict] = field(default_factory=dict)
+    evidence: dict[str, dict[str, Any]] = field(default_factory=dict)
     empty_query_ids: list[str] = field(default_factory=list)
     last_failure: str | None = None
     sql_attempts: int = 0
@@ -33,17 +41,17 @@ class MarketDataWorkflow:
     def __init__(
         self,
         *,
-        athena,
-        glue,
-        bedrock,
-        guardrails,
-        guardrail_threshold,
-        max_query_attempts,
-        max_model_turns,
-        bars,
-        logger,
-        interpreter=None,
-    ):
+        athena: Athena,
+        glue: Any,
+        bedrock: Bedrock,
+        guardrails: Guardrails,
+        guardrail_threshold: float,
+        max_query_attempts: int,
+        max_model_turns: int,
+        bars: Bars,
+        logger: Logger,
+        interpreter: CodeInterpreter | None = None,
+    ) -> None:
         if not 0 < guardrail_threshold <= 1:
             raise ValueError("TUG_PROMPT_INJECTION_THRESHOLD must be greater than 0 and at most 1.")
         if max_query_attempts < 1:
@@ -63,7 +71,9 @@ class MarketDataWorkflow:
         self.table_name = f"{bars.database}.{bars.table}"
         self.tools = market_data_tools(self.table_name, python_enabled=interpreter is not None)
 
-    def answer(self, prompt, deadline, invocation, *, model):
+    def answer(
+        self, prompt: str, deadline: float, invocation: Invocation, *, model: BedrockModel
+    ) -> tuple[str, dict[str, Any]]:
         if not self._prompt_is_allowed(prompt, deadline, invocation):
             return "prompt_blocked", {
                 "answer": "I couldn't process that prompt. Try rephrasing it as a market-data question.",
@@ -73,7 +83,13 @@ class MarketDataWorkflow:
         conversation, partitions = self._start_conversation(prompt, invocation, model=model)
         return self._run_research(conversation, partitions, deadline, invocation)
 
-    def _execute_athena_tool(self, tool, partitions, deadline, invocation):
+    def _execute_athena_tool(
+        self,
+        tool: ToolCall,
+        partitions: BarPartitions | None,
+        deadline: float,
+        invocation: Invocation,
+    ) -> dict[str, Any]:
         execute = partial(self.athena.execute, deadline=deadline, invocation=invocation)
         with invocation.measure("athena"):
             if tool.name == LATEST_VWAP_TOOL:
@@ -85,7 +101,14 @@ class MarketDataWorkflow:
                 tool.arguments.get("sql"), execute=execute, partitions=partitions
             )
 
-    def _execute_tool_calls(self, calls, state, partitions, deadline, invocation):
+    def _execute_tool_calls(
+        self,
+        calls: Sequence[ToolCall],
+        state: _ResearchState,
+        partitions: BarPartitions | None,
+        deadline: float,
+        invocation: Invocation,
+    ) -> list[tuple[str, dict[str, Any]]]:
         unavailable = "Tool unavailable. Answer using the results already returned."
         results = []
         python_calls = []
@@ -115,7 +138,13 @@ class MarketDataWorkflow:
             results.append((tool.id, result))
         return results
 
-    def _latest_vwap(self, tool, partitions, deadline, invocation):
+    def _latest_vwap(
+        self,
+        tool: ToolCall,
+        partitions: BarPartitions | None,
+        deadline: float,
+        invocation: Invocation,
+    ) -> tuple[str, dict[str, Any]]:
         try:
             result = self._execute_athena_tool(tool, partitions, deadline, invocation)
         except ValueError as error:
@@ -150,7 +179,7 @@ class MarketDataWorkflow:
             "query_ids": query_ids,
         }
 
-    def _prompt_is_allowed(self, prompt, deadline, invocation):
+    def _prompt_is_allowed(self, prompt: str, deadline: float, invocation: Invocation) -> bool:
         require_time_remaining(deadline)
         try:
             with invocation.measure("guardrail"):
@@ -167,7 +196,7 @@ class MarketDataWorkflow:
         )
         return not blocked
 
-    def _query_failure(self, result, invocation):
+    def _query_failure(self, result: dict[str, Any], invocation: Invocation) -> str:
         query_id = result["query_id"]
         self.logger.warning(
             "Athena query returned no usable results (request_id=%s, query_id=%s, code=%s)",
@@ -177,7 +206,13 @@ class MarketDataWorkflow:
         )
         return f"{result.pop('failure_summary')} Query ID {query_id}."
 
-    def _run_python(self, arguments, evidence, deadline, invocation):
+    def _run_python(
+        self,
+        arguments: dict[str, Any],
+        evidence: dict[str, dict[str, Any]],
+        deadline: float,
+        invocation: Invocation,
+    ) -> tuple[dict[str, Any], bool]:
         """Returns (result, attempted). attempted is False for a validation miss, so a
         malformed call doesn't spend one of the model's few Python attempts on nothing."""
         query_ids = arguments.get("query_ids")
@@ -192,8 +227,9 @@ class MarketDataWorkflow:
             error = {"error": "Select one or two query_bars IDs with rows from this request."}
             return error, False
         with invocation.measure("code_interpreter"):
+            # The dispatcher checks that the interpreter is enabled.
             return (
-                self.interpreter.run(
+                self.interpreter.run(  # type: ignore[union-attr]
                     arguments.get("code"),
                     {query_id: evidence[query_id] for query_id in query_ids},
                     deadline,
@@ -202,7 +238,14 @@ class MarketDataWorkflow:
                 True,
             )
 
-    def _run_query(self, tool, state, partitions, deadline, invocation):
+    def _run_query(
+        self,
+        tool: ToolCall,
+        state: _ResearchState,
+        partitions: BarPartitions | None,
+        deadline: float,
+        invocation: Invocation,
+    ) -> dict[str, Any]:
         state.sql_attempts = invocation.record_sql_query_attempt()
         try:
             result = self._execute_athena_tool(tool, partitions, deadline, invocation)
@@ -224,7 +267,13 @@ class MarketDataWorkflow:
             state.empty_query_ids.append(query_id)
         return result
 
-    def _run_research(self, conversation, partitions, deadline, invocation):
+    def _run_research(
+        self,
+        conversation: _Conversation,
+        partitions: BarPartitions | None,
+        deadline: float,
+        invocation: Invocation,
+    ) -> tuple[str, dict[str, Any]]:
         state = _ResearchState()
         model_answer = "I found some results, but the research limit was reached before I could summarize them."
         model_outcome = "query_limit"
@@ -241,7 +290,7 @@ class MarketDataWorkflow:
             ) or turn_index == self.max_model_turns - 1
             if final_turn and not state.evidence:
                 break
-            instruction = None
+            instruction: str | None = None
             if final_turn:
                 instruction = FINAL_ANSWER
             elif sql_exhausted:
@@ -292,7 +341,9 @@ class MarketDataWorkflow:
             "query_ids": [],
         }
 
-    def _start_conversation(self, prompt, invocation, *, model):
+    def _start_conversation(
+        self, prompt: str, invocation: Invocation, *, model: BedrockModel
+    ) -> tuple[_Conversation, BarPartitions | None]:
         with invocation.measure("glue"):
             columns, partitions = get_table_metadata(self.glue, self.bars.database, self.bars.table)
         instructions = market_data_context(

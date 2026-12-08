@@ -2,12 +2,15 @@ import logging
 import unittest
 from datetime import date
 from time import monotonic
+from typing import Any, cast
 from unittest.mock import MagicMock, Mock
 
 from botocore.exceptions import ClientError
 
+from tug.aws.athena import Athena
 from tug.aws.bedrock import Bedrock, BedrockModel
 from tug.aws.code_interpreter import CodeInterpreter
+from tug.aws.guardrails import Guardrails
 from tug.invocation import Invocation
 from tug.model_context.datasets.semi_hourly_bar.operations import Bars
 from tug.model_context.instructions import FINAL_ANSWER, PYTHON_AFTER_SQL_LIMIT
@@ -15,13 +18,13 @@ from tug.model_context.tools import LATEST_VWAP_TOOL, QUERY_BARS_TOOL, RUN_PYTHO
 from tug.workflow import MarketDataWorkflow
 
 
-def tool_turn(*queries):
+def tool_turn(*queries: str) -> dict[str, Any]:
     return tools_turn(
         *((f"tool-{index}", QUERY_BARS_TOOL, {"sql": sql}) for index, sql in enumerate(queries))
     )
 
 
-def tools_turn(*calls):
+def tools_turn(*calls: tuple[str, str, dict[str, Any]]) -> dict[str, Any]:
     return {
         "stopReason": "tool_use",
         "output": {
@@ -42,12 +45,12 @@ def tools_turn(*calls):
     }
 
 
-def query_result(query_id):
+def query_result(query_id: str) -> dict[str, Any]:
     return {"query_id": query_id, "columns": ["count"], "rows": [["40"]]}
 
 
 class QueryLimitsTests(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.invocation = Invocation()
         self.client = Mock()
         self.athena = Mock()
@@ -57,16 +60,23 @@ class QueryLimitsTests(unittest.TestCase):
         self.guardrails = Mock()
         self.guardrails.prompt_injection_score.return_value = 0
 
-    def answer(self, *, max_query_attempts, max_model_turns, interpreter=None):
+    def answer(
+        self,
+        *,
+        max_query_attempts: int,
+        max_model_turns: int,
+        interpreter: CodeInterpreter | None = None,
+        bars: Bars | None = None,
+    ) -> tuple[str, dict[str, Any]]:
         workflow = MarketDataWorkflow(
-            athena=self.athena,
+            athena=cast(Athena, self.athena),
             glue=self.glue,
             bedrock=Bedrock(self.client),
-            guardrails=self.guardrails,
+            guardrails=cast(Guardrails, self.guardrails),
             guardrail_threshold=0.6,
             max_query_attempts=max_query_attempts,
             max_model_turns=max_model_turns,
-            bars=self.bars,
+            bars=bars if bars is not None else cast(Bars, self.bars),
             logger=logging.getLogger("test-tug-query-limits"),
             interpreter=interpreter,
         )
@@ -77,7 +87,7 @@ class QueryLimitsTests(unittest.TestCase):
             model=BedrockModel("fixture"),
         )
 
-    def test_sql_budget_counts_rejections_and_reserves_a_final_turn(self):
+    def test_sql_budget_counts_rejections_and_reserves_a_final_turn(self) -> None:
         self.bars.query_bars.side_effect = [ValueError("Invalid query"), query_result("query-2")]
         self.client.converse.side_effect = [
             tool_turn("invalid", "valid", "over budget"),
@@ -106,7 +116,7 @@ class QueryLimitsTests(unittest.TestCase):
             },
         )
 
-    def test_a_tool_requested_on_the_final_model_turn_is_not_run(self):
+    def test_a_tool_requested_on_the_final_model_turn_is_not_run(self) -> None:
         self.bars.query_bars.return_value = query_result("query-1")
         self.client.converse.side_effect = [tool_turn("first query"), tool_turn("another query")]
 
@@ -121,7 +131,7 @@ class QueryLimitsTests(unittest.TestCase):
             {"text": FINAL_ANSWER},
         )
 
-    def test_higher_budgets_allow_more_than_three_sql_attempts(self):
+    def test_higher_budgets_allow_more_than_three_sql_attempts(self) -> None:
         self.bars.query_bars.side_effect = [query_result(f"query-{index}") for index in range(4)]
         self.client.converse.side_effect = [
             *(tool_turn(f"query {index}") for index in range(4)),
@@ -141,11 +151,11 @@ class QueryLimitsTests(unittest.TestCase):
         )
         self.assertEqual(self.client.converse.call_count, 5)
 
-    def test_latest_vwap_fast_path_formats_each_finding_without_another_model_call(self):
-        self.bars = Bars(database="markets", table="bars")
+    def test_latest_vwap_fast_path_formats_each_finding_without_another_model_call(self) -> None:
+        bars = Bars(database="markets", table="bars")
         timestamp = "2026-12-04 20:30:00"
         bar = f"The latest regular-session 30-minute bar for NVDA started at {timestamp} UTC."
-        cases = (
+        cases: tuple[tuple[list[list[str | None]], str, str], ...] = (
             ([], "no_data", "No regular-session bars were found for NVDA."),
             ([[timestamp, None, None]], "no_data", f"{bar} Its VWAP is missing."),
             (
@@ -164,14 +174,14 @@ class QueryLimitsTests(unittest.TestCase):
                 self.athena.execute.return_value = {"rows": rows, "query_id": "vwap-1"}
                 self.invocation = Invocation()
 
-                outcome, reply = self.answer(max_query_attempts=1, max_model_turns=3)
+                outcome, reply = self.answer(max_query_attempts=1, max_model_turns=3, bars=bars)
 
                 self.assertEqual(outcome, expected_outcome)
                 self.assertEqual(reply, {"answer": expected_answer, "query_ids": ["vwap-1"]})
                 self.client.converse.assert_called_once()
 
-    def test_latest_vwap_fast_path_preserves_athena_failure_details(self):
-        self.bars = Bars(database="markets", table="bars")
+    def test_latest_vwap_fast_path_preserves_athena_failure_details(self) -> None:
+        bars = Bars(database="markets", table="bars")
         self.client.converse.side_effect = [
             tools_turn(("vwap", LATEST_VWAP_TOOL, {"ticker": "NVDA"}))
         ]
@@ -182,7 +192,7 @@ class QueryLimitsTests(unittest.TestCase):
             "query_id": "vwap-1",
         }
 
-        outcome, reply = self.answer(max_query_attempts=1, max_model_turns=3)
+        outcome, reply = self.answer(max_query_attempts=1, max_model_turns=3, bars=bars)
 
         self.assertEqual(outcome, "no_evidence")
         self.assertEqual(
@@ -194,7 +204,7 @@ class QueryLimitsTests(unittest.TestCase):
         )
         self.client.converse.assert_called_once()
 
-    def test_vwap_falls_back_when_latest_partition_is_empty(self):
+    def test_vwap_falls_back_when_latest_partition_is_empty(self) -> None:
         bars = Bars(database="markets", table="bars")
         timestamp = "2026-11-30 20:30:00"
         execute = Mock(
@@ -219,8 +229,8 @@ class QueryLimitsTests(unittest.TestCase):
         self.assertIn("partition_start = '2026-12-01'", execute.call_args_list[0].args[0])
         self.assertNotIn("partition_start", execute.call_args_list[1].args[0])
 
-    def test_latest_vwap_is_available_in_a_later_mixed_tool_batch(self):
-        self.bars = Bars(database="markets", table="bars")
+    def test_latest_vwap_is_available_in_a_later_mixed_tool_batch(self) -> None:
+        bars = Bars(database="markets", table="bars")
         self.athena.execute.side_effect = [
             query_result("query-1"),
             {"query_id": "vwap-1", "rows": [["2026-12-04 20:30:00", "138.32277", "138.32277"]]},
@@ -235,7 +245,7 @@ class QueryLimitsTests(unittest.TestCase):
             {"stopReason": "end_turn", "output": {"message": {"content": [{"text": "Summary."}]}}},
         ]
 
-        outcome, reply = self.answer(max_query_attempts=3, max_model_turns=5)
+        outcome, reply = self.answer(max_query_attempts=3, max_model_turns=5, bars=bars)
 
         self.assertEqual(outcome, "answered")
         self.assertEqual(reply["query_ids"], ["query-1", "vwap-1", "query-2"])
@@ -253,7 +263,7 @@ class QueryLimitsTests(unittest.TestCase):
             },
         )
 
-    def test_python_can_finish_after_the_sql_budget(self):
+    def test_python_can_finish_after_the_sql_budget(self) -> None:
         interpreter = Mock()
         interpreter.run.return_value = {"output": "40", "truncated": False}
         self.bars.query_bars.return_value = query_result("query-1")
@@ -269,7 +279,7 @@ class QueryLimitsTests(unittest.TestCase):
         ]
 
         outcome, reply = self.answer(
-            max_query_attempts=1, max_model_turns=4, interpreter=interpreter
+            max_query_attempts=1, max_model_turns=4, interpreter=cast(CodeInterpreter, interpreter)
         )
 
         self.assertEqual(
@@ -283,7 +293,7 @@ class QueryLimitsTests(unittest.TestCase):
         self.assertIn("error", final_turn["content"][0]["toolResult"]["content"][0]["json"])
         self.assertEqual(final_turn["content"][-1], {"text": FINAL_ANSWER})
 
-    def test_output_limit_retains_evidence_and_labels_partial_text(self):
+    def test_output_limit_retains_evidence_and_labels_partial_text(self) -> None:
         self.bars.query_bars.return_value = query_result("query-1")
         self.client.converse.side_effect = [
             tool_turn("query"),
@@ -303,7 +313,7 @@ class QueryLimitsTests(unittest.TestCase):
         self.assertEqual(reply["query_ids"], ["query-1"])
         self.assertEqual(self.invocation.summary(200)["bedrock_stop_reason"], "max_tokens")
 
-    def test_output_limit_can_be_reported_without_evidence_or_text(self):
+    def test_output_limit_can_be_reported_without_evidence_or_text(self) -> None:
         self.client.converse.return_value = {
             "stopReason": "max_tokens",
             "output": {"message": {"content": [{"text": "<thinking>unfinished"}]}},
@@ -320,8 +330,8 @@ class QueryLimitsTests(unittest.TestCase):
             },
         )
 
-    def test_python_uses_only_query_results_from_this_request(self):
-        def stream_with(text):
+    def test_python_uses_only_query_results_from_this_request(self) -> None:
+        def stream_with(text: str) -> MagicMock:
             stream = MagicMock()
             stream.__iter__.return_value = iter(
                 [{"result": {"content": [{"type": "text", "text": text}]}}]
@@ -384,7 +394,7 @@ class QueryLimitsTests(unittest.TestCase):
             refused["content"][0]["toolResult"]["content"][0]["json"]["error"],
         )
 
-    def test_run_python_sees_a_query_bars_result_from_earlier_in_the_same_turn(self):
+    def test_run_python_sees_a_query_bars_result_from_earlier_in_the_same_turn(self) -> None:
         aws = Mock()
         aws.start_code_interpreter_session.return_value = {"sessionId": "session1"}
         stream = MagicMock()
@@ -444,7 +454,7 @@ class QueryLimitsTests(unittest.TestCase):
         self.assertNotIn("error", results_by_id["tool-sql"]["content"][0]["json"])
         self.assertEqual(results_by_id["tool-python"]["content"][0]["json"]["output"], "Result: 40")
 
-    def test_python_stops_the_session_after_an_aws_error(self):
+    def test_python_stops_the_session_after_an_aws_error(self) -> None:
         aws = Mock()
         aws.start_code_interpreter_session.return_value = {"sessionId": "session1"}
         aws.invoke_code_interpreter.side_effect = ClientError(

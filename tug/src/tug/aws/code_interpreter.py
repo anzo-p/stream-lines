@@ -1,11 +1,13 @@
 import json
 from contextlib import closing
+from logging import Logger
 from time import monotonic
+from typing import Any
 
 from botocore.exceptions import BotoCoreError, ClientError
 
 from ..deadline import require_time_remaining
-
+from ..invocation import Invocation
 
 MAX_CODE_CHARS = 8_000
 MAX_OUTPUT_CHARS = 6_000
@@ -17,12 +19,18 @@ SESSION_TIMEOUT_SECONDS = 90
 
 
 class CodeInterpreter:
-    def __init__(self, client, identifier, logger):
+    def __init__(self, client: Any, identifier: str, logger: Logger) -> None:
         self.client = client
         self.identifier = identifier
         self.logger = logger
 
-    def run(self, code, results, deadline, invocation):
+    def run(
+        self,
+        code: object,
+        results: dict[str, dict[str, Any]],
+        deadline: float,
+        invocation: Invocation,
+    ) -> dict[str, Any]:
         if not isinstance(code, str) or not code.strip() or len(code) > MAX_CODE_CHARS:
             return {"error": f"Provide Python code of at most {MAX_CODE_CHARS} characters."}
         # Embed Athena rows as data, including when a string value contains Python syntax.
@@ -86,14 +94,17 @@ class CodeInterpreter:
                     )
 
 
-def _code_result(result):
+def _code_result(result: dict[str, Any]) -> dict[str, Any]:
     structured = result.get("structuredContent", {})
     output = "\n".join(
         entry["text"] for entry in result.get("content", []) if entry["type"] == "text"
     )
     if not output:
         output = "\n".join(filter(None, (structured.get("stdout"), structured.get("stderr"))))
-    reply = {"output": output[:MAX_OUTPUT_CHARS], "truncated": len(output) > MAX_OUTPUT_CHARS}
+    reply: dict[str, Any] = {
+        "output": output[:MAX_OUTPUT_CHARS],
+        "truncated": len(output) > MAX_OUTPUT_CHARS,
+    }
     if result.get("isError") or structured.get("exitCode", 0) != 0:
         reply["error"] = "Python execution failed."
     return reply

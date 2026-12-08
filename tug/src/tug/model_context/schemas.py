@@ -1,3 +1,5 @@
+from collections.abc import Iterable
+
 QUERY_BARS_INPUT = {
     "type": "object",
     "properties": {"sql": {"type": "string"}},
@@ -89,5 +91,5 @@ RUN_PYTHON_OUTPUT = {
 }
 
 
-def describe_columns(columns):
+def describe_columns(columns: Iterable[tuple[str, str]]) -> str:
     return ", ".join(f"{name} {type_name}" for name, type_name in columns)

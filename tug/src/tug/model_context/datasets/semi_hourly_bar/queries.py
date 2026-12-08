@@ -1,20 +1,22 @@
 """Build and validate Athena SQL for semi-hourly bars."""
 
 import re
+from datetime import date
 
 from sqlglot import exp, parse
 from sqlglot.errors import ErrorLevel, SqlglotError
 from sqlglot.optimizer.scope import traverse_scope
 
 from .partition_filters import enforce_partition_filters
-from .partitions import PARTITION_KEY
-
+from .partitions import PARTITION_KEY, BarPartitions
 
 CATALOG = "AwsDataCatalog"
 MAX_ROWS = 100
 
 
-def latest_regular_bar_vwap_sql(database, table, ticker, *, partition=None):
+def latest_regular_bar_vwap_sql(
+    database: str, table: str, ticker: object, *, partition: date | None = None
+) -> tuple[str, str]:
     if not isinstance(ticker, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,14}", ticker):
         raise ValueError("Provide one ticker symbol, such as NVDA.")
     ticker = ticker.upper()
@@ -29,7 +31,9 @@ def latest_regular_bar_vwap_sql(database, table, ticker, *, partition=None):
     return ticker, sql + " GROUP BY market_timestamp ORDER BY market_timestamp DESC LIMIT 1"
 
 
-def read_only_sql(sql, database, table, *, partitions=None):
+def read_only_sql(
+    sql: object, database: str, table: str, *, partitions: BarPartitions | None = None
+) -> str:
     if not isinstance(sql, str) or len(sql) > 12_000:
         raise ValueError("The tool expects one SQL query of at most 12,000 characters.")
     try:

@@ -1,3 +1,5 @@
+from typing import Any
+
 from ..model_context.datasets.semi_hourly_bar.partitions import (
     PARTITION_KEY,
     BarPartitions,
@@ -5,14 +7,16 @@ from ..model_context.datasets.semi_hourly_bar.partitions import (
 )
 
 
-def get_table_metadata(client, database, name):
+def get_table_metadata(
+    client: Any, database: str, name: str
+) -> tuple[tuple[tuple[str, str], ...], BarPartitions | None]:
     table = client.get_table(DatabaseName=database, Name=name)["Table"]
     fields = [*table["StorageDescriptor"]["Columns"], *table.get("PartitionKeys", [])]
     columns = tuple((field["Name"], field["Type"]) for field in fields)
     return columns, partition_projection(table)
 
 
-def partition_projection(table):
+def partition_projection(table: dict[str, Any]) -> BarPartitions | None:
     key = next(
         (key for key in table.get("PartitionKeys", ()) if key["Name"] == PARTITION_KEY), None
     )

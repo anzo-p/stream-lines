@@ -1,3 +1,5 @@
+from typing import Any
+
 from .schemas import (
     LATEST_VWAP_INPUT,
     LATEST_VWAP_OUTPUT,
@@ -7,13 +9,14 @@ from .schemas import (
     RUN_PYTHON_OUTPUT,
 )
 
-
 QUERY_BARS_TOOL = "query_bars"
 LATEST_VWAP_TOOL = "latest_regular_bar_vwap"
 RUN_PYTHON_TOOL = "run_python"
 
 
-def market_data_tools(table_name, *, python_enabled=False):
+def market_data_tools(
+    table_name: str, *, python_enabled: bool = False
+) -> tuple[dict[str, Any], ...]:
     tools = (
         {
             "name": QUERY_BARS_TOOL,

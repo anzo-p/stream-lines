@@ -1,6 +1,12 @@
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, wait
 from threading import BoundedSemaphore
 from time import monotonic
+from typing import TypeVar
+
+from .invocation import Invocation
+
+_Result = TypeVar("_Result")
 
 
 REQUEST_TIMEOUT = 240
@@ -10,17 +16,23 @@ class RequestDeadlineExceeded(Exception):
     pass
 
 
-def require_time_remaining(deadline):
+def require_time_remaining(deadline: float) -> None:
     if monotonic() >= deadline:
         raise RequestDeadlineExceeded
 
 
 class AnswerWorkers:
-    def __init__(self, max_workers):
+    def __init__(self, max_workers: int) -> None:
         self._executor = ThreadPoolExecutor(max_workers=max_workers)
         self._slots = BoundedSemaphore(max_workers)
 
-    def run(self, answer, prompt, deadline, invocation):
+    def run(
+        self,
+        answer: Callable[[str, float, Invocation], _Result],
+        prompt: str,
+        deadline: float,
+        invocation: Invocation,
+    ) -> _Result:
         if not self._slots.acquire(timeout=max(0, deadline - monotonic())):
             raise RequestDeadlineExceeded
         try:

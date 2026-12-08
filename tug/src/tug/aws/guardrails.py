@@ -1,20 +1,21 @@
-from botocore.exceptions import BotoCoreError, ClientError
+from typing import Any
 
+from botocore.exceptions import BotoCoreError, ClientError
 
 PROMPT_INJECTION = "PROMPT_INJECTION"
 
 
 class GuardrailUnavailable(Exception):
-    def __init__(self, code):
+    def __init__(self, code: str) -> None:
         super().__init__(code)
         self.code = code
 
 
 class Guardrails:
-    def __init__(self, client):
+    def __init__(self, client: Any) -> None:
         self._client = client
 
-    def prompt_injection_score(self, text):
+    def prompt_injection_score(self, text: str) -> float:
         try:
             response = self._client.invoke_guardrail_checks(
                 messages=[{"role": "user", "content": [{"text": text}]}],

@@ -1,23 +1,35 @@
 import json
 import re
+from logging import Logger
 from time import monotonic, sleep
+from typing import Any
 
 from botocore.exceptions import BotoCoreError, ClientError
 
 from ..deadline import require_time_remaining
-
+from ..invocation import Invocation
 
 QUERY_TIMEOUT = 30
 TERMINAL_QUERY_STATES = {"SUCCEEDED", "FAILED", "CANCELLED"}
 
 
 class Athena:
-    def __init__(self, client, *, workgroup, logger):
+    def __init__(self, client: Any, *, workgroup: str, logger: Logger) -> None:
         self.client = client
         self.workgroup = workgroup
         self.logger = logger
 
-    def execute(self, sql, deadline, invocation, *, database, catalog, max_rows, max_result_bytes):
+    def execute(
+        self,
+        sql: str,
+        deadline: float,
+        invocation: Invocation,
+        *,
+        database: str,
+        catalog: str,
+        max_rows: int,
+        max_result_bytes: int,
+    ) -> dict[str, Any]:
         require_time_remaining(deadline)
         invocation.submit_sql(sql)
         execution_id = self.client.start_query_execution(
@@ -27,8 +39,8 @@ class Athena:
         )["QueryExecutionId"]
         invocation.record_query(execution_id)
         poll_deadline = min(deadline, monotonic() + QUERY_TIMEOUT)
-        status = {}
-        execution = {}
+        status: dict[str, Any] = {}
+        execution: dict[str, Any] = {}
         try:
             while monotonic() < poll_deadline:
                 execution = self.client.get_query_execution(QueryExecutionId=execution_id)[

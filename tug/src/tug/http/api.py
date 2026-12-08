@@ -1,26 +1,35 @@
 import json
+from collections.abc import Callable, Mapping
 from functools import partial
+from typing import Any
 
 from botocore.exceptions import BotoCoreError, ClientError
-from flask import g, request
+from flask import Flask, Response, g, request
+from flask.typing import ResponseReturnValue
 
-from ..aws.bedrock import ModelUnavailable
+from ..aws.bedrock import BedrockModel, ModelUnavailable
 from ..aws.guardrails import GuardrailUnavailable
-from ..deadline import REQUEST_TIMEOUT, RequestDeadlineExceeded
+from ..deadline import REQUEST_TIMEOUT, AnswerWorkers, RequestDeadlineExceeded
 from ..invocation import Invocation, invocation_logger
 from .validation import INVALID_PROMPT, MAX_BODY_BYTES, read_prompt
 
 
-def register_routes(app, *, answer, answer_workers, models):
+def register_routes(
+    app: Flask,
+    *,
+    answer: Callable[..., tuple[str, dict[str, Any]]],
+    answer_workers: AnswerWorkers,
+    models: Mapping[str, BedrockModel],
+) -> None:
     app.config["MAX_CONTENT_LENGTH"] = MAX_BODY_BYTES
     completions = invocation_logger()
 
     @app.get("/ping")
-    def ping():
+    def ping() -> dict[str, str]:
         return {"status": "Healthy"}
 
     @app.after_request
-    def log_invocation(response):
+    def log_invocation(response: Response) -> Response:
         invocation = g.get("invocation")
         if invocation is not None:
             response.headers["X-Request-ID"] = invocation.request_id
@@ -29,12 +38,12 @@ def register_routes(app, *, answer, answer_workers, models):
         return response
 
     @app.post("/invocations")
-    def invoke():
+    def invoke() -> ResponseReturnValue:
         invocation = g.invocation = Invocation()
         deadline = invocation.started_at + REQUEST_TIMEOUT
         payload = request.get_json(silent=True)
         prompt = read_prompt(payload)
-        if prompt is None:
+        if prompt is None or not isinstance(payload, dict):
             return {"error": INVALID_PROMPT}, 400
         alias = payload.get("model")
         alias = "default" if alias is None else alias
