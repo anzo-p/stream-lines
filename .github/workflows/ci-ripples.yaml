@@ -6,11 +6,13 @@ on:
       - main
     paths:
       - "ripples/**"
+      - "protocol/protobuf/**"
   pull_request:
     branches:
       - main
     paths:
       - "ripples/**"
+      - "protocol/protobuf/**"
   workflow_dispatch:
 
 jobs:

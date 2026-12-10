@@ -6,7 +6,7 @@ use std::path::PathBuf;
 fn main() {
     let mut config = Config::new();
 
-    let protobuf_root = PathBuf::from("..").join("protobuf");
+    let protobuf_root = PathBuf::from("..").join("protocol").join("protobuf");
 
     let proto_files = [
         protobuf_root.join("crypto_quotation.proto"),

@@ -6,11 +6,13 @@ on:
       - main
     paths:
       - "ingest/**"
+      - "protocol/protobuf/**"
   pull_request:
     branches:
       - main
     paths:
       - "ingest/**"
+      - "protocol/protobuf/**"
   workflow_dispatch:
 
 jobs:
