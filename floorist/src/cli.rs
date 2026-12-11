@@ -9,7 +9,7 @@ use crate::{parquet::Destination, partition::PartitionPeriod};
 #[derive(Parser)]
 #[command(
     version,
-    about = "Export historical 30-minute bars from InfluxDB to Parquet",
+    about = "Export historical 30-minute price aggregates from InfluxDB to Parquet",
     subcommand_negates_reqs = true,
     args_conflicts_with_subcommands = true
 )]
@@ -41,7 +41,7 @@ pub(crate) enum Command {
         #[arg(long)]
         from: Option<DateTime<Utc>>,
 
-        /// Exclusive source cutoff. Defaults to the last half-hour boundary after applying the lag.
+        /// Exclusive source cutoff. Defaults to the last completed aggregation boundary after applying the lag.
         #[arg(long)]
         to: Option<DateTime<Utc>>,
 
@@ -132,7 +132,7 @@ mod tests {
             "--to",
             "2026-01-02T00:00:00Z",
             "--output",
-            "bars.parquet",
+            "prices.parquet",
         ])
         .unwrap();
         assert!(original.command.is_none());
@@ -164,6 +164,6 @@ mod tests {
             Some(Command::PublishManifests { .. })
         ));
         assert!(Cli::try_parse_from(["floorist", "sync", "--partition-period", "0d"]).is_err());
-        assert!(Cli::try_parse_from(["floorist", "--output", "bars.parquet"]).is_err());
+        assert!(Cli::try_parse_from(["floorist", "--output", "prices.parquet"]).is_err());
     }
 }

@@ -14,7 +14,7 @@ Use Rust 1.100 or later.
 
 ## Sync and rebuild
 
-`sync` starts from `--from` on the first run. Subsequent runs resume from the published state. An explicit `--to` is an exclusive cutoff. For a schedule, omit `--to` to round down to a completed 30-minute boundary after a 120-minute delay. Configure `--lag-minutes` for your producer schedule. The delay is a heuristic. To align with a known `gather` completion, have the caller pass its confirmed cutoff.
+`sync` starts from `--from` on the first run. Subsequent runs resume from the published state. An explicit `--to` is an exclusive cutoff. For a schedule, omit `--to` to round down to a completed dataset aggregation boundary after a 120-minute delay. Configure `--lag-minutes` for your producer schedule. The delay is a heuristic. To align with a known `gather` completion, have the caller pass its confirmed cutoff.
 
 ```sh
 export FLOORIST_OUTPUT=s3://your-bucket/parquet

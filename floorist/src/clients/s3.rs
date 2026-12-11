@@ -14,18 +14,18 @@ use chrono::NaiveDate;
 use serde::{Serialize, de::DeserializeOwned};
 use uuid::Uuid;
 
-use crate::{models::semi_hourly_bar::DATASET_NAME, parquet::Destination, partition};
+use crate::{datasets::PUBLISHED_DATASET_NAME, parquet::Destination, partition};
 
 use super::load_aws_config;
 
 const MANIFEST_FILE: &str = "manifest.txt";
 
 pub(crate) fn published_path(relative: &str) -> String {
-    format!("published/{DATASET_NAME}/{relative}")
+    format!("published/{PUBLISHED_DATASET_NAME}/{relative}")
 }
 
 pub(crate) fn snapshots_prefix() -> String {
-    format!("published/{DATASET_NAME}_partitioned/snapshots/")
+    format!("published/{PUBLISHED_DATASET_NAME}_partitioned/snapshots/")
 }
 
 pub struct Archive {
@@ -321,7 +321,7 @@ mod tests {
     fn published_checkpoint_path_matches_existing_archives() {
         assert_eq!(
             super::published_path(super::MANIFEST_FILE),
-            "published/bars_30m/manifest.txt"
+            "published/prices_30m/manifest.txt"
         );
     }
 }

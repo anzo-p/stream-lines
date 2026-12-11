@@ -1,1 +1,1 @@
-pub mod semi_hourly_bar;
+pub mod price_aggregate;

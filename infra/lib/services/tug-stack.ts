@@ -69,8 +69,8 @@ export class TugStack extends cdk.NestedStack {
       conditions: { StringEquals: { 'aws:RequestedRegion': this.region } }
     });
 
-    const manifest = prefix + '/published/bars_30m';
-    const snapshots = prefix + '/published/bars_30m_partitioned/snapshots';
+    const manifest = prefix + '/published/' + tableName;
+    const snapshots = manifest + '_partitioned/snapshots';
     const releases = prefix + '/releases';
     const results = prefix + '/athena-results';
     const logGroups = this.formatArn({
@@ -161,10 +161,7 @@ export class TugStack extends cdk.NestedStack {
         resources: [
           bucket.arnForObjects(manifest + '/manifest.txt'),
           bucket.arnForObjects(snapshots + '/*/partition_start=*/manifest.txt'),
-          // Published manifests can reference Parquet files under either directory name.
-          bucket.arnForObjects(releases + '/*/bars_30m/month=*/*.parquet'),
-          bucket.arnForObjects(releases + '/*/bars_30m/partition_start=*/*.parquet'),
-          bucket.arnForObjects(releases + '/*/semi_hourly_bar/partition_start=*/*.parquet')
+          bucket.arnForObjects(releases + '/*/' + tableName + '/partition_start=*/*.parquet')
         ]
       },
       {
@@ -182,7 +179,7 @@ export class TugStack extends cdk.NestedStack {
 
     const runtime = new agentcore.CfnRuntime(this, 'AgentRuntime', {
       agentRuntimeName: runtimeName,
-      description: 'Answers market-data questions using published Floorist bars in Athena',
+      description: 'Answers market-data questions using published Floorist price aggregates in Athena',
       agentRuntimeArtifact: { containerConfiguration: { containerUri: image.imageUri } },
       protocolConfiguration: 'HTTP',
       networkConfiguration: { networkMode: 'PUBLIC' },

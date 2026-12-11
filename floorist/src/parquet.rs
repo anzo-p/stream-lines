@@ -11,7 +11,8 @@ use uuid::Uuid;
 
 use crate::{
     clients::{load_aws_config, s3::upload_new_file},
-    models::semi_hourly_bar::{Bar, PARQUET_DATASET_DIR, write_parquet},
+    datasets::PUBLISHED_DATASET_NAME,
+    models::price_aggregate::{PriceAggregate, write_parquet},
 };
 
 #[derive(Clone)]
@@ -60,14 +61,14 @@ impl Destination {
                 "provide an S3 prefix or Parquet file key"
             );
             *key = format!(
-                "{prefix}/staging/{PARQUET_DATASET_DIR}/{}/bars.parquet",
+                "{prefix}/staging/{PUBLISHED_DATASET_NAME}/{}/prices.parquet",
                 Uuid::new_v4()
             );
         }
         Ok(self)
     }
 
-    pub async fn write(&self, bars: &[Bar]) -> Result<u64> {
+    pub async fn write(&self, prices: &[PriceAggregate]) -> Result<u64> {
         let mut file = match self {
             Self::Local(path) => {
                 let dir = path
@@ -79,7 +80,7 @@ impl Destination {
         }
         .context("create temporary Parquet file")?;
 
-        write_parquet(file.as_file_mut(), bars).context("encode Parquet file")?;
+        write_parquet(file.as_file_mut(), prices).context("encode Parquet file")?;
         let bytes = file.as_file().metadata()?.len();
         match self {
             Self::Local(path) => {
@@ -105,9 +106,9 @@ mod tests {
             let destination: Destination = uri.parse().unwrap();
             let resolved = destination.for_single_export().unwrap().to_string();
             let run = resolved
-                .strip_prefix("s3://bucket/parquet/staging/semi_hourly_bar/")
+                .strip_prefix("s3://bucket/parquet/staging/prices_30m/")
                 .unwrap()
-                .strip_suffix("/bars.parquet")
+                .strip_suffix("/prices.parquet")
                 .unwrap();
             assert!(Uuid::parse_str(run).is_ok());
         }

@@ -5,8 +5,9 @@ use serde::{Deserialize, Serialize};
 use crate::{
     clients::{
         influx::Influx,
-        s3::{Archive, Stored, valid_component},
+        s3::{Archive, valid_component},
     },
+    datasets::PUBLISHED_DATASET_NAME,
     partition::{PartitionPeriod, Window},
     release::{publication::commit_checkpoint, state::Release},
 };
@@ -45,21 +46,6 @@ fn dated_release_id(name: &str, date: NaiveDate) -> Result<String> {
     ))
 }
 
-async fn checkpoint_from_before_release_ids_were_dated(
-    archive: &Archive,
-    name: &str,
-    history: &Window,
-    base_etag: Option<&str>,
-) -> Result<Option<(String, Stored<Rebuild>)>> {
-    let key = format!("releases/{name}/rebuild.json");
-    let Some(stored) = archive.read_json::<Rebuild>(&key).await? else {
-        return Ok(None);
-    };
-    let is_this_rebuild =
-        stored.value.matches(name, history) && stored.value.base_etag.as_deref() == base_etag;
-    Ok(is_this_rebuild.then_some((key, stored)))
-}
-
 pub(crate) async fn run(
     source: &Influx,
     archive: &Archive,
@@ -69,7 +55,7 @@ pub(crate) async fn run(
     period: Option<PartitionPeriod>,
 ) -> Result<()> {
     let now = Utc::now();
-    let mut id = dated_release_id(&name, now.date_naive())?;
+    let id = dated_release_id(&name, now.date_naive())?;
     ensure!(
         history.start < history.end,
         "--from must be earlier than --to"
@@ -95,18 +81,8 @@ pub(crate) async fn run(
         );
     }
     let base_etag = active.as_ref().map(|active| active.etag.as_str());
-    let mut checkpoint_key = format!("releases/{id}/rebuild.json");
-    let mut saved = archive.read_json::<Rebuild>(&checkpoint_key).await?;
-    if saved.is_none()
-        && id != name
-        && let Some((predated_key, predated)) =
-            checkpoint_from_before_release_ids_were_dated(archive, &name, &history, base_etag)
-                .await?
-    {
-        id = name;
-        checkpoint_key = predated_key;
-        saved = Some(predated);
-    }
+    let checkpoint_key = format!("releases/{id}/{PUBLISHED_DATASET_NAME}/rebuild.json");
+    let saved = archive.read_json::<Rebuild>(&checkpoint_key).await?;
     println!("rebuilding release {id}");
     let (mut checkpoint, mut etag) = match saved {
         Some(stored) => {
@@ -157,7 +133,7 @@ pub(crate) async fn run(
             || active
                 .as_ref()
                 .is_none_or(|active| !has_rows(&active.value)),
-        "rebuild returned no bars for a previously nonempty dataset"
+        "rebuild returned no price aggregates for a previously nonempty dataset"
     );
     commit_checkpoint(
         archive,

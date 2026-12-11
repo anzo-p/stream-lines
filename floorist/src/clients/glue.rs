@@ -8,7 +8,7 @@ use chrono::NaiveDate;
 use uuid::Uuid;
 
 use crate::{
-    models::semi_hourly_bar::DATASET_NAME,
+    datasets::PUBLISHED_DATASET_NAME,
     partition::{self, PartitionPeriod},
 };
 
@@ -98,7 +98,7 @@ impl ManifestTable {
             .client
             .get_table()
             .database_name(&self.database)
-            .name(DATASET_NAME)
+            .name(PUBLISHED_DATASET_NAME)
             .send()
             .await;
         let table = match response {
@@ -111,8 +111,9 @@ impl ManifestTable {
                 return Ok(None);
             }
             Err(error) => {
-                return Err(error)
-                    .with_context(|| format!("read Glue table {}.{DATASET_NAME}", self.database));
+                return Err(error).with_context(|| {
+                    format!("read Glue table {}.{PUBLISHED_DATASET_NAME}", self.database)
+                });
             }
         };
         let storage = table
@@ -132,7 +133,7 @@ impl ManifestTable {
                 && storage.input_format()
                     == Some("org.apache.hadoop.hive.ql.io.SymlinkTextInputFormat")
                 && (table.partition_keys().is_empty() || has_partition_key(&table)),
-            "Glue table {}.{DATASET_NAME} does not have a supported Floorist schema",
+            "Glue table {}.{PUBLISHED_DATASET_NAME} does not have a supported Floorist schema",
             self.database,
         );
         Ok(Some(table))
@@ -163,7 +164,7 @@ impl ManifestTable {
             }
             Err(error) => Err(error).with_context(|| {
                 format!(
-                    "publish manifest snapshot to {}.{DATASET_NAME}",
+                    "publish manifest snapshot to {}.{PUBLISHED_DATASET_NAME}",
                     self.database
                 )
             }),
@@ -224,7 +225,7 @@ mod tests {
         let id = "fda95c25-d7d7-4ec2-b9c3-4d90b81cda95";
         assert_eq!(
             snapshot_root(&format!("state/{id}.json")).unwrap(),
-            format!("published/bars_30m_partitioned/snapshots/{id}/")
+            format!("published/prices_30m_partitioned/snapshots/{id}/")
         );
         assert!(snapshot_root("state/../other.json").is_err());
     }
@@ -232,7 +233,7 @@ mod tests {
     #[test]
     fn snapshot_update_adds_projection_to_the_existing_table() {
         let table = Table::builder()
-            .name(DATASET_NAME)
+            .name(PUBLISHED_DATASET_NAME)
             .table_type("EXTERNAL_TABLE")
             .parameters("classification", "parquet")
             .storage_descriptor(
@@ -260,7 +261,7 @@ mod tests {
         let storage = update.storage_descriptor().unwrap();
         let params = update.parameters().unwrap();
 
-        assert_eq!(update.name(), "bars_30m");
+        assert_eq!(update.name(), "prices_30m");
         assert_eq!(storage.location(), Some(root));
         assert_eq!(
             storage.columns(),
@@ -286,8 +287,8 @@ mod tests {
 
     #[test]
     fn archive_location_does_not_match_another_output() {
-        let legacy = "s3://bucket/archive/published/bars_30m/";
-        let snapshots = "s3://bucket/archive/published/bars_30m_partitioned/snapshots/";
+        let legacy = "s3://bucket/archive/published/prices_30m/";
+        let snapshots = "s3://bucket/archive/published/prices_30m_partitioned/snapshots/";
         let id = "fda95c25-d7d7-4ec2-b9c3-4d90b81cda95";
         assert!(is_archive_location(legacy, legacy, snapshots));
         assert!(is_archive_location(
@@ -296,7 +297,7 @@ mod tests {
             snapshots
         ));
         assert!(!is_archive_location(
-            "s3://bucket/other/published/bars_30m/",
+            "s3://bucket/other/published/prices_30m/",
             legacy,
             snapshots
         ));

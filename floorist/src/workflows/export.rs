@@ -5,7 +5,8 @@ use uuid::Uuid;
 
 use crate::{
     clients::{influx::Influx, s3::Archive},
-    models::semi_hourly_bar::{BarWriter, PARQUET_DATASET_DIR},
+    datasets::PUBLISHED_DATASET_NAME,
+    models::price_aggregate::PriceAggregateWriter,
     parquet::Destination,
     partition::{self, Window},
     release::state::{PartitionFile, Release},
@@ -14,11 +15,11 @@ use crate::{
 pub(crate) async fn run(source: &Influx, window: Window, output: &Destination) -> Result<()> {
     let from = window.start;
     let to = window.end;
-    let bars = source.read_bars(window).await?;
-    let bytes = output.write(&bars).await?;
+    let prices = source.read_prices(window).await?;
+    let bytes = output.write(&prices).await?;
     println!(
         "exported {} rows and {bytes} bytes for [{from}, {to}) to {output}",
-        bars.len()
+        prices.len()
     );
     Ok(())
 }
@@ -34,24 +35,24 @@ pub(super) async fn export_partition(
     let partition_start = release.partition_start(window.start)?;
     let temporary = NamedTempFile::new().context("create partition Parquet file")?;
     let mut writer =
-        BarWriter::new(temporary.as_file()).context("open partition Parquet writer")?;
+        PriceAggregateWriter::new(temporary.as_file()).context("open partition Parquet writer")?;
     let mut rows = 0;
     let mut previous_window_rows = 0;
     let mut start = window.start;
     while start < window.end {
         let end = (start + TimeDelta::days(i64::from(batch_days))).min(window.end);
-        let bars = source
-            .read_bars(start..end)
+        let prices = source
+            .read_prices(start..end)
             .await
             .with_context(|| format!("read [{start}, {end})"))?;
         writer
-            .write(&bars)
+            .write(&prices)
             .with_context(|| format!("encode [{start}, {end})"))?;
-        rows += bars.len() as u64;
+        rows += prices.len() as u64;
         if let Some(previous) = previous {
-            previous_window_rows += bars
+            previous_window_rows += prices
                 .iter()
-                .take_while(|bar| bar.market_timestamp < previous.to)
+                .take_while(|price| price.market_timestamp < previous.to)
                 .count() as u64;
         }
         start = end;
@@ -65,7 +66,7 @@ pub(super) async fn export_partition(
     }
     writer.finish().context("finalize partition Parquet file")?;
     let key = format!(
-        "releases/{}/{PARQUET_DATASET_DIR}/{}={partition_start}/{}.parquet",
+        "releases/{}/{PUBLISHED_DATASET_NAME}/{}={partition_start}/{}.parquet",
         release.id,
         partition::KEY,
         Uuid::new_v4()

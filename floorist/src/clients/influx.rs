@@ -5,7 +5,7 @@ use chrono::{DateTime, Utc};
 use csv::{ReaderBuilder, StringRecord};
 use reqwest::{Client, Url, header, redirect};
 
-use crate::models::semi_hourly_bar::Bar;
+use crate::{datasets::semi_hourly_influx_measurement, models::price_aggregate::PriceAggregate};
 
 const MAX_RESPONSE_BYTES: usize = 64 * 1024 * 1024;
 
@@ -13,6 +13,7 @@ pub struct Influx {
     client: Client,
     url: Url,
     bucket: String,
+    measurement: String,
     authorization: header::HeaderValue,
 }
 
@@ -36,32 +37,27 @@ impl Influx {
             .build()
             .context("initialize InfluxDB HTTP client")?;
         let url = flux_url(url, &org)?;
-        let bucket = bucket
-            .replace('\\', "\\\\")
-            .replace('"', "\\\"")
-            .replace("${", "\\${")
-            .replace('\r', "\\r")
-            .replace('\n', "\\n")
-            .replace('\t', "\\t");
         let mut authorization = header::HeaderValue::from_str(&format!("Token {token}"))
             .context("INFLUXDB_TOKEN contains an invalid HTTP header character")?;
         authorization.set_sensitive(true);
         Ok(Self {
             client,
             url,
-            bucket,
+            bucket: escape_flux_string(&bucket),
+            measurement: escape_flux_string(&semi_hourly_influx_measurement()?),
             authorization,
         })
     }
 
-    pub async fn read_bars(&self, window: Range<DateTime<Utc>>) -> Result<Vec<Bar>> {
+    pub async fn read_prices(&self, window: Range<DateTime<Utc>>) -> Result<Vec<PriceAggregate>> {
         let from = window.start.to_rfc3339();
         let to = window.end.to_rfc3339();
         let bucket = &self.bucket;
+        let measurement = &self.measurement;
         let query = format!(
             r#"from(bucket: "{bucket}")
   |> range(start: {from}, stop: {to})
-  |> filter(fn: (r) => r._measurement == "securities-semi-hourly-bars-raw")
+  |> filter(fn: (r) => r._measurement == "{measurement}")
   |> pivot(rowKey: ["_time"], columnKey: ["_field"], valueColumn: "_value")"#
         );
 
@@ -74,7 +70,7 @@ impl Influx {
             .body(query)
             .send()
             .await
-            .context("query historical bars in InfluxDB")?;
+            .context("query historical prices in InfluxDB")?;
         ensure!(
             response.status().is_success(),
             "InfluxDB query returned HTTP {}",
@@ -89,8 +85,18 @@ impl Influx {
             );
             body.extend_from_slice(&chunk);
         }
-        parse_bars(&body, window)
+        parse_prices(&body, window)
     }
+}
+
+fn escape_flux_string(value: &str) -> String {
+    value
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace("${", "\\${")
+        .replace('\r', "\\r")
+        .replace('\n', "\\n")
+        .replace('\t', "\\t")
 }
 
 fn flux_url(mut url: Url, org: &str) -> Result<Url> {
@@ -112,12 +118,12 @@ fn flux_url(mut url: Url, org: &str) -> Result<Url> {
     Ok(url)
 }
 
-fn parse_bars(body: &[u8], window: Range<DateTime<Utc>>) -> Result<Vec<Bar>> {
+fn parse_prices(body: &[u8], window: Range<DateTime<Utc>>) -> Result<Vec<PriceAggregate>> {
     let mut reader = ReaderBuilder::new()
         .has_headers(false)
         .flexible(true)
         .from_reader(body);
-    let mut bars: Vec<Bar> = Vec::new();
+    let mut prices: Vec<PriceAggregate> = Vec::new();
     let mut headers = None;
     let mut defaults = None;
 
@@ -151,7 +157,7 @@ fn parse_bars(body: &[u8], window: Range<DateTime<Utc>>) -> Result<Vec<Bar>> {
                     "InfluxDB reported an error in the CSV response"
                 );
                 ensure!(record.len() == headers.len(), "incomplete Flux CSV record");
-                let bar: Bar = if let Some(defaults) = &defaults {
+                let price: PriceAggregate = if let Some(defaults) = &defaults {
                     let with_defaults: StringRecord = record
                         .iter()
                         .enumerate()
@@ -167,60 +173,133 @@ fn parse_bars(body: &[u8], window: Range<DateTime<Utc>>) -> Result<Vec<Bar>> {
                 } else {
                     record.deserialize(Some(headers))
                 }
-                .context("decode historical bar")?;
+                .context("decode historical price")?;
                 ensure!(
-                    bar.valid(),
-                    "invalid historical bar for {} at {}",
-                    bar.ticker,
-                    bar.market_timestamp
+                    price.valid(),
+                    "invalid historical price for {} at {}",
+                    price.ticker,
+                    price.market_timestamp
                 );
                 ensure!(
-                    window.contains(&bar.market_timestamp),
-                    "InfluxDB returned a bar outside the requested window"
+                    window.contains(&price.market_timestamp),
+                    "InfluxDB returned a price outside the requested window"
                 );
-                bars.push(bar);
+                prices.push(price);
             }
             _ => bail!("unexpected record in Flux annotated CSV"),
         }
     }
 
-    bars.sort_unstable_by(|a, b| a.key().cmp(&b.key()));
+    prices.sort_unstable_by(|a, b| a.key().cmp(&b.key()));
     ensure!(
-        bars.windows(2).all(|pair| pair[0].key() != pair[1].key()),
+        prices.windows(2).all(|pair| pair[0].key() != pair[1].key()),
         "duplicate InfluxDB point identity in export window"
     );
-    Ok(bars)
+    Ok(prices)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const HEADER: &str = "#group,false,false,false,true,true,true,false,false,false,false,false,false\n\
+    // Fixture rows list values in this order after `_time`.
+    const ROW_PROPERTIES: [&str; 9] = [
+        "ticker",
+        "company",
+        "regularTradingHours",
+        "openingPrice",
+        "closingPrice",
+        "highPrice",
+        "lowPrice",
+        "volumeWeightedAvgPrice",
+        "totalTradingValue",
+    ];
+
+    /// Flux CSV header whose column names come from the shared Influx mapping.
+    fn header() -> String {
+        let registry: serde_json::Value =
+            serde_json::from_str(crate::datasets::DATASET_REGISTRY).expect("parse datasets.json");
+        let mapping_name =
+            registry["datasets"][crate::datasets::SEMI_HOURLY_PRICES]["influx"]["mapping"]
+                .as_str()
+                .expect("Influx mapping name in datasets.json");
+        let mapping = &registry["influxMappings"][mapping_name];
+        let mapped: usize = ["tags", "fields"]
+            .iter()
+            .map(|kind| mapping[kind].as_object().map_or(0, |entries| entries.len()))
+            .sum();
+        assert_eq!(
+            mapped,
+            ROW_PROPERTIES.len(),
+            "fixture columns vs influxMappings.{mapping_name}"
+        );
+        let timestamp = &mapping["timestamp"];
+        assert_eq!(timestamp["property"], "marketTimestamp");
+        let name = |property: &str| {
+            mapping["tags"]
+                .get(property)
+                .or_else(|| mapping["fields"].get(property))
+                .and_then(|spec| spec["name"].as_str())
+                .unwrap_or_else(|| panic!("influxMappings.{mapping_name} has no {property}"))
+                .to_owned()
+        };
+        let columns = std::iter::once(
+            timestamp["exportColumn"]
+                .as_str()
+                .expect("timestamp exportColumn")
+                .to_owned(),
+        )
+        .chain(ROW_PROPERTIES.iter().map(|property| name(property)))
+        .collect::<Vec<_>>()
+        .join(",");
+        format!(
+            "#group,false,false,false,true,true,true,false,false,false,false,false,false\n\
 #datatype,string,long,dateTime:RFC3339,string,string,string,double,double,double,double,double,double\n\
 #default,_result,,,,,,,,,,,\n\
-,result,table,_time,ticker,company,regularTradingHours,openingPrice,closingPrice,highPrice,lowPrice,volumeWeightedAvgPrice,totalTradingValue\n";
-    const FIRST_BAR: &str = ",,0,2026-11-25T14:30:00.123Z,ABC,\"ABC, Inc.\",true,1,2,3,1,2,100\n";
-    const SECOND_BAR: &str = ",,1,2026-11-25T14:30:00.123Z,ABC,\"ABC, Inc.\",false,1,2,3,1,2,100\n";
+,result,table,{columns}\n"
+        )
+    }
+
+    const FIRST_PRICE: &str = ",,0,2026-11-25T14:30:00.123Z,ABC,\"ABC, Inc.\",true,1,2,3,1,2,100\n";
+    const SECOND_PRICE: &str =
+        ",,1,2026-11-25T14:30:00.123Z,ABC,\"ABC, Inc.\",false,1,2,3,1,2,100\n";
 
     fn window() -> Range<DateTime<Utc>> {
         "2026-11-25T00:00:00Z".parse().unwrap().."2026-11-26T00:00:00Z".parse().unwrap()
     }
 
     #[test]
-    fn round_trips_wide_bars_across_flux_tables() {
+    fn influx_price_aggregate_conforms_to_shared_json_schema() {
+        let header = header();
+        let response = format!("{header}{FIRST_PRICE}");
+        let prices = parse_prices(response.as_bytes(), window()).unwrap();
+        assert_eq!(
+            prices.len(),
+            1,
+            "expected one price aggregate from the Influx fixture"
+        );
+        let registry: serde_json::Value =
+            serde_json::from_str(crate::datasets::DATASET_REGISTRY).expect("parse datasets.json");
+        let dataset = &registry["datasets"][crate::datasets::SEMI_HOURLY_PRICES];
+        assert_eq!(dataset["schema"], "price-aggregate.v1.schema.json");
+        prices[0].assert_conforms_to_shared_schema();
+    }
+
+    #[test]
+    fn round_trips_wide_prices_across_flux_tables() {
         use arrow_array::{StringArray, TimestampMillisecondArray};
         use parquet::{arrow::arrow_reader::ParquetRecordBatchReaderBuilder, basic::Compression};
         use tempfile::tempfile;
 
-        let response = format!("{HEADER}{FIRST_BAR}\n{HEADER}{SECOND_BAR}");
-        let bars = parse_bars(response.as_bytes(), window()).unwrap();
-        assert_eq!(bars.len(), 2);
-        assert!(!bars[0].regular_trading_hours);
-        assert!(bars[1].regular_trading_hours);
+        let header = header();
+        let response = format!("{header}{FIRST_PRICE}\n{header}{SECOND_PRICE}");
+        let prices = parse_prices(response.as_bytes(), window()).unwrap();
+        assert_eq!(prices.len(), 2);
+        assert!(!prices[0].regular_trading_hours);
+        assert!(prices[1].regular_trading_hours);
 
         let mut file = tempfile().unwrap();
-        crate::models::semi_hourly_bar::write_parquet(&mut file, &bars).unwrap();
+        crate::models::price_aggregate::write_parquet(&mut file, &prices).unwrap();
         let reader = ParquetRecordBatchReaderBuilder::try_new(file).unwrap();
         assert_eq!(
             reader.metadata().row_group(0).column(0).compression(),
@@ -237,35 +316,37 @@ mod tests {
             .as_any()
             .downcast_ref::<StringArray>()
             .unwrap();
-        assert_eq!(time.value(0), bars[0].market_timestamp.timestamp_millis());
+        assert_eq!(time.value(0), prices[0].market_timestamp.timestamp_millis());
         assert_eq!(time.timezone(), Some("UTC"));
         assert_eq!(company.value(0), "ABC, Inc.");
     }
 
     #[test]
     fn rejects_an_error_after_valid_rows() {
+        let header = header();
         let response = format!(
-            "{HEADER}{FIRST_BAR}\n#datatype,string,long\n,error,reference\n,query failed,897\n"
+            "{header}{FIRST_PRICE}\n#datatype,string,long\n,error,reference\n,query failed,897\n"
         );
-        let error = parse_bars(response.as_bytes(), window()).unwrap_err();
+        let error = parse_prices(response.as_bytes(), window()).unwrap_err();
         assert!(error.to_string().contains("reported an error"));
     }
 
     #[test]
     fn rejects_duplicate_points_and_excludes_the_stop_timestamp() {
-        let duplicate = format!("{HEADER}{FIRST_BAR}{FIRST_BAR}");
+        let header = header();
+        let duplicate = format!("{header}{FIRST_PRICE}{FIRST_PRICE}");
         assert!(
-            parse_bars(duplicate.as_bytes(), window())
+            parse_prices(duplicate.as_bytes(), window())
                 .unwrap_err()
                 .to_string()
                 .contains("duplicate")
         );
         let at_stop = format!(
-            "{HEADER}{}",
-            FIRST_BAR.replace("2026-11-25T14:30:00.123Z", "2026-11-26T00:00:00Z")
+            "{header}{}",
+            FIRST_PRICE.replace("2026-11-25T14:30:00.123Z", "2026-11-26T00:00:00Z")
         );
         assert!(
-            parse_bars(at_stop.as_bytes(), window())
+            parse_prices(at_stop.as_bytes(), window())
                 .unwrap_err()
                 .to_string()
                 .contains("outside")

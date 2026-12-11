@@ -10,11 +10,23 @@ use crate::{
 
 use super::export::export_partition;
 
-pub(crate) fn scheduled_cutoff(now: DateTime<Utc>, lag_minutes: u32) -> Result<DateTime<Utc>> {
+pub(crate) fn scheduled_cutoff(
+    now: DateTime<Utc>,
+    lag_minutes: u32,
+    interval_seconds: i64,
+) -> Result<DateTime<Utc>> {
+    ensure!(
+        interval_seconds > 0,
+        "aggregation interval must be positive"
+    );
     let delayed = now
         .checked_sub_signed(TimeDelta::minutes(i64::from(lag_minutes)))
         .context("scheduled cutoff is out of range")?;
-    let seconds = delayed.timestamp().div_euclid(1_800) * 1_800;
+    let seconds = delayed
+        .timestamp()
+        .div_euclid(interval_seconds)
+        .checked_mul(interval_seconds)
+        .context("scheduled cutoff is out of range")?;
     DateTime::from_timestamp(seconds, 0).context("scheduled cutoff is out of range")
 }
 
@@ -75,10 +87,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn applies_lag_before_rounding_to_a_completed_bar_boundary() {
+    fn applies_lag_before_rounding_to_a_completed_interval_boundary() {
         assert_eq!(
-            scheduled_cutoff("2026-02-04T15:39:00Z".parse().unwrap(), 120).unwrap(),
+            scheduled_cutoff(
+                "2026-02-04T15:39:00Z".parse().unwrap(),
+                120,
+                crate::datasets::semi_hourly_interval_seconds().unwrap()
+            )
+            .unwrap(),
             "2026-02-04T13:30:00Z".parse::<DateTime<Utc>>().unwrap(),
+        );
+        assert_eq!(
+            scheduled_cutoff("2026-02-04T15:19:00Z".parse().unwrap(), 120, 900).unwrap(),
+            "2026-02-04T13:15:00Z".parse::<DateTime<Utc>>().unwrap(),
         );
     }
 }

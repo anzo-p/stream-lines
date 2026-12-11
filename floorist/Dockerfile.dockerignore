@@ -1,0 +1,10 @@
+**
+!floorist/
+!floorist/Cargo.toml
+!floorist/Cargo.lock
+!floorist/src/
+!floorist/src/**
+!protocol/
+!protocol/json-schema/
+!protocol/json-schema/datasets.json
+!protocol/json-schema/price-aggregate.v1.schema.json

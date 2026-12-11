@@ -1,5 +1,6 @@
 mod cli;
 mod clients;
+mod datasets;
 mod models;
 mod parquet;
 mod partition;
@@ -20,7 +21,7 @@ use crate::{
         influx::Influx,
         s3::Archive,
     },
-    models::semi_hourly_bar::DATASET_NAME,
+    datasets::{PUBLISHED_DATASET_NAME, semi_hourly_interval_seconds},
     workflows::{export, rebuild, sync},
 };
 
@@ -36,7 +37,11 @@ async fn main() -> Result<()> {
         }) => {
             let cutoff = match to {
                 Some(cutoff) => cutoff,
-                None => sync::scheduled_cutoff(Utc::now(), lag_minutes)?,
+                None => sync::scheduled_cutoff(
+                    Utc::now(),
+                    lag_minutes,
+                    semi_hourly_interval_seconds()?,
+                )?,
             };
             let output = configured_output(target.output)?;
             let source = Influx::from_env()?;
@@ -95,7 +100,7 @@ async fn publish_athena(archive: &Archive, aws: &SdkConfig, require_table: bool)
     let publisher = ManifestTable::new(database.clone(), aws)?;
     if !release::publication::publish_manifests(archive, &publisher).await? {
         let message = format!(
-            "Glue table {database}.{DATASET_NAME} is missing or points to a different archive"
+            "Glue table {database}.{PUBLISHED_DATASET_NAME} is missing or points to a different archive"
         );
         ensure!(!require_table, "{message}");
         println!("{message}. Published the S3 archive.");

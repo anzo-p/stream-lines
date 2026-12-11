@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stream-lines:market-data:price-aggregate:v1",
+  "title": "Security Price Aggregate",
+  "description": "This is an aggregation of all trades that took place for the given ticker under the aggregationPeriod that ended at marketTimestamp. This aggregationPeriod is defined in the dataset that uses this schema. Prices are obtained as adjusted for corporate actions that involve stock events, which means that prices for the same security can be compared directly over time. After such stock events, the prices for that ticker will have to be reloaded from start.",
+  "type": "object",
+  "properties": {
+    "marketTimestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "(Z|\\+00:00)$",
+      "description": "Market timestamp as a UTC RFC 3339 instant."
+    },
+    "ticker": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Security ticker symbol."
+    },
+    "company": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Company name associated with the ticker."
+    },
+    "regularTradingHours": {
+      "type": "boolean",
+      "description": "Whether the aggregate is classified as regular trading hours."
+    },
+    "openingPrice": {
+      "type": "number",
+      "description": "Opening price in quote currency per share."
+    },
+    "closingPrice": {
+      "type": "number",
+      "description": "Closing price in quote currency per share."
+    },
+    "highPrice": {
+      "type": "number",
+      "description": "Highest price in quote currency per share."
+    },
+    "lowPrice": {
+      "type": "number",
+      "description": "Lowest price in quote currency per share."
+    },
+    "volumeWeightedAvgPrice": {
+      "type": "number",
+      "description": "Volume-weighted average price in quote currency per share for this aggregation window. Alpaca weights eligible trade prices by share size for minute and daily bars. For other intervals, it weights constituent VWAPs by their reported share volumes."
+    },
+    "totalTradingValue": {
+      "type": "number",
+      "description": "Estimated traded notional for this aggregation window, in quote currency (dollar volume for USD quotes). Calculated as the reported VWAP multiplied by the reported share volume."
+    }
+  },
+  "required": [
+    "marketTimestamp",
+    "ticker",
+    "company",
+    "regularTradingHours",
+    "openingPrice",
+    "closingPrice",
+    "highPrice",
+    "lowPrice",
+    "volumeWeightedAvgPrice",
+    "totalTradingValue"
+  ],
+  "additionalProperties": false
+}

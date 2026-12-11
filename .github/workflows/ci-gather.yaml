@@ -6,15 +6,60 @@ on:
       - main
     paths:
       - "gather/**"
+      - "protocol/json-schema/**"
+      - ".github/workflows/ci-gather.yaml"
   pull_request:
     branches:
       - main
     paths:
       - "gather/**"
+      - "protocol/json-schema/**"
+      - ".github/workflows/ci-gather.yaml"
   workflow_dispatch:
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    outputs:
+      gather-changed: ${{ steps.changes.outputs.gather-changed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check for Gather changes
+        id: changes
+        if: github.event_name == 'push'
+        env:
+          REF_CREATED: ${{ github.event.created }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          if [[ "$REF_CREATED" == "true" ]]; then
+            echo "gather-changed=true" >> "$GITHUB_OUTPUT"
+          else
+            changed_files=$(git diff --name-only "$BEFORE" "$AFTER" -- gather/)
+            if [[ -n "$changed_files" ]]; then
+              echo "gather-changed=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "gather-changed=false" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+          cache-dependency-path: gather/*.gradle.kts
+
+      - name: Run Gather tests
+        working-directory: gather
+        run: ./gradlew test --no-daemon
+
   build-and-deploy:
+    needs: test
+    if: github.event_name == 'workflow_dispatch' || needs.test.outputs.gather-changed == 'true'
     runs-on: ubuntu-24.04-arm
     
     steps:

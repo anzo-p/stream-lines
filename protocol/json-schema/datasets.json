@@ -1,0 +1,171 @@
+{
+  "datasets": {
+    "securities-semi-hourly-prices": {
+      "schema": "price-aggregate.v1.schema.json",
+      "aggregationPeriod": "PT30M",
+      "grain": "One scheduled 30-minute aggregate per security.",
+      "timestampSemantics": "UTC instant at the start of the aggregation window.",
+      "influx": {
+        "measurement": "securities-semi-hourly-bars-raw",
+        "mapping": "price-aggregate-v1"
+      },
+      "regularTradingHoursSemantics": "Classified by whether regular trading hours are open at the start of the aggregation window.",
+      "athena": {
+        "catalog": "AwsDataCatalog",
+        "catalogService": "AWS Glue",
+        "database": "stream_lines_market_data",
+        "table": "prices_30m",
+        "description": "Athena reads the snapshot selected by the Glue table. For a partitioned snapshot, Glue resolves each partition to an S3 manifest listing the Parquet files.",
+        "storage": {
+          "service": "Amazon S3",
+          "format": "parquet"
+        },
+        "columns": [
+          {
+            "property": "marketTimestamp",
+            "name": "market_timestamp",
+            "arrowType": "timestamp",
+            "unit": "millisecond",
+            "timezone": "UTC",
+            "glueType": "timestamp",
+            "nullable": false
+          },
+          {
+            "property": "ticker",
+            "name": "ticker",
+            "arrowType": "utf8",
+            "glueType": "string",
+            "nullable": false
+          },
+          {
+            "property": "company",
+            "name": "company",
+            "arrowType": "utf8",
+            "glueType": "string",
+            "nullable": false
+          },
+          {
+            "property": "regularTradingHours",
+            "name": "regular_trading_hours",
+            "arrowType": "boolean",
+            "glueType": "boolean",
+            "nullable": false
+          },
+          {
+            "property": "openingPrice",
+            "name": "opening_price",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": false
+          },
+          {
+            "property": "closingPrice",
+            "name": "closing_price",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": false
+          },
+          {
+            "property": "highPrice",
+            "name": "high_price",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": false
+          },
+          {
+            "property": "lowPrice",
+            "name": "low_price",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": false
+          },
+          {
+            "property": "volumeWeightedAvgPrice",
+            "name": "volume_weighted_avg_price",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": false
+          },
+          {
+            "property": "totalTradingValue",
+            "name": "total_trading_value",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": false
+          }
+        ],
+        "partitionKeys": [
+          {
+            "name": "partition_start",
+            "glueType": "string",
+            "format": "yyyy-MM-dd",
+            "description": "UTC date of the start of the published partition, supplied by the catalog projection."
+          }
+        ]
+      }
+    },
+    "securities-daily-prices": {
+      "schema": "price-aggregate.v1.schema.json",
+      "aggregationPeriod": "P1D",
+      "grain": "One daily aggregate per security.",
+      "timestampSemantics": "UTC instant identifying the daily bar. The daily session-date anchor is pending producer integration.",
+      "influx": {
+        "measurement": "securities-daily-bars-raw",
+        "mapping": "price-aggregate-v1"
+      }
+    }
+  },
+  "influxMappings": {
+    "price-aggregate-v1": {
+      "timestamp": {
+        "property": "marketTimestamp",
+        "exportColumn": "_time",
+        "writePrecision": "ms"
+      },
+      "tags": {
+        "company": {
+          "name": "company",
+          "type": "string"
+        },
+        "ticker": {
+          "name": "ticker",
+          "type": "string"
+        },
+        "regularTradingHours": {
+          "name": "regularTradingHours",
+          "type": "string",
+          "encoding": {
+            "true": "true",
+            "false": "false"
+          }
+        }
+      },
+      "fields": {
+        "openingPrice": {
+          "name": "openingPrice",
+          "type": "float"
+        },
+        "closingPrice": {
+          "name": "closingPrice",
+          "type": "float"
+        },
+        "highPrice": {
+          "name": "highPrice",
+          "type": "float"
+        },
+        "lowPrice": {
+          "name": "lowPrice",
+          "type": "float"
+        },
+        "volumeWeightedAvgPrice": {
+          "name": "volumeWeightedAvgPrice",
+          "type": "float"
+        },
+        "totalTradingValue": {
+          "name": "totalTradingValue",
+          "type": "float"
+        }
+      }
+    }
+  }
+}
