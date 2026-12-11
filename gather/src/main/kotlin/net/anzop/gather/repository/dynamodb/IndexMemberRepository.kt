@@ -5,7 +5,7 @@ import net.anzop.gather.config.AwsConfig
 import net.anzop.gather.model.IndexMember
 import net.anzop.gather.model.MutableIndexMembers
 import net.anzop.gather.model.PrevDayData
-import net.anzop.gather.model.marketData.Measurement
+import net.anzop.gather.model.marketData.IndexSeries
 import org.springframework.stereotype.Repository
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue
@@ -16,30 +16,30 @@ class IndexMemberRepository(
     dynamoDbClient: DynamoDbClient,
 ) : DynamoDbCore(awsConfig, dynamoDbClient) {
 
-    fun storeMemberSecurities(measurement: Measurement, securities: MutableIndexMembers) =
+    fun storeMemberSecurities(series: IndexSeries, securities: MutableIndexMembers) =
         saveItem(
             mapOf(
                 "pk" to "memberSecurity".toAttrib(),
-                "sk" to "measurement#${measurement.code}".toAttrib(),
+                "sk" to "measurement#${series.code}".toAttrib(),
                 "memberSecurities" to securities.toAttrib()
             )
         )
 
-    fun getMemberSecurities(measurement: Measurement): MutableIndexMembers {
+    fun getMemberSecurities(series: IndexSeries): MutableIndexMembers {
         val key = mapOf(
             "pk" to "memberSecurity".toAttrib(),
-            "sk" to "measurement#${measurement.code}".toAttrib(),
+            "sk" to "measurement#${series.code}".toAttrib(),
         )
         return getItem(key)
             ?.let { parseMemberSecurities(it) }
             ?: mutableMapOf()
     }
 
-    fun deleteMemberSecurities(measurement: Measurement) =
+    fun deleteMemberSecurities(series: IndexSeries) =
         deleteItem(
             mapOf(
                 "pk" to "memberSecurity".toAttrib(),
-                "sk" to "measurement#${measurement.code}".toAttrib(),
+                "sk" to "measurement#${series.code}".toAttrib(),
             )
         )
 
@@ -47,7 +47,7 @@ class IndexMemberRepository(
         AttributeValue.builder().m(
             mapOf(
                 "ticker" to this.ticker.toAttrib(),
-                "measurement" to this.measurement.code.toAttrib(),
+                "measurement" to this.series.code.toAttrib(),
                 "indexValueWhenIntroduced" to this.indexValueWhenIntroduced.toAttrib(),
                 "introductionPrice" to this.introductionPrice.toAttrib(),
                 "prevDayData" to AttributeValue.builder().m(
@@ -83,7 +83,7 @@ class IndexMemberRepository(
 
         return IndexMember(
             ticker = attribs["ticker"].toStringOrDefault(),
-            measurement = Measurement.fromCode(attribs["measurement"].toStringOrDefault()),
+            series = IndexSeries.fromCode(attribs["measurement"].toStringOrDefault()),
             indexValueWhenIntroduced = attribs["indexValueWhenIntroduced"].toDoubleOrDefault(),
             introductionPrice = attribs["introductionPrice"].toDoubleOrDefault(),
             prevDayData = prevDayData

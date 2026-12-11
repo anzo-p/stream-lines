@@ -113,6 +113,50 @@
         "measurement": "securities-daily-bars-raw",
         "mapping": "price-aggregate-v1"
       }
+    },
+    "securities-daily-change-regular-hours": {
+      "schema": "price-change.v1.schema.json",
+      "aggregationPeriod": "P1D",
+      "grain": "One daily index-normalized price change per index member security.",
+      "timestampSemantics": "UTC midnight at the start of the index date.",
+      "regularTradingHoursSemantics": "Regular trading hours only.",
+      "influx": {
+        "measurement": "securities-daily-change-regular-hours",
+        "mapping": "price-change-v1"
+      }
+    },
+    "securities-daily-change-extended-hours": {
+      "schema": "price-change.v1.schema.json",
+      "aggregationPeriod": "P1D",
+      "grain": "One daily index-normalized price change per index member security.",
+      "timestampSemantics": "UTC midnight at the start of the index date.",
+      "regularTradingHoursSemantics": "Includes extended trading hours.",
+      "influx": {
+        "measurement": "securities-daily-change-extended-hours",
+        "mapping": "price-change-v1"
+      }
+    },
+    "index-daily-change-regular-hours": {
+      "schema": "price-change.v1.schema.json",
+      "aggregationPeriod": "P1D",
+      "grain": "One daily value of the equally weighted index, as the arithmetic mean of its member price changes. Ticker and company are INDEX.",
+      "timestampSemantics": "UTC midnight at the start of the index date.",
+      "regularTradingHoursSemantics": "Regular trading hours only.",
+      "influx": {
+        "measurement": "index-daily-change-regular-hours",
+        "mapping": "price-change-v1"
+      }
+    },
+    "index-daily-change-extended-hours": {
+      "schema": "price-change.v1.schema.json",
+      "aggregationPeriod": "P1D",
+      "grain": "One daily value of the equally weighted index, as the arithmetic mean of its member price changes. Ticker and company are INDEX.",
+      "timestampSemantics": "UTC midnight at the start of the index date.",
+      "regularTradingHoursSemantics": "Includes extended trading hours.",
+      "influx": {
+        "measurement": "index-daily-change-extended-hours",
+        "mapping": "price-change-v1"
+      }
     }
   },
   "influxMappings": {
@@ -143,27 +187,95 @@
       "fields": {
         "openingPrice": {
           "name": "openingPrice",
-          "type": "float"
+          "type": "float",
+          "rollup": "first"
         },
         "closingPrice": {
           "name": "closingPrice",
-          "type": "float"
+          "type": "float",
+          "rollup": "last"
         },
         "highPrice": {
           "name": "highPrice",
-          "type": "float"
+          "type": "float",
+          "rollup": "max"
         },
         "lowPrice": {
           "name": "lowPrice",
-          "type": "float"
+          "type": "float",
+          "rollup": "min"
         },
         "volumeWeightedAvgPrice": {
           "name": "volumeWeightedAvgPrice",
-          "type": "float"
+          "type": "float",
+          "rollup": "mean"
         },
         "totalTradingValue": {
           "name": "totalTradingValue",
-          "type": "float"
+          "type": "float",
+          "rollup": "sum"
+        }
+      }
+    },
+    "price-change-v1": {
+      "timestamp": {
+        "property": "marketTimestamp",
+        "exportColumn": "_time",
+        "writePrecision": "ms"
+      },
+      "tags": {
+        "company": {
+          "name": "company",
+          "type": "string"
+        },
+        "ticker": {
+          "name": "ticker",
+          "type": "string"
+        },
+        "regularTradingHours": {
+          "name": "regularTradingHours",
+          "type": "string",
+          "encoding": {
+            "true": "true",
+            "false": "false"
+          }
+        }
+      },
+      "fields": {
+        "priceChangeOpen": {
+          "name": "priceChangeOpen",
+          "type": "float",
+          "rollup": "first"
+        },
+        "priceChangeClose": {
+          "name": "priceChangeClose",
+          "type": "float",
+          "rollup": "last"
+        },
+        "priceChangeHigh": {
+          "name": "priceChangeHigh",
+          "type": "float",
+          "rollup": "max"
+        },
+        "priceChangeLow": {
+          "name": "priceChangeLow",
+          "type": "float",
+          "rollup": "min"
+        },
+        "priceChangeAvg": {
+          "name": "priceChangeAvg",
+          "type": "float",
+          "rollup": "mean"
+        },
+        "prevPriceChangeAvg": {
+          "name": "prevPriceChangeAvg",
+          "type": "float",
+          "rollup": "mean"
+        },
+        "totalTradingValue": {
+          "name": "totalTradingValue",
+          "type": "float",
+          "rollup": "sum"
         }
       }
     }

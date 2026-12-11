@@ -1,0 +1,13 @@
+**
+!gather/
+!gather/build.gradle.kts
+!gather/settings.gradle.kts
+!gather/gradle.properties
+!gather/gradle/
+!gather/gradle/**
+!gather/gradlew
+!gather/src/
+!gather/src/**
+!protocol/
+!protocol/json-schema/
+!protocol/json-schema/*.json

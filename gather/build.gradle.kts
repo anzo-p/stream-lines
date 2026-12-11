@@ -46,8 +46,16 @@ dependencies {
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.2")
 }
 
-tasks.processTestResources {
-    from(rootProject.file("../protocol/json-schema")) {
+// The shared dataset registry and schemas drive how gather reads and writes InfluxDB.
+val protocolSchemas = rootProject.file("../protocol/json-schema")
+
+tasks.processResources {
+    doFirst {
+        check(protocolSchemas.resolve("datasets.json").isFile) {
+            "Missing $protocolSchemas. Build gather from the repository root."
+        }
+    }
+    from(protocolSchemas) {
         include("*.json")
         into("protocol/json-schema")
     }

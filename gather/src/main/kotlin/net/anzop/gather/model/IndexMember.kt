@@ -1,7 +1,7 @@
 package net.anzop.gather.model
 
 import java.time.LocalDate
-import net.anzop.gather.model.marketData.Measurement
+import net.anzop.gather.model.marketData.IndexSeries
 
 typealias MutableIndexMembers = MutableMap<String, IndexMember>
 
@@ -12,7 +12,7 @@ data class PrevDayData(
 
 data class IndexMember (
     val ticker: String,
-    val measurement: Measurement,
+    val series: IndexSeries,
     val indexValueWhenIntroduced: Double,
     val introductionPrice: Double,
     val prevDayData: PrevDayData

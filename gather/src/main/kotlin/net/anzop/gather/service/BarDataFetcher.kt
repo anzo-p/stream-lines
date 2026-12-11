@@ -13,9 +13,9 @@ import net.anzop.gather.helpers.date.toOffsetDateTime
 import net.anzop.gather.http.client.WebFluxExtensions.getRequest
 import net.anzop.gather.http.client.buildGetHistoricalBarsUri
 import net.anzop.gather.model.SourceDataParams
-import net.anzop.gather.model.marketData.Measurement
+import net.anzop.gather.model.marketData.Datasets
 import net.anzop.gather.repository.dynamodb.IndexStaleRepository
-import net.anzop.gather.repository.influxdb.MarketDataFacade
+import net.anzop.gather.repository.influxdb.MarketDataRepository
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.web.reactive.function.client.WebClient
@@ -25,7 +25,7 @@ class BarDataFetcher(
     private val alpacaProps: AlpacaProps,
     private val sourceDataConfig: SourceDataConfig,
     private val indexStaleRepository: IndexStaleRepository,
-    private val marketDataFacade: MarketDataFacade,
+    private val marketDataRepository: MarketDataRepository,
     private val alpacaWebClient: WebClient
 ) : ThrottlingFetcher(alpacaProps.maxCallsPerMinute) {
 
@@ -70,9 +70,9 @@ class BarDataFetcher(
     }
 
     private fun resolveStartDate(ticker: String): OffsetDateTime {
-        val startDate = marketDataFacade
+        val startDate = marketDataRepository
             // re-fetching latest bar reveals that the ticker in url param still valid
-            .getLatestBarDataEntry(ticker)
+            .latestBarTime(ticker)
             .also { logger.info("Last known marketTimestamp for $ticker is $it") }
             ?: alpacaProps
                 .earliestHistoricalDate
@@ -137,13 +137,13 @@ class BarDataFetcher(
         val bars = barEntries
             .mapNotNull { entry ->
                 runCatching {
-                    entry.toModel(Measurement.SECURITIES_SEMI_HOURLY_BARS_RAW, params)
+                    entry.toModel(params)
                 }.onFailure {
                     logger.warn("Validation failed for ${params.marketData.ticker} bar data: ${it.message}")
                 }.getOrNull()
             }
 
-        marketDataFacade.save(bars)
+        marketDataRepository.save(Datasets.SECURITIES_SEMI_HOURLY_PRICES, bars)
 
         return bars
             .maxOf { it.marketTimestamp }

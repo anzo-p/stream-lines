@@ -5,17 +5,17 @@ import net.anzop.gather.helpers.date.toLocalDate
 import net.anzop.gather.model.IndexMember
 import net.anzop.gather.model.PrevDayData
 import net.anzop.gather.model.marketData.BarData
-import net.anzop.gather.model.marketData.Measurement
-import net.anzop.gather.repository.influxdb.MarketDataFacade
+import net.anzop.gather.model.marketData.IndexSeries
+import net.anzop.gather.repository.influxdb.MarketDataRepository
 import org.springframework.stereotype.Component
 
 @Component
 class IndexMemberCreator(
-    private val marketDataFacade: MarketDataFacade
+    private val marketDataRepository: MarketDataRepository
 ) {
     fun createIndexMember(
         bar: BarData,
-        measurement: Measurement,
+        series: IndexSeries,
         inclusionDate: LocalDate,
         indexValueAtInclusion: Double
     ): IndexMember =
@@ -24,7 +24,7 @@ class IndexMemberCreator(
             .let {
                 IndexMember(
                     ticker = it.ticker,
-                    measurement = measurement,
+                    series = series,
                     indexValueWhenIntroduced = indexValueAtInclusion,
                     introductionPrice = it.volumeWeightedAvgPrice,
                     prevDayData = PrevDayData(
@@ -47,8 +47,8 @@ class IndexMemberCreator(
         )
 
     private fun validateIndexMember(ticker: String, date: LocalDate) =
-        marketDataFacade
-            .getEarliestBarDataEntry(ticker)
+        marketDataRepository
+            .firstBarTime(ticker)
             ?.toLocalDate()
             ?.let { firstEntry ->
                 require(firstEntry == date) {

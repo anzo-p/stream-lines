@@ -27,7 +27,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Check for Gather changes
+      - name: Check for Gather or protocol changes
         id: changes
         if: github.event_name == 'push'
         env:
@@ -38,7 +38,7 @@ jobs:
           if [[ "$REF_CREATED" == "true" ]]; then
             echo "gather-changed=true" >> "$GITHUB_OUTPUT"
           else
-            changed_files=$(git diff --name-only "$BEFORE" "$AFTER" -- gather/)
+            changed_files=$(git diff --name-only "$BEFORE" "$AFTER" -- gather/ protocol/json-schema/)
             if [[ -n "$changed_files" ]]; then
               echo "gather-changed=true" >> "$GITHUB_OUTPUT"
             else
@@ -76,10 +76,10 @@ jobs:
 
       - name: Build, tag, and push image to Amazon ECR
         run: |
-          cd gather
           docker buildx create --use
           docker buildx build \
             --platform linux/arm64 \
+            -f gather/Dockerfile \
             -t $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG . \
             --push
         env:

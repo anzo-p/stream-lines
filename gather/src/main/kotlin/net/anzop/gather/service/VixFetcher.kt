@@ -9,7 +9,7 @@ import net.anzop.gather.helpers.date.toOffsetDateTime
 import net.anzop.gather.http.client.WebFluxExtensions.getRequest
 import net.anzop.gather.http.client.buildGetVixUri
 import net.anzop.gather.model.economics.Vix
-import net.anzop.gather.repository.influxdb.MarketDataFacade
+import net.anzop.gather.repository.influxdb.MarketDataRepository
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.web.reactive.function.client.WebClient
@@ -17,7 +17,7 @@ import org.springframework.web.reactive.function.client.WebClient
 @Service
 class VixFetcher(
     private val fredProps: FredProps,
-    private val marketDataFacade: MarketDataFacade,
+    private val marketDataRepository: MarketDataRepository,
     private val fredWebClient: WebClient
 ): ThrottlingFetcher(fredProps.maxCallsPerMinute) {
 
@@ -29,8 +29,8 @@ class VixFetcher(
     }
 
     private fun resolveStartDate(): LocalDate =
-        marketDataFacade
-            .getLatestVixEntry()
+        marketDataRepository
+            .latestVixTime()
             .also { logger.info("Last known entry for Vix is $it") }
             ?.toOffsetDateTime()
             ?.toLocalDate()
@@ -74,7 +74,7 @@ class VixFetcher(
 
             when (toSave) {
                 null -> logger.warn("Skipping Vix observation with invalid value: ${dto.value} for date ${dto.date}")
-                else -> marketDataFacade.save(toSave)
+                else -> marketDataRepository.save(toSave)
             }
 
             vix ?: prevVix

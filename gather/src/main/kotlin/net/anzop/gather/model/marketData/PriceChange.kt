@@ -5,7 +5,6 @@ import kotlin.math.exp
 import kotlin.math.ln
 
 data class PriceChange(
-    override val measurement: Measurement,
     override val company: String,
     override val ticker: String,
     override val marketTimestamp: Instant,
@@ -17,7 +16,7 @@ data class PriceChange(
     val priceChangeAvg: Double,
     val prevPriceChangeAvg: Double,
     val totalTradingValue: Double
-) : MarketData(measurement, company, ticker, marketTimestamp, regularTradingHours)
+) : MarketData(company, ticker, marketTimestamp, regularTradingHours)
 
 operator fun PriceChange.plus(that: PriceChange): PriceChange =
     this.copy(

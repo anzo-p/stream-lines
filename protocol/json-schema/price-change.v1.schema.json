@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stream-lines:market-data:price-change:v1",
+  "title": "Security Price Change",
+  "description": "Daily prices of one security, or of the index itself, normalized to an equally weighted index. A member price is divided by its price when it joined the index and multiplied by the index value at that time. The dataset entry defines whether extended trading hours are included.",
+  "type": "object",
+  "properties": {
+    "marketTimestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "(Z|\\+00:00)$",
+      "description": "Market timestamp as a UTC RFC 3339 instant."
+    },
+    "ticker": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Security ticker symbol, or INDEX for the index row."
+    },
+    "company": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Company name associated with the ticker, or INDEX for the index row."
+    },
+    "regularTradingHours": {
+      "type": "boolean",
+      "description": "Whether the source prices are limited to regular trading hours."
+    },
+    "priceChangeOpen": {
+      "type": "number",
+      "description": "Index-normalized opening price."
+    },
+    "priceChangeClose": {
+      "type": "number",
+      "description": "Index-normalized closing price."
+    },
+    "priceChangeHigh": {
+      "type": "number",
+      "description": "Index-normalized highest price."
+    },
+    "priceChangeLow": {
+      "type": "number",
+      "description": "Index-normalized lowest price."
+    },
+    "priceChangeAvg": {
+      "type": "number",
+      "description": "Index-normalized volume-weighted average price. For the index row this is the index value."
+    },
+    "prevPriceChangeAvg": {
+      "type": "number",
+      "description": "Index-normalized volume-weighted average price of the previous trading day."
+    },
+    "totalTradingValue": {
+      "type": "number",
+      "description": "Traded notional for the day in quote currency. For the index row, the sum over its members."
+    }
+  },
+  "required": [
+    "marketTimestamp",
+    "ticker",
+    "company",
+    "regularTradingHours",
+    "priceChangeOpen",
+    "priceChangeClose",
+    "priceChangeHigh",
+    "priceChangeLow",
+    "priceChangeAvg",
+    "prevPriceChangeAvg",
+    "totalTradingValue"
+  ],
+  "additionalProperties": false
+}

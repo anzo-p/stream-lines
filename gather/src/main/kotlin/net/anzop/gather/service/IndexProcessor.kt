@@ -10,12 +10,12 @@ import net.anzop.gather.helpers.date.toInstant
 import net.anzop.gather.helpers.date.toLocalDate
 import net.anzop.gather.model.MutableIndexMembers
 import net.anzop.gather.model.marketData.BarData
-import net.anzop.gather.model.marketData.Measurement
+import net.anzop.gather.model.marketData.IndexSeries
 import net.anzop.gather.model.marketData.PriceChange
 import net.anzop.gather.model.marketData.mean
 import net.anzop.gather.repository.dynamodb.IndexMemberRepository
 import net.anzop.gather.repository.dynamodb.IndexStaleRepository
-import net.anzop.gather.repository.influxdb.MarketDataFacade
+import net.anzop.gather.repository.influxdb.MarketDataRepository
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 
@@ -25,7 +25,7 @@ class IndexProcessor(
     private val indexMemberCreator: IndexMemberCreator,
     private val indexMemberRepository: IndexMemberRepository,
     private val indexStaleRepository: IndexStaleRepository,
-    private val marketDataFacade: MarketDataFacade,
+    private val marketDataRepository: MarketDataRepository,
 ) {
     private val logger = LoggerFactory.getLogger(IndexProcessor::class.java)
 
@@ -33,8 +33,8 @@ class IndexProcessor(
 
     fun run() =
         try {
-            Measurement.indexMeasurements.forEach(::process)
-            //marketDataFacade.saveAsync(asyncRecordsToInsert)
+            IndexSeries.entries.forEach(::process)
+            //marketDataRepository.saveAsync(asyncRecordsToInsert)
         } catch (e: Exception) {
             logger.error("IndexProcessor failed", e)
         } finally {
@@ -42,55 +42,55 @@ class IndexProcessor(
             //asyncRecordsToInsert.clear()
         }
 
-    private fun process(measurement: Measurement) {
-        val startDate = resolveStartDate(measurement)
+    private fun process(series: IndexSeries) {
+        val startDate = resolveStartDate(series)
         val processingPeriod = generateWeekdayRange(
             startDate = startDate,
             endDate = Instant.now().toLocalDate()
         )
-        logger.info("Processing index for ${measurement.code} from $startDate for ${processingPeriod.size} days")
+        logger.info("Processing index for ${series.code} from $startDate for ${processingPeriod.size} days")
 
         val securities = indexMemberRepository
-            .getMemberSecurities(measurement)
+            .getMemberSecurities(series)
             .toMutableMap()
 
-        val initialIndexValue = marketDataFacade
-            .getIndexValueAt(measurement, startDate)
+        val initialIndexValue = marketDataRepository
+            .getIndexValueAt(series, startDate)
             ?: 1.0
         logger.info("Starting Index Value is: $initialIndexValue")
 
         val latestIndexValue = processPeriod(
-            measurement = measurement,
+            series = series,
             period = processingPeriod,
             securities = securities,
             initIndexValue = initialIndexValue
         )
         logger.info("Final Index Value is: $latestIndexValue")
 
-        indexMemberRepository.storeMemberSecurities(measurement, securities)
+        indexMemberRepository.storeMemberSecurities(series, securities)
     }
 
     // Calculating only stale and/or missing data leads to near 100% optimization on regular runs
-    fun resolveStartDate(measurement: Measurement): LocalDate =
-        if (indexMemberRepository.getMemberSecurities(measurement).isEmpty()) {
-            logger.info("No existing index members for ${measurement.code}, starting from earliest historical date")
+    fun resolveStartDate(series: IndexSeries): LocalDate =
+        if (indexMemberRepository.getMemberSecurities(series).isEmpty()) {
+            logger.info("No existing index members for ${series.code}, starting from earliest historical date")
             alpacaProps.earliestHistoricalDate
         } else {
             minOf(
                 indexStaleRepository
                     .getIndexStaleFrom()
-                    .also { logger.info("Index stale from date for ${measurement.code} is $it") }
+                    .also { logger.info("Index stale from date for ${series.code} is $it") }
                     ?: alpacaProps.earliestHistoricalDate,
-                marketDataFacade
-                    .getLatestIndexEntry(measurement)
-                    .also { logger.info("Latest stored market data for ${measurement.code} is $it") }
+                marketDataRepository
+                    .latestIndexTime(series)
+                    .also { logger.info("Latest stored market data for ${series.code} is $it") }
                     ?.toLocalDate()
                     ?: alpacaProps.earliestHistoricalDate
             )
         }
 
     private fun processPeriod(
-        measurement: Measurement,
+        series: IndexSeries,
         period: List<LocalDate>,
         securities: MutableIndexMembers,
         initIndexValue: Double
@@ -99,15 +99,15 @@ class IndexProcessor(
             .first()
             .getPreviousBankDay()
 
-        val initialPrices = marketDataFacade
-            .getSourceBarData(
+        val initialPrices = marketDataRepository
+            .dailyBars(
                 date = initialDay,
-                onlyRegularTradingHours = measurement.regularHours()
+                onlyRegularTradingHours = series.regularHours
             )
             .associate { it.ticker to it.volumeWeightedAvgPrice }
 
         return foldPeriod(
-            measurement = measurement,
+            series = series,
             period = period,
             securities = securities,
             initDay = initialDay,
@@ -117,7 +117,7 @@ class IndexProcessor(
     }
 
     private fun foldPeriod(
-        measurement: Measurement,
+        series: IndexSeries,
         period: List<LocalDate>,
         securities: MutableIndexMembers,
         initDay: LocalDate,
@@ -126,19 +126,19 @@ class IndexProcessor(
     ): Double =
         period.fold(initIndexValue) { currIndexValue, date ->
             if (ChronoUnit.DAYS.between(alpacaProps.earliestHistoricalDate, date) % 61 == 0L) {
-                logger.info("Processing ${measurement.code}. Current date: $date, current index value: $currIndexValue")
+                logger.info("Processing ${series.code}. Current date: $date, current index value: $currIndexValue")
             }
 
-            val bars = marketDataFacade.getSourceBarData(
+            val bars = marketDataRepository.dailyBars(
                 date = date,
-                onlyRegularTradingHours = measurement.regularHours()
+                onlyRegularTradingHours = series.regularHours
             )
 
             bars.forEach { bar ->
                 securities.computeIfAbsent(bar.ticker) {
                     indexMemberCreator.createIndexMember(
                         bar = bar,
-                        measurement = measurement,
+                        series = series,
                         inclusionDate = date,
                         indexValueAtInclusion = currIndexValue
                     )
@@ -159,22 +159,22 @@ class IndexProcessor(
                 }
             }
 
-            val priceChanges = processBars(measurement, securities, bars, date)
+            val priceChanges = processBars(series, securities, bars, date)
 
-            marketDataFacade.saveAsync(priceChanges)
+            marketDataRepository.saveAsync(series.members, priceChanges)
             //asyncRecordsToInsert.addAll(priceChanges)
 
-            resolveIndexValue(measurement, priceChanges, currIndexValue)
+            resolveIndexValue(series, priceChanges, currIndexValue)
         }
 
     private fun processBars(
-        measurement: Measurement,
+        series: IndexSeries,
         securities: MutableIndexMembers,
         bars: List<BarData>,
         indexDate: LocalDate
     ): List<PriceChange> =
         bars.mapNotNull { bar ->
-            check(bar.regularTradingHours || !measurement.regularHours()) {
+            check(bar.regularTradingHours || !series.regularHours) {
                 "bar data for ticker: ${bar.ticker} on day: $indexDate contains extended hours trades\n" +
                     bar.toString()
             }
@@ -190,10 +190,9 @@ class IndexProcessor(
                 )
 
                 PriceChange(
-                    measurement = measurement.securitiesForIndex(),
                     company = bar.company,
                     ticker = bar.ticker,
-                    regularTradingHours = measurement.regularHours(),
+                    regularTradingHours = series.regularHours,
                     marketTimestamp = indexDate.toInstant(),
                     priceChangeOpen = normalize(bar.openingPrice),
                     priceChangeClose = normalize(bar.closingPrice),
@@ -207,34 +206,27 @@ class IndexProcessor(
         }
 
     private fun resolveIndexValue(
-        measurement: Measurement,
+        series: IndexSeries,
         priceChanges: List<PriceChange>,
         indexValue: Double
     ): Double =
         priceChanges.takeIf { it.isNotEmpty() }
-            ?.let { createIndex(measurement, it) }
+            ?.let { createIndex(series, it) }
             ?.priceChangeAvg
             ?: indexValue
 
-    private fun createIndex(measurement: Measurement, priceChanges: List<PriceChange>): PriceChange {
-        val indexBar = calculateIndex(measurement, priceChanges)
+    private fun createIndex(series: IndexSeries, priceChanges: List<PriceChange>): PriceChange {
+        val indexBar = priceChanges
+            .mean()
             .copy(
-                regularTradingHours = measurement.regularHours(),
-                measurement = measurement,
+                regularTradingHours = series.regularHours,
                 company = "INDEX",
                 ticker = "INDEX"
             )
 
-        marketDataFacade.saveAsync(listOf(indexBar))
+        marketDataRepository.saveAsync(series.index, listOf(indexBar))
         //asyncRecordsToInsert.add(indexBar)
 
         return indexBar
     }
-
-    private fun calculateIndex(measurement: Measurement, priceChanges: List<PriceChange>): PriceChange =
-        when (measurement) {
-            Measurement.INDEX_DAILY_CHANGE_EXTENDED_HOURS -> priceChanges.mean()
-            Measurement.INDEX_DAILY_CHANGE_REGULAR_HOURS -> priceChanges.mean()
-            else -> throw IllegalArgumentException("Invalid measurement: $measurement for index calculation")
-        }
 }

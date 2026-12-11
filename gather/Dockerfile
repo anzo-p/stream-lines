@@ -1,11 +1,13 @@
+# Build from the repository root: docker build -f gather/Dockerfile .
 FROM gradle:8.14.3-jdk17 AS build
 
-WORKDIR /app
+WORKDIR /app/gather
 
-COPY build.gradle.kts settings.gradle.kts gradle.properties ./
-COPY gradle ./gradle
-COPY gradlew ./
-COPY src ./src
+COPY gather/build.gradle.kts gather/settings.gradle.kts gather/gradle.properties ./
+COPY gather/gradle ./gradle
+COPY gather/gradlew ./
+COPY gather/src ./src
+COPY protocol/json-schema /app/protocol/json-schema
 
 RUN ./gradlew bootJar --no-daemon
 
@@ -18,7 +20,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends curl \
  && rm -rf /var/lib/apt/lists/*
 
-COPY --from=build /app/build/libs/*.jar app.jar
+COPY --from=build /app/gather/build/libs/*.jar app.jar
 
 EXPOSE 8080
 

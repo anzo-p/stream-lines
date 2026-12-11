@@ -1,5 +1,7 @@
 services:
   gather:
-    build: .
+    build:
+      context: ..
+      dockerfile: gather/Dockerfile
     env_file:
       - .env
