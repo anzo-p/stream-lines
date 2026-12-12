@@ -92,7 +92,9 @@ mod tests {
             scheduled_cutoff(
                 "2026-02-04T15:39:00Z".parse().unwrap(),
                 120,
-                crate::datasets::semi_hourly_interval_seconds().unwrap()
+                crate::datasets::semi_hourly_prices()
+                    .unwrap()
+                    .interval_seconds
             )
             .unwrap(),
             "2026-02-04T13:30:00Z".parse::<DateTime<Utc>>().unwrap(),

@@ -5,7 +5,7 @@ use chrono::{DateTime, Utc};
 use csv::{ReaderBuilder, StringRecord};
 use reqwest::{Client, Url, header, redirect};
 
-use crate::{datasets::semi_hourly_influx_measurement, models::price_aggregate::PriceAggregate};
+use crate::datasets::{ColumnValue, Dataset, Row, Tag};
 
 const MAX_RESPONSE_BYTES: usize = 64 * 1024 * 1024;
 
@@ -15,10 +15,11 @@ pub struct Influx {
     bucket: String,
     measurement: String,
     authorization: header::HeaderValue,
+    dataset: Dataset,
 }
 
 impl Influx {
-    pub fn from_env() -> Result<Self> {
+    pub fn from_env(dataset: Dataset) -> Result<Self> {
         let url = env::var("INFLUXDB_URL")
             .context("set INFLUXDB_URL")?
             .parse()
@@ -44,12 +45,17 @@ impl Influx {
             client,
             url,
             bucket: escape_flux_string(&bucket),
-            measurement: escape_flux_string(&semi_hourly_influx_measurement()?),
+            measurement: escape_flux_string(&dataset.measurement),
             authorization,
+            dataset,
         })
     }
 
-    pub async fn read_prices(&self, window: Range<DateTime<Utc>>) -> Result<Vec<PriceAggregate>> {
+    pub fn dataset(&self) -> &Dataset {
+        &self.dataset
+    }
+
+    pub async fn read_rows(&self, window: Range<DateTime<Utc>>) -> Result<Vec<Row>> {
         let from = window.start.to_rfc3339();
         let to = window.end.to_rfc3339();
         let bucket = &self.bucket;
@@ -70,7 +76,7 @@ impl Influx {
             .body(query)
             .send()
             .await
-            .context("query historical prices in InfluxDB")?;
+            .with_context(|| format!("query {} in InfluxDB", self.dataset.id))?;
         ensure!(
             response.status().is_success(),
             "InfluxDB query returned HTTP {}",
@@ -85,7 +91,7 @@ impl Influx {
             );
             body.extend_from_slice(&chunk);
         }
-        parse_prices(&body, window)
+        parse_rows(&self.dataset, &body, window)
     }
 }
 
@@ -118,13 +124,14 @@ fn flux_url(mut url: Url, org: &str) -> Result<Url> {
     Ok(url)
 }
 
-fn parse_prices(body: &[u8], window: Range<DateTime<Utc>>) -> Result<Vec<PriceAggregate>> {
+fn parse_rows(dataset: &Dataset, body: &[u8], window: Range<DateTime<Utc>>) -> Result<Vec<Row>> {
     let mut reader = ReaderBuilder::new()
         .has_headers(false)
         .flexible(true)
         .from_reader(body);
-    let mut prices: Vec<PriceAggregate> = Vec::new();
-    let mut headers = None;
+    let mut rows: Vec<Row> = Vec::new();
+    // Where the dataset's columns are in the current Flux table, and the table's width.
+    let mut layout: Option<(Vec<usize>, usize)> = None;
     let mut defaults = None;
 
     for record in reader.records() {
@@ -132,14 +139,14 @@ fn parse_prices(body: &[u8], window: Range<DateTime<Utc>>) -> Result<Vec<PriceAg
         match record.get(0) {
             Some("#datatype" | "#group" | "#default") => {
                 // Flux can start a new table with a different schema in the same response.
-                if headers.take().is_some() {
+                if layout.take().is_some() {
                     defaults = None;
                 }
                 if record.get(0) == Some("#default") {
                     defaults = Some(record);
                 }
             }
-            Some("") if headers.is_none() => {
+            Some("") if layout.is_none() => {
                 ensure!(
                     record.get(1) != Some("error"),
                     "InfluxDB reported an error in the CSV response"
@@ -148,59 +155,115 @@ fn parse_prices(body: &[u8], window: Range<DateTime<Utc>>) -> Result<Vec<PriceAg
                     record.get(1) == Some("result") && record.get(2) == Some("table"),
                     "unexpected Flux CSV header"
                 );
-                headers = Some(record);
+                let positions = dataset
+                    .columns
+                    .iter()
+                    .map(|column| {
+                        record
+                            .iter()
+                            .position(|name| name == column.influx)
+                            .with_context(|| {
+                                format!(
+                                    "Flux CSV has no column {} for {}",
+                                    column.influx, column.property
+                                )
+                            })
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                layout = Some((positions, record.len()));
             }
             Some("") => {
-                let headers = headers.as_ref().context("missing Flux CSV headers")?;
+                let (positions, width) = layout.as_ref().context("missing Flux CSV headers")?;
                 ensure!(
                     record.get(1) != Some("error") || record.get(2) != Some("reference"),
                     "InfluxDB reported an error in the CSV response"
                 );
-                ensure!(record.len() == headers.len(), "incomplete Flux CSV record");
-                let price: PriceAggregate = if let Some(defaults) = &defaults {
-                    let with_defaults: StringRecord = record
-                        .iter()
-                        .enumerate()
-                        .map(|(index, value)| {
-                            if value.is_empty() {
-                                defaults.get(index).unwrap_or("")
-                            } else {
-                                value
-                            }
-                        })
-                        .collect();
-                    with_defaults.deserialize(Some(headers))
-                } else {
-                    record.deserialize(Some(headers))
-                }
-                .context("decode historical price")?;
+                ensure!(record.len() == *width, "incomplete Flux CSV record");
+                let row = decode(dataset, positions, &record, defaults.as_ref())
+                    .with_context(|| format!("decode a {} point", dataset.id))?;
                 ensure!(
-                    price.valid(),
-                    "invalid historical price for {} at {}",
-                    price.ticker,
-                    price.market_timestamp
+                    row.valid(),
+                    "invalid {} point at {} with tags {:?}",
+                    dataset.id,
+                    row.time,
+                    row.tags
                 );
                 ensure!(
-                    window.contains(&price.market_timestamp),
-                    "InfluxDB returned a price outside the requested window"
+                    window.contains(&row.time),
+                    "InfluxDB returned a point outside the requested window"
                 );
-                prices.push(price);
+                rows.push(row);
             }
             _ => bail!("unexpected record in Flux annotated CSV"),
         }
     }
 
-    prices.sort_unstable_by(|a, b| a.key().cmp(&b.key()));
+    rows.sort_unstable_by(|a, b| a.key().cmp(&b.key()));
     ensure!(
-        prices.windows(2).all(|pair| pair[0].key() != pair[1].key()),
+        rows.windows(2).all(|pair| pair[0].key() != pair[1].key()),
         "duplicate InfluxDB point identity in export window"
     );
-    Ok(prices)
+    Ok(rows)
+}
+
+/// Reads one Flux CSV record into a row, column by column. Empty cells take the table default.
+fn decode(
+    dataset: &Dataset,
+    positions: &[usize],
+    record: &StringRecord,
+    defaults: Option<&StringRecord>,
+) -> Result<Row> {
+    let mut time = None;
+    let mut tags = Vec::new();
+    let mut fields = Vec::new();
+    for (column, &position) in dataset.columns.iter().zip(positions) {
+        let mut value = record.get(position).unwrap_or("");
+        if value.is_empty() {
+            value = defaults
+                .and_then(|defaults| defaults.get(position))
+                .unwrap_or("");
+        }
+        let invalid = || {
+            format!(
+                "invalid {} value {value:?} in Flux column {}",
+                column.property, column.influx
+            )
+        };
+        match &column.value {
+            ColumnValue::Time { .. } => {
+                time = Some(value.parse::<DateTime<Utc>>().with_context(invalid)?);
+            }
+            ColumnValue::Text { .. } => tags.push(Tag::Text(value.to_owned())),
+            ColumnValue::Flag {
+                encoded_true,
+                encoded_false,
+                ..
+            } => tags.push(Tag::Flag(if value == encoded_true {
+                true
+            } else if value == encoded_false {
+                false
+            } else {
+                bail!(invalid())
+            })),
+            ColumnValue::Float { .. } => {
+                fields.push(value.parse::<f64>().with_context(invalid)?);
+            }
+        }
+    }
+    Ok(Row {
+        time: time.context("the dataset has no timestamp column")?,
+        tags,
+        fields,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn dataset() -> Dataset {
+        crate::datasets::semi_hourly_prices().unwrap()
+    }
 
     // Fixture rows list values in this order after `_time`.
     const ROW_PROPERTIES: [&str; 9] = [
@@ -269,20 +332,13 @@ mod tests {
     }
 
     #[test]
-    fn influx_price_aggregate_conforms_to_shared_json_schema() {
+    fn influx_rows_conform_to_shared_json_schema() {
         let header = header();
         let response = format!("{header}{FIRST_PRICE}");
-        let prices = parse_prices(response.as_bytes(), window()).unwrap();
-        assert_eq!(
-            prices.len(),
-            1,
-            "expected one price aggregate from the Influx fixture"
-        );
-        let registry: serde_json::Value =
-            serde_json::from_str(crate::datasets::DATASET_REGISTRY).expect("parse datasets.json");
-        let dataset = &registry["datasets"][crate::datasets::SEMI_HOURLY_PRICES];
-        assert_eq!(dataset["schema"], "price-aggregate.v1.schema.json");
-        prices[0].assert_conforms_to_shared_schema();
+        let dataset = dataset();
+        let rows = parse_rows(&dataset, response.as_bytes(), window()).unwrap();
+        assert_eq!(rows.len(), 1, "expected one row from the Influx fixture");
+        rows[0].assert_conforms_to_shared_schema(&dataset);
     }
 
     #[test]
@@ -293,13 +349,14 @@ mod tests {
 
         let header = header();
         let response = format!("{header}{FIRST_PRICE}\n{header}{SECOND_PRICE}");
-        let prices = parse_prices(response.as_bytes(), window()).unwrap();
+        let dataset = dataset();
+        let prices = parse_rows(&dataset, response.as_bytes(), window()).unwrap();
         assert_eq!(prices.len(), 2);
-        assert!(!prices[0].regular_trading_hours);
-        assert!(prices[1].regular_trading_hours);
+        assert_eq!(prices[0].tags[2], Tag::Flag(false));
+        assert_eq!(prices[1].tags[2], Tag::Flag(true));
 
         let mut file = tempfile().unwrap();
-        crate::models::price_aggregate::write_parquet(&mut file, &prices).unwrap();
+        crate::parquet::write_parquet(&mut file, &dataset, &prices).unwrap();
         let reader = ParquetRecordBatchReaderBuilder::try_new(file).unwrap();
         assert_eq!(
             reader.metadata().row_group(0).column(0).compression(),
@@ -316,7 +373,7 @@ mod tests {
             .as_any()
             .downcast_ref::<StringArray>()
             .unwrap();
-        assert_eq!(time.value(0), prices[0].market_timestamp.timestamp_millis());
+        assert_eq!(time.value(0), prices[0].time.timestamp_millis());
         assert_eq!(time.timezone(), Some("UTC"));
         assert_eq!(company.value(0), "ABC, Inc.");
     }
@@ -327,7 +384,7 @@ mod tests {
         let response = format!(
             "{header}{FIRST_PRICE}\n#datatype,string,long\n,error,reference\n,query failed,897\n"
         );
-        let error = parse_prices(response.as_bytes(), window()).unwrap_err();
+        let error = parse_rows(&dataset(), response.as_bytes(), window()).unwrap_err();
         assert!(error.to_string().contains("reported an error"));
     }
 
@@ -336,7 +393,7 @@ mod tests {
         let header = header();
         let duplicate = format!("{header}{FIRST_PRICE}{FIRST_PRICE}");
         assert!(
-            parse_prices(duplicate.as_bytes(), window())
+            parse_rows(&dataset(), duplicate.as_bytes(), window())
                 .unwrap_err()
                 .to_string()
                 .contains("duplicate")
@@ -346,7 +403,7 @@ mod tests {
             FIRST_PRICE.replace("2026-11-25T14:30:00.123Z", "2026-11-26T00:00:00Z")
         );
         assert!(
-            parse_prices(at_stop.as_bytes(), window())
+            parse_rows(&dataset(), at_stop.as_bytes(), window())
                 .unwrap_err()
                 .to_string()
                 .contains("outside")

@@ -1,7 +1,6 @@
 mod cli;
 mod clients;
 mod datasets;
-mod models;
 mod parquet;
 mod partition;
 mod release;
@@ -21,13 +20,15 @@ use crate::{
         influx::Influx,
         s3::Archive,
     },
-    datasets::{PUBLISHED_DATASET_NAME, semi_hourly_interval_seconds},
+    datasets::{PUBLISHED_DATASET_NAME, semi_hourly_prices},
     workflows::{export, rebuild, sync},
 };
 
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
+    // Refuses to run unless datasets.json describes the prices as floorist exports them.
+    let dataset = semi_hourly_prices()?;
     match cli.command {
         Some(Command::Sync {
             target,
@@ -37,14 +38,10 @@ async fn main() -> Result<()> {
         }) => {
             let cutoff = match to {
                 Some(cutoff) => cutoff,
-                None => sync::scheduled_cutoff(
-                    Utc::now(),
-                    lag_minutes,
-                    semi_hourly_interval_seconds()?,
-                )?,
+                None => sync::scheduled_cutoff(Utc::now(), lag_minutes, dataset.interval_seconds)?,
             };
             let output = configured_output(target.output)?;
-            let source = Influx::from_env()?;
+            let source = Influx::from_env(dataset)?;
             let (archive, aws) = Archive::connect(output).await?;
             sync::run(
                 &source,
@@ -55,7 +52,7 @@ async fn main() -> Result<()> {
                 target.partition_period,
             )
             .await?;
-            publish_athena(&archive, &aws, false).await?;
+            publish(&archive, &aws, false).await?;
         }
 
         Some(Command::Rebuild {
@@ -65,7 +62,7 @@ async fn main() -> Result<()> {
             to,
         }) => {
             let output = configured_output(target.output)?;
-            let source = Influx::from_env()?;
+            let source = Influx::from_env(dataset)?;
             let (archive, aws) = Archive::connect(output).await?;
             rebuild::run(
                 &source,
@@ -76,22 +73,22 @@ async fn main() -> Result<()> {
                 target.partition_period,
             )
             .await?;
-            publish_athena(&archive, &aws, false).await?;
+            publish(&archive, &aws, false).await?;
         }
         Some(Command::PublishManifests { output }) => {
             let (archive, aws) = Archive::connect(configured_output(output)?).await?;
-            publish_athena(&archive, &aws, true).await?;
+            publish(&archive, &aws, true).await?;
         }
         None => {
             let (window, output) = cli::prepare_export(cli.from, cli.to, cli.output)?;
-            let source = Influx::from_env()?;
+            let source = Influx::from_env(dataset)?;
             export::run(&source, window, &output).await?;
         }
     }
     Ok(())
 }
 
-async fn publish_athena(archive: &Archive, aws: &SdkConfig, require_table: bool) -> Result<()> {
+async fn publish(archive: &Archive, aws: &SdkConfig, require_table: bool) -> Result<()> {
     let (database, require_table) = match env::var("FLOORIST_ATHENA_DATABASE") {
         Ok(database) => (database, true),
         Err(env::VarError::NotPresent) => (DEFAULT_DATABASE.to_owned(), require_table),

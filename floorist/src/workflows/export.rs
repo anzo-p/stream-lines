@@ -6,8 +6,7 @@ use uuid::Uuid;
 use crate::{
     clients::{influx::Influx, s3::Archive},
     datasets::PUBLISHED_DATASET_NAME,
-    models::price_aggregate::PriceAggregateWriter,
-    parquet::Destination,
+    parquet::{Destination, RowWriter},
     partition::{self, Window},
     release::state::{PartitionFile, Release},
 };
@@ -15,11 +14,11 @@ use crate::{
 pub(crate) async fn run(source: &Influx, window: Window, output: &Destination) -> Result<()> {
     let from = window.start;
     let to = window.end;
-    let prices = source.read_prices(window).await?;
-    let bytes = output.write(&prices).await?;
+    let rows = source.read_rows(window).await?;
+    let bytes = output.write(source.dataset(), &rows).await?;
     println!(
         "exported {} rows and {bytes} bytes for [{from}, {to}) to {output}",
-        prices.len()
+        rows.len()
     );
     Ok(())
 }
@@ -34,25 +33,25 @@ pub(super) async fn export_partition(
 ) -> Result<PartitionFile> {
     let partition_start = release.partition_start(window.start)?;
     let temporary = NamedTempFile::new().context("create partition Parquet file")?;
-    let mut writer =
-        PriceAggregateWriter::new(temporary.as_file()).context("open partition Parquet writer")?;
+    let mut writer = RowWriter::new(temporary.as_file(), source.dataset())
+        .context("open partition Parquet writer")?;
     let mut rows = 0;
     let mut previous_window_rows = 0;
     let mut start = window.start;
     while start < window.end {
         let end = (start + TimeDelta::days(i64::from(batch_days))).min(window.end);
-        let prices = source
-            .read_prices(start..end)
+        let batch = source
+            .read_rows(start..end)
             .await
             .with_context(|| format!("read [{start}, {end})"))?;
         writer
-            .write(&prices)
+            .write(&batch)
             .with_context(|| format!("encode [{start}, {end})"))?;
-        rows += prices.len() as u64;
+        rows += batch.len() as u64;
         if let Some(previous) = previous {
-            previous_window_rows += prices
+            previous_window_rows += batch
                 .iter()
-                .take_while(|price| price.market_timestamp < previous.to)
+                .take_while(|row| row.time < previous.to)
                 .count() as u64;
         }
         start = end;

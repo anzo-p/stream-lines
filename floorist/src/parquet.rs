@@ -1,19 +1,27 @@
 use std::{
     fmt,
+    io::Write,
     path::{Path, PathBuf},
     str::FromStr,
+    sync::Arc,
 };
 
+use ::parquet::{arrow::ArrowWriter, basic::Compression, file::properties::WriterProperties};
 use anyhow::{Context, Result, ensure};
+use arrow_array::{
+    ArrayRef, BooleanArray, Float64Array, RecordBatch, StringArray, TimestampMillisecondArray,
+};
+use arrow_schema::{DataType, Field, Schema, TimeUnit};
 use aws_sdk_s3::Client;
 use tempfile::NamedTempFile;
 use uuid::Uuid;
 
 use crate::{
     clients::{load_aws_config, s3::upload_new_file},
-    datasets::PUBLISHED_DATASET_NAME,
-    models::price_aggregate::{PriceAggregate, write_parquet},
+    datasets::{Column, ColumnValue, Dataset, PUBLISHED_DATASET_NAME, Row, Tag},
 };
+
+const ROW_GROUP_ROWS: usize = 16_384;
 
 #[derive(Clone)]
 pub enum Destination {
@@ -68,7 +76,7 @@ impl Destination {
         Ok(self)
     }
 
-    pub async fn write(&self, prices: &[PriceAggregate]) -> Result<u64> {
+    pub async fn write(&self, dataset: &Dataset, rows: &[Row]) -> Result<u64> {
         let mut file = match self {
             Self::Local(path) => {
                 let dir = path
@@ -80,7 +88,7 @@ impl Destination {
         }
         .context("create temporary Parquet file")?;
 
-        write_parquet(file.as_file_mut(), prices).context("encode Parquet file")?;
+        write_parquet(file.as_file_mut(), dataset, rows).context("encode Parquet file")?;
         let bytes = file.as_file().metadata()?.len();
         match self {
             Self::Local(path) => {
@@ -96,9 +104,122 @@ impl Destination {
     }
 }
 
+pub fn write_parquet(
+    destination: impl Write + Send,
+    dataset: &Dataset,
+    rows: &[Row],
+) -> Result<()> {
+    let mut writer = RowWriter::new(destination, dataset)?;
+    writer.write(rows)?;
+    writer.finish()
+}
+
+/// Writes rows to Parquet with one column per dataset column.
+pub struct RowWriter<W: Write> {
+    columns: Vec<Column>,
+    schema: Arc<Schema>,
+    writer: ArrowWriter<W>,
+}
+
+impl<W: Write + Send> RowWriter<W> {
+    pub fn new(destination: W, dataset: &Dataset) -> Result<Self> {
+        let schema = Arc::new(Schema::new(
+            dataset
+                .columns
+                .iter()
+                .map(|column| Field::new(&column.name, arrow_type(column), false))
+                .collect::<Vec<_>>(),
+        ));
+        let properties = WriterProperties::builder()
+            .set_max_row_group_row_count(Some(ROW_GROUP_ROWS))
+            .set_compression(Compression::ZSTD(Default::default()))
+            .build();
+        let writer = ArrowWriter::try_new(destination, Arc::clone(&schema), Some(properties))?;
+        Ok(Self {
+            columns: dataset.columns.clone(),
+            schema,
+            writer,
+        })
+    }
+
+    pub fn write(&mut self, rows: &[Row]) -> Result<()> {
+        for batch in rows.chunks(ROW_GROUP_ROWS) {
+            let arrays = self
+                .columns
+                .iter()
+                .map(|column| array(column, batch))
+                .collect::<Result<Vec<_>>>()?;
+            self.writer
+                .write(&RecordBatch::try_new(Arc::clone(&self.schema), arrays)?)?;
+        }
+
+        Ok(())
+    }
+
+    pub fn finish(self) -> Result<()> {
+        self.writer.close()?;
+        Ok(())
+    }
+}
+
+fn arrow_type(column: &Column) -> DataType {
+    match &column.value {
+        ColumnValue::Time { timezone } => {
+            DataType::Timestamp(TimeUnit::Millisecond, Some(timezone.as_str().into()))
+        }
+        ColumnValue::Text { .. } => DataType::Utf8,
+        ColumnValue::Flag { .. } => DataType::Boolean,
+        ColumnValue::Float { .. } => DataType::Float64,
+    }
+}
+
+fn array(column: &Column, rows: &[Row]) -> Result<ArrayRef> {
+    let mismatch = || format!("row does not match column {}", column.name);
+    Ok(match &column.value {
+        ColumnValue::Time { timezone } => Arc::new(
+            TimestampMillisecondArray::from_iter_values(
+                rows.iter().map(|row| row.time.timestamp_millis()),
+            )
+            .with_timezone(timezone.as_str()),
+        ),
+        ColumnValue::Text { tag } => {
+            let texts = rows
+                .iter()
+                .map(|row| match row.tags.get(*tag) {
+                    Some(Tag::Text(text)) => Some(text.as_str()),
+                    _ => None,
+                })
+                .collect::<Option<Vec<_>>>()
+                .with_context(mismatch)?;
+            Arc::new(StringArray::from_iter_values(texts))
+        }
+        ColumnValue::Flag { tag, .. } => {
+            let flags = rows
+                .iter()
+                .map(|row| match row.tags.get(*tag) {
+                    Some(Tag::Flag(flag)) => Some(Some(*flag)),
+                    _ => None,
+                })
+                .collect::<Option<Vec<_>>>()
+                .with_context(mismatch)?;
+            Arc::new(BooleanArray::from_iter(flags))
+        }
+        ColumnValue::Float { field } => {
+            let floats = rows
+                .iter()
+                .map(|row| row.fields.get(*field).copied())
+                .collect::<Option<Vec<_>>>()
+                .with_context(mismatch)?;
+            Arc::new(Float64Array::from_iter_values(floats))
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::datasets::semi_hourly_prices;
+    use ::parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 
     #[test]
     fn single_export_stages_below_an_s3_prefix_with_or_without_a_trailing_slash() {
@@ -120,5 +241,56 @@ mod tests {
             let destination: Destination = value.parse().unwrap();
             assert_eq!(destination.for_single_export().unwrap().to_string(), value);
         }
+    }
+
+    // Published partitions keep this layout. Changing it in datasets.json needs a rebuild.
+    #[test]
+    fn prices_30m_parquet_layout_is_unchanged() {
+        let mut file = tempfile::tempfile().unwrap();
+        write_parquet(&mut file, &semi_hourly_prices().unwrap(), &[]).unwrap();
+        let parquet = ParquetRecordBatchReaderBuilder::try_new(file).unwrap();
+        let layout = parquet
+            .schema()
+            .fields()
+            .iter()
+            .map(|field| {
+                (
+                    field.name().as_str(),
+                    field.data_type().clone(),
+                    field.is_nullable(),
+                )
+            })
+            .collect::<Vec<_>>();
+        let timestamp = DataType::Timestamp(TimeUnit::Millisecond, Some("UTC".into()));
+        assert_eq!(
+            layout,
+            [
+                ("market_timestamp", timestamp, false),
+                ("ticker", DataType::Utf8, false),
+                ("company", DataType::Utf8, false),
+                ("regular_trading_hours", DataType::Boolean, false),
+                ("opening_price", DataType::Float64, false),
+                ("closing_price", DataType::Float64, false),
+                ("high_price", DataType::Float64, false),
+                ("low_price", DataType::Float64, false),
+                ("volume_weighted_avg_price", DataType::Float64, false),
+                ("total_trading_value", DataType::Float64, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn rejects_rows_that_do_not_match_the_columns() {
+        let row = Row {
+            time: "2026-11-25T13:00:00Z".parse().unwrap(),
+            tags: vec![Tag::Flag(true)],
+            fields: vec![],
+        };
+        let error = write_parquet(Vec::new(), &semi_hourly_prices().unwrap(), &[row]).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("row does not match column ticker")
+        );
     }
 }

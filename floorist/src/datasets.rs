@@ -1,5 +1,8 @@
-use anyhow::{Context, Result, ensure};
-use serde_json::Value;
+use std::collections::BTreeSet;
+
+use anyhow::{Context, Result, bail, ensure};
+use chrono::{DateTime, Utc};
+use serde_json::{Map, Value};
 
 pub(crate) const DATASET_REGISTRY: &str = include_str!("../../protocol/json-schema/datasets.json");
 pub(crate) const SEMI_HOURLY_PRICES: &str = "securities-semi-hourly-prices";
@@ -7,39 +10,529 @@ pub(crate) const SEMI_HOURLY_PRICES: &str = "securities-semi-hourly-prices";
 // Shared name for the Athena table and the S3 archive paths.
 pub(crate) const PUBLISHED_DATASET_NAME: &str = "prices_30m";
 
-pub(crate) fn semi_hourly_influx_measurement() -> Result<String> {
-    semi_hourly_dataset()?["influx"]["measurement"]
-        .as_str()
-        .filter(|name| !name.trim().is_empty())
-        .map(str::to_owned)
-        .with_context(|| {
-            format!("datasets.json has no Influx measurement for {SEMI_HOURLY_PRICES}")
-        })
+// The JSON Schemas compiled into floorist, by the file name datasets.json uses.
+const SCHEMAS: &[(&str, &str)] = &[(
+    "price-aggregate.v1.schema.json",
+    include_str!("../../protocol/json-schema/price-aggregate.v1.schema.json"),
+)];
+
+/// A dataset floorist exports, as datasets.json describes it.
+#[derive(Clone, Debug)]
+pub(crate) struct Dataset {
+    pub(crate) id: String,
+    pub(crate) measurement: String,
+    pub(crate) table: String,
+    pub(crate) interval_seconds: i64,
+    /// Parquet columns, in file order.
+    pub(crate) columns: Vec<Column>,
 }
 
-pub(crate) fn semi_hourly_interval_seconds() -> Result<i64> {
-    let dataset = semi_hourly_dataset()?;
-    let period = dataset["aggregationPeriod"].as_str().with_context(|| {
-        format!("datasets.json has no aggregationPeriod for {SEMI_HOURLY_PRICES}")
-    })?;
+#[derive(Clone, Debug)]
+pub(crate) struct Column {
+    /// JSON Schema property.
+    pub(crate) property: String,
+    /// Parquet and Glue column.
+    pub(crate) name: String,
+    /// Flux CSV column.
+    pub(crate) influx: String,
+    pub(crate) value: ColumnValue,
+}
+
+/// Where a Row keeps the column's value, and its type.
+#[derive(Clone, Debug)]
+pub(crate) enum ColumnValue {
+    /// The Influx timestamp, stored in milliseconds.
+    Time { timezone: String },
+    /// A string tag.
+    Text { tag: usize },
+    /// A boolean stored as an encoded string tag.
+    Flag {
+        tag: usize,
+        encoded_true: String,
+        encoded_false: String,
+    },
+    /// A float field.
+    Float { field: usize },
+}
+
+/// One Influx point. Tags and fields keep the order of the dataset's columns.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Row {
+    pub time: DateTime<Utc>,
+    pub tags: Vec<Tag>,
+    pub fields: Vec<f64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Tag {
+    Text(String),
+    Flag(bool),
+}
+
+impl Row {
+    /// The point's identity in Influx.
+    pub fn key(&self) -> (DateTime<Utc>, &[Tag]) {
+        (self.time, &self.tags)
+    }
+
+    pub fn valid(&self) -> bool {
+        self.time.timestamp_subsec_nanos().is_multiple_of(1_000_000)
+            && self
+                .tags
+                .iter()
+                .all(|tag| !matches!(tag, Tag::Text(text) if text.is_empty()))
+            && self.fields.iter().all(|field| field.is_finite())
+    }
+}
+
+/// The 30-minute prices, checked against the name the archive and Glue use.
+pub(crate) fn semi_hourly_prices() -> Result<Dataset> {
+    let dataset = Dataset::load(SEMI_HOURLY_PRICES)?;
+    ensure!(
+        dataset.table == PUBLISHED_DATASET_NAME,
+        "datasets.json names the Athena table {} for {SEMI_HOURLY_PRICES}, but the archive uses {PUBLISHED_DATASET_NAME}",
+        dataset.table
+    );
+    Ok(dataset)
+}
+
+impl Dataset {
+    /// Reads a dataset from datasets.json. Fails unless the schema, the Influx
+    /// mapping and the Athena columns agree.
+    pub(crate) fn load(id: &str) -> Result<Self> {
+        let registry: Value =
+            serde_json::from_str(DATASET_REGISTRY).context("parse datasets.json")?;
+        let schema_name = registry["datasets"][id]["schema"]
+            .as_str()
+            .with_context(|| format!("datasets.json has no schema for {id}"))?;
+        let schema: Value = serde_json::from_str(
+            schema_text(schema_name)
+                .with_context(|| format!("floorist does not include {schema_name}"))?,
+        )
+        .with_context(|| format!("parse {schema_name}"))?;
+        Self::from_parts(&registry, &schema, id)
+            .with_context(|| format!("datasets.json does not describe {id} as floorist needs it"))
+    }
+
+    fn from_parts(registry: &Value, schema: &Value, id: &str) -> Result<Self> {
+        let dataset = &registry["datasets"][id];
+        ensure!(dataset.is_object(), "no dataset {id}");
+        let mapping_name = text(&dataset["influx"]["mapping"], "influx.mapping")?;
+        let mapping = &registry["influxMappings"][mapping_name];
+        let mut columns = Vec::new();
+        for column in dataset["athena"]["columns"]
+            .as_array()
+            .context("no athena.columns")?
+        {
+            columns.push(Column::read(column, schema, mapping, &columns)?);
+        }
+        check_coverage(&columns, schema, mapping)?;
+
+        Ok(Self {
+            id: id.to_owned(),
+            measurement: text(&dataset["influx"]["measurement"], "influx.measurement")?.to_owned(),
+            table: text(&dataset["athena"]["table"], "athena.table")?.to_owned(),
+            interval_seconds: interval_seconds(text(
+                &dataset["aggregationPeriod"],
+                "aggregationPeriod",
+            )?)?,
+            columns,
+        })
+    }
+}
+
+impl Column {
+    /// Reads one Athena column and checks it against its schema property and the Influx mapping.
+    fn read(column: &Value, schema: &Value, mapping: &Value, earlier: &[Column]) -> Result<Self> {
+        let property = text(&column["property"], "column property")?;
+        let name = text(&column["name"], "column name")?;
+        let arrow_type = text(&column["arrowType"], "column arrowType")?;
+        let spec = &schema["properties"][property];
+        ensure!(
+            spec.is_object(),
+            "{name}: the schema has no property {property}"
+        );
+        let required = schema["required"]
+            .as_array()
+            .is_some_and(|required| required.iter().any(|p| p.as_str() == Some(property)));
+        ensure!(
+            required && column["nullable"] == false,
+            "{name}: floorist supports only required, non-nullable columns"
+        );
+
+        let entry = Entry {
+            column,
+            name,
+            property,
+            spec,
+            mapping,
+        };
+        let (influx, value) = match arrow_type {
+            "timestamp" => entry.time()?,
+            "utf8" => entry.text(next_tag(earlier))?,
+            "boolean" => entry.flag(next_tag(earlier))?,
+            "float64" => entry.float(next_field(earlier))?,
+            other => bail!("{name}: unsupported arrowType {other}"),
+        };
+        let (glue_type, schema_type) = value.types();
+        ensure!(
+            column["glueType"] == glue_type,
+            "{name}: glueType must be {glue_type} for arrowType {arrow_type}"
+        );
+        ensure!(
+            spec["type"] == schema_type,
+            "{name}: {property} must have the schema type {schema_type} for arrowType {arrow_type}"
+        );
+        Ok(Self {
+            property: property.to_owned(),
+            name: name.to_owned(),
+            influx: influx.to_owned(),
+            value,
+        })
+    }
+}
+
+impl ColumnValue {
+    /// The Glue and JSON Schema types that hold this value.
+    fn types(&self) -> (&'static str, &'static str) {
+        match self {
+            Self::Time { .. } => ("timestamp", "string"),
+            Self::Text { .. } => ("string", "string"),
+            Self::Flag { .. } => ("boolean", "boolean"),
+            Self::Float { .. } => ("double", "number"),
+        }
+    }
+}
+
+/// One Athena column, with its schema property and the Influx mapping it reads from.
+struct Entry<'a> {
+    column: &'a Value,
+    name: &'a str,
+    property: &'a str,
+    spec: &'a Value,
+    mapping: &'a Value,
+}
+
+/// Each method checks one kind of column and returns its Flux CSV column and value.
+impl<'a> Entry<'a> {
+    fn time(&self) -> Result<(&'a str, ColumnValue)> {
+        let Self {
+            column,
+            name,
+            property,
+            spec,
+            mapping,
+        } = self;
+        let timestamp = &mapping["timestamp"];
+        ensure!(
+            timestamp["property"] == *property,
+            "{name}: only the Influx timestamp can be a timestamp column"
+        );
+        ensure!(
+            column["unit"] == "millisecond" && timestamp["writePrecision"] == "ms",
+            "{name}: floorist supports only millisecond timestamps"
+        );
+        ensure!(
+            spec["format"] == "date-time",
+            "{name}: {property} must have the date-time format"
+        );
+        let timezone = text(&column["timezone"], "column timezone")?.to_owned();
+        let influx = text(&timestamp["exportColumn"], "timestamp exportColumn")?;
+        Ok((influx, ColumnValue::Time { timezone }))
+    }
+
+    fn text(&self, tag: usize) -> Result<(&'a str, ColumnValue)> {
+        let spec = self.tag()?;
+        ensure!(
+            spec["type"] == "string" && spec.get("encoding").is_none(),
+            "{}: {} must be an unencoded string tag",
+            self.name,
+            self.property
+        );
+        Ok((text(&spec["name"], "tag name")?, ColumnValue::Text { tag }))
+    }
+
+    fn flag(&self, tag: usize) -> Result<(&'a str, ColumnValue)> {
+        let spec = self.tag()?;
+        let encoding = object(&spec["encoding"], "boolean tag encoding")?;
+        ensure!(
+            spec["type"] == "string" && encoding.len() == 2,
+            "{}: {} must be a string tag encoding only true and false",
+            self.name,
+            self.property
+        );
+        let encoded_true = text(&encoding["true"], "encoding of true")?.to_owned();
+        let encoded_false = text(&encoding["false"], "encoding of false")?.to_owned();
+        ensure!(
+            encoded_true != encoded_false,
+            "{}: true and false must encode differently",
+            self.name
+        );
+        let value = ColumnValue::Flag {
+            tag,
+            encoded_true,
+            encoded_false,
+        };
+        Ok((text(&spec["name"], "tag name")?, value))
+    }
+
+    fn float(&self, field: usize) -> Result<(&'a str, ColumnValue)> {
+        let spec = self.mapping["fields"]
+            .get(self.property)
+            .with_context(|| format!("{}: {} must be an Influx field", self.name, self.property))?;
+        ensure!(
+            spec["type"] == "float",
+            "{}: {} must be a float field",
+            self.name,
+            self.property
+        );
+        Ok((
+            text(&spec["name"], "field name")?,
+            ColumnValue::Float { field },
+        ))
+    }
+
+    fn tag(&self) -> Result<&'a Value> {
+        self.mapping["tags"]
+            .get(self.property)
+            .with_context(|| format!("{}: {} must be an Influx tag", self.name, self.property))
+    }
+}
+
+/// The index the next tag column takes in a Row.
+fn next_tag(columns: &[Column]) -> usize {
+    columns
+        .iter()
+        .filter(|column| {
+            matches!(
+                column.value,
+                ColumnValue::Text { .. } | ColumnValue::Flag { .. }
+            )
+        })
+        .count()
+}
+
+/// The index the next field column takes in a Row.
+fn next_field(columns: &[Column]) -> usize {
+    columns
+        .iter()
+        .filter(|column| matches!(column.value, ColumnValue::Float { .. }))
+        .count()
+}
+
+/// Each schema property and each mapped Influx value has exactly one column.
+fn check_coverage(columns: &[Column], schema: &Value, mapping: &Value) -> Result<()> {
+    let covered = columns
+        .iter()
+        .map(|column| column.property.as_str())
+        .collect::<BTreeSet<_>>();
+    ensure!(
+        covered.len() == columns.len(),
+        "a property has more than one column"
+    );
+    let in_schema = object(&schema["properties"], "schema properties")?
+        .keys()
+        .map(String::as_str)
+        .collect();
+    ensure!(
+        covered == in_schema,
+        "columns must cover the schema properties exactly; differences: {:?}",
+        covered.symmetric_difference(&in_schema).collect::<Vec<_>>()
+    );
+    let mapped = mapping["timestamp"]["property"]
+        .as_str()
+        .into_iter()
+        .chain(
+            object(&mapping["tags"], "Influx mapping tags")?
+                .keys()
+                .map(String::as_str),
+        )
+        .chain(
+            object(&mapping["fields"], "Influx mapping fields")?
+                .keys()
+                .map(String::as_str),
+        )
+        .collect();
+    ensure!(
+        covered == mapped,
+        "columns must cover the Influx mapping exactly; differences: {:?}",
+        covered.symmetric_difference(&mapped).collect::<Vec<_>>()
+    );
+    Ok(())
+}
+
+pub(crate) fn schema_text(name: &str) -> Option<&'static str> {
+    SCHEMAS
+        .iter()
+        .find(|(file, _)| *file == name)
+        .map(|(_, text)| *text)
+}
+
+fn interval_seconds(period: &str) -> Result<i64> {
     let minutes = period
         .strip_prefix("PT")
         .and_then(|duration| duration.strip_suffix('M'))
         .and_then(|minutes| minutes.parse::<i64>().ok())
         .filter(|&minutes| minutes > 0)
-        .with_context(|| format!("expected a positive whole-minute aggregationPeriod for {SEMI_HOURLY_PRICES}, got {period}"))?;
+        .with_context(|| {
+            format!("expected a positive whole-minute aggregationPeriod, got {period}")
+        })?;
     minutes
         .checked_mul(60)
         .context("aggregation period is too large")
 }
 
-fn semi_hourly_dataset() -> Result<Value> {
-    let mut registry: Value =
-        serde_json::from_str(DATASET_REGISTRY).context("parse datasets.json")?;
-    let dataset = registry["datasets"][SEMI_HOURLY_PRICES].take();
-    ensure!(
-        dataset.is_object(),
-        "datasets.json has no dataset {SEMI_HOURLY_PRICES}"
-    );
-    Ok(dataset)
+fn text<'a>(value: &'a Value, what: &str) -> Result<&'a str> {
+    value
+        .as_str()
+        .filter(|text| !text.trim().is_empty())
+        .with_context(|| format!("no {what}"))
+}
+
+fn object<'a>(value: &'a Value, what: &str) -> Result<&'a Map<String, Value>> {
+    value.as_object().with_context(|| format!("no {what}"))
+}
+
+#[cfg(test)]
+impl Row {
+    /// The row as the JSON object its schema describes.
+    pub(crate) fn to_json(&self, dataset: &Dataset) -> serde_json::Value {
+        use chrono::SecondsFormat;
+        use serde_json::Value;
+
+        let object = dataset
+            .columns
+            .iter()
+            .map(|column| {
+                let value = match &column.value {
+                    ColumnValue::Time { .. } => {
+                        Value::from(self.time.to_rfc3339_opts(SecondsFormat::AutoSi, true))
+                    }
+                    ColumnValue::Text { tag } | ColumnValue::Flag { tag, .. } => {
+                        match &self.tags[*tag] {
+                            Tag::Text(text) => Value::from(text.as_str()),
+                            Tag::Flag(flag) => Value::from(*flag),
+                        }
+                    }
+                    ColumnValue::Float { field } => Value::from(self.fields[*field]),
+                };
+                (column.property.clone(), value)
+            })
+            .collect();
+        Value::Object(object)
+    }
+
+    #[track_caller]
+    pub(crate) fn assert_conforms_to_shared_schema(&self, dataset: &Dataset) {
+        let row = self.to_json(dataset);
+        let registry: serde_json::Value =
+            serde_json::from_str(DATASET_REGISTRY).expect("parse datasets.json");
+        let name = registry["datasets"][&dataset.id]["schema"]
+            .as_str()
+            .expect("dataset schema");
+        let text = schema_text(name).expect("dataset schema");
+        let schema: serde_json::Value = serde_json::from_str(text).expect("parse dataset schema");
+        let validator = jsonschema::draft202012::options()
+            .should_validate_formats(true)
+            .build(&schema)
+            .expect("build validator for the dataset schema");
+        let violations = validator
+            .iter_errors(&row)
+            .map(|error| error.to_string())
+            .collect::<Vec<_>>();
+        assert!(
+            violations.is_empty(),
+            "row {row} does not comply with {name}\n{}",
+            violations.join("\n")
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rejects(change: impl FnOnce(&mut Value, &mut Value), reason: &str) {
+        let mut registry: Value = serde_json::from_str(DATASET_REGISTRY).unwrap();
+        let mut schema: Value =
+            serde_json::from_str(schema_text("price-aggregate.v1.schema.json").unwrap()).unwrap();
+        change(&mut registry, &mut schema);
+        let error = Dataset::from_parts(&registry, &schema, SEMI_HOURLY_PRICES).unwrap_err();
+        assert!(
+            error.to_string().contains(reason),
+            "expected '{reason}', got '{error}'"
+        );
+    }
+
+    #[test]
+    fn price_row_conforms_to_shared_json_schema() {
+        let row = Row {
+            time: "2026-11-25T13:00:00Z".parse().unwrap(),
+            tags: vec![
+                Tag::Text("AAPL".to_owned()),
+                Tag::Text("Apple Inc.".to_owned()),
+                Tag::Flag(false),
+            ],
+            fields: vec![240.0, 240.75, 241.0, 239.5, 240.5, 240_500.0],
+        };
+        row.assert_conforms_to_shared_schema(&semi_hourly_prices().unwrap());
+    }
+
+    fn column(registry: &mut Value, index: usize) -> &mut Value {
+        &mut registry["datasets"][SEMI_HOURLY_PRICES]["athena"]["columns"][index]
+    }
+
+    #[test]
+    fn loads_the_semi_hourly_prices() {
+        let dataset = semi_hourly_prices().unwrap();
+        assert_eq!(dataset.measurement, "securities-semi-hourly-bars-raw");
+        assert_eq!(dataset.interval_seconds, 1800);
+        assert_eq!(dataset.columns.len(), 10);
+        assert_eq!(dataset.columns[0].influx, "_time");
+    }
+
+    #[test]
+    fn rejects_a_glue_type_that_does_not_match_the_arrow_type() {
+        rejects(
+            |registry, _| column(registry, 4)["glueType"] = "float".into(),
+            "glueType must be double",
+        );
+    }
+
+    #[test]
+    fn rejects_a_schema_property_without_a_column() {
+        rejects(
+            |registry, _| {
+                registry["datasets"][SEMI_HOURLY_PRICES]["athena"]["columns"]
+                    .as_array_mut()
+                    .unwrap()
+                    .pop();
+            },
+            "cover the schema properties",
+        );
+    }
+
+    #[test]
+    fn rejects_a_column_whose_type_disagrees_with_the_influx_mapping() {
+        rejects(
+            |registry, _| column(registry, 4)["arrowType"] = "utf8".into(),
+            "must be an Influx tag",
+        );
+    }
+
+    #[test]
+    fn rejects_a_column_whose_type_disagrees_with_the_schema() {
+        rejects(
+            |_, schema| schema["properties"]["openingPrice"]["type"] = "string".into(),
+            "schema type number",
+        );
+    }
+
+    #[test]
+    fn rejects_nullable_columns() {
+        rejects(
+            |registry, _| column(registry, 1)["nullable"] = true.into(),
+            "non-nullable",
+        );
+    }
 }
