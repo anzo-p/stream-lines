@@ -11,9 +11,10 @@ from tug.aws.athena import Athena
 from tug.aws.bedrock import Bedrock, BedrockModel
 from tug.aws.guardrails import Guardrails
 from tug.invocation import Invocation
-from tug.model_context.datasets.semi_hourly_bar.operations import Bars
-from tug.model_context.datasets.semi_hourly_bar.queries import read_only_sql
+from tug.model_context.catalog import load_catalog
 from tug.model_context.partitions import PartitionPeriod, Partitions
+from tug.model_context.sql.guard import read_only_sql
+from tug.model_context.sql.tables import AthenaTables
 from tug.workflow import MarketDataWorkflow
 
 MONTHLY = Partitions(PartitionPeriod.parse("P1M"), date(2026, 6, 1), date(2026, 12, 1))
@@ -22,7 +23,9 @@ MONTHLY = Partitions(PartitionPeriod.parse("P1M"), date(2026, 6, 1), date(2026, 
 class PartitionTests(unittest.TestCase):
     def sql(self, where: str, partitions: Partitions | None = MONTHLY) -> str:
         return read_only_sql(
-            f"SELECT * FROM bars WHERE {where}", "markets", "bars", partitions=partitions
+            f"SELECT * FROM bars WHERE {where}",
+            bars_catalog(),
+            None if partitions is None else {"bars": partitions},
         )
 
     def test_monthly_bounds_keep_exact_timestamp_filter_and_exclude_midnight_partition(
@@ -58,9 +61,8 @@ class PartitionTests(unittest.TestCase):
             "WITH earlier AS (SELECT * FROM bars a WHERE DATE(a.market_timestamp) = DATE '2026-11-05') "
             "SELECT later.* FROM bars later JOIN earlier ON later.ticker = earlier.ticker "
             "WHERE later.market_timestamp >= TIMESTAMP '2026-12-01 00:00:00'",
-            "markets",
-            "bars",
-            partitions=MONTHLY,
+            bars_catalog(),
+            {"bars": MONTHLY},
         )
         self.assertIn("a.partition_start = '2026-11-01'", sql)
         self.assertIn("later.partition_start >= '2026-12-01'", sql)
@@ -83,8 +85,11 @@ class PartitionTests(unittest.TestCase):
             "SELECT count(*) FILTER (WHERE market_timestamp >= DATE '2026-11-05') FROM bars",
         ]
         for query in queries:
-            with self.subTest(query=query), self.assertRaisesRegex(ValueError, "every bars scan"):
-                read_only_sql(query, "markets", "bars", partitions=MONTHLY)
+            with (
+                self.subTest(query=query),
+                self.assertRaisesRegex(ValueError, "every scan of bars"),
+            ):
+                read_only_sql(query, bars_catalog(), {"bars": MONTHLY})
 
     def test_explicit_bounds_allow_relative_dates_and_are_not_duplicated(self) -> None:
         sql = self.sql(
@@ -120,9 +125,9 @@ class PartitionTests(unittest.TestCase):
 
     def test_bars_validates_sql_before_calling_athena(self) -> None:
         execute = Mock()
-        bars = Bars(database="markets", table="bars")
-        with self.assertRaisesRegex(ValueError, "Only markets.bars"):
-            bars.query_bars("SELECT COUNT(*) FROM another_table", execute=execute)
+        tables = AthenaTables(bars_catalog())
+        with self.assertRaisesRegex(ValueError, "Only these tables can be queried: markets.bars"):
+            tables.query("SELECT COUNT(*) FROM another_table", execute=execute)
         execute.assert_not_called()
 
     def test_query_tool_sends_the_rewritten_sql_to_athena(self) -> None:
@@ -139,7 +144,6 @@ class PartitionTests(unittest.TestCase):
         }
         logger = logging.getLogger("test-tug")
         athena = Athena(client, workgroup="fixture", logger=logger)
-        bars = Bars(database="markets", table="bars")
         glue = published_glue(bars_catalog())
         bedrock_client = Mock()
         assistant_message = {
@@ -152,7 +156,7 @@ class PartitionTests(unittest.TestCase):
                 },
                 {
                     "toolUse": {
-                        "name": "query_bars",
+                        "name": "query_athena",
                         "toolUseId": "fixture",
                         "input": {
                             "sql": "SELECT count(*) FROM bars WHERE DATE(market_timestamp) = DATE '2026-11-05'"
@@ -176,8 +180,7 @@ class PartitionTests(unittest.TestCase):
             guardrail_threshold=0.6,
             max_query_attempts=8,
             max_model_turns=10,
-            catalog=bars_catalog(),
-            bars=bars,
+            tables=AthenaTables(bars_catalog()),
             logger=logger,
         )
         invocation = Invocation()
@@ -232,3 +235,58 @@ class PartitionTests(unittest.TestCase):
             ],
         )
         self.assertEqual(invocation.summary(200)["bedrock_stop_reason"], "end_turn")
+
+
+class CatalogTablesTests(unittest.TestCase):
+    """Queries over the protocol's tables, each partitioned by its own period."""
+
+    def setUp(self) -> None:
+        self.catalog = load_catalog()
+        self.prices = self.catalog.dataset("securities-semi-hourly-prices").name
+        self.daily = self.catalog.dataset("securities-daily-change-regular-hours").name
+        self.index = self.catalog.dataset("index-daily-change-regular-hours").name
+        self.published = {
+            table.name: Partitions(table.partition_period, date(2016, 1, 1), date(2026, 12, 1))
+            if table.partition_period.unit == "MONTHS"
+            else Partitions(table.partition_period, date(2016, 1, 1), date(2026, 1, 1))
+            for table in self.catalog.tables
+        }
+
+    def sql(self, query: str) -> str:
+        return read_only_sql(query, self.catalog, self.published)
+
+    def test_each_scan_of_a_join_gets_its_own_partition_filter(self) -> None:
+        sql = self.sql(
+            f"SELECT p.ticker, d.price_change_avg FROM {self.prices} p "
+            f"JOIN {self.daily} d ON d.ticker = p.ticker "
+            "AND d.market_timestamp = CAST(CAST(p.market_timestamp AS DATE) AS TIMESTAMP) "
+            "WHERE p.market_timestamp >= TIMESTAMP '2026-11-02 00:00:00' "
+            "AND p.market_timestamp < TIMESTAMP '2026-11-03 00:00:00' "
+            "AND d.market_timestamp = TIMESTAMP '2026-11-02 00:00:00'"
+        )
+        self.assertIn("p.partition_start = '2026-11-01'", sql)
+        self.assertIn("d.partition_start = '2026-01-01'", sql)
+
+    def test_yearly_tables_prune_to_calendar_years(self) -> None:
+        sql = self.sql(
+            f"SELECT market_timestamp, price_change_avg FROM {self.catalog.database}.{self.index} "
+            "WHERE market_timestamp >= DATE '2025-06-01' AND market_timestamp < DATE '2026-02-01'"
+        )
+        self.assertIn(f"{self.index}.partition_start >= '2025-01-01'", sql)
+        self.assertIn(f"{self.index}.partition_start <= '2026-01-01'", sql)
+
+    def test_a_dated_query_needs_bounds_on_every_scanned_table(self) -> None:
+        with self.assertRaisesRegex(ValueError, f"every scan of {self.index} .* market_timestamp"):
+            self.sql(
+                f"SELECT d.ticker FROM {self.daily} d JOIN {self.index} i "
+                "ON i.market_timestamp = d.market_timestamp "
+                "WHERE d.market_timestamp >= DATE '2026-11-01'"
+            )
+
+    def test_only_catalog_tables_can_be_queried(self) -> None:
+        allowed = ", ".join(
+            sorted(f"{self.catalog.database}.{t.name}" for t in self.catalog.tables)
+        )
+        for table in ("prices_30m", "information_schema.tables", "other_database." + self.prices):
+            with self.subTest(table=table), self.assertRaisesRegex(ValueError, allowed):
+                self.sql(f"SELECT * FROM {table}")

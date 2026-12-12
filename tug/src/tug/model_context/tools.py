@@ -1,28 +1,30 @@
 from typing import Any
 
+from .catalog import Catalog
 from .schemas import (
     LATEST_VWAP_INPUT,
     LATEST_VWAP_OUTPUT,
-    QUERY_BARS_INPUT,
-    QUERY_BARS_OUTPUT,
+    QUERY_ATHENA_INPUT,
+    QUERY_ATHENA_OUTPUT,
     RUN_PYTHON_INPUT,
     RUN_PYTHON_OUTPUT,
 )
 
-QUERY_BARS_TOOL = "query_bars"
+QUERY_ATHENA_TOOL = "query_athena"
 LATEST_VWAP_TOOL = "latest_regular_bar_vwap"
 RUN_PYTHON_TOOL = "run_python"
 
 
 def market_data_tools(
-    table_name: str, *, python_enabled: bool = False
+    catalog: Catalog, *, python_enabled: bool = False
 ) -> tuple[dict[str, Any], ...]:
+    tables = ", ".join(f"{catalog.database}.{table.name}" for table in catalog.tables)
     tools = (
         {
-            "name": QUERY_BARS_TOOL,
-            "description": f"Run a read-only Athena SQL query over {table_name}.",
-            "inputSchema": QUERY_BARS_INPUT,
-            "outputSchema": QUERY_BARS_OUTPUT,
+            "name": QUERY_ATHENA_TOOL,
+            "description": f"Run one read-only Athena SQL query over the market-data tables: {tables}.",
+            "inputSchema": QUERY_ATHENA_INPUT,
+            "outputSchema": QUERY_ATHENA_OUTPUT,
         },
         {
             "name": LATEST_VWAP_TOOL,
@@ -42,7 +44,7 @@ def market_data_tools(
         {
             "name": RUN_PYTHON_TOOL,
             "description": (
-                f"Run Python for statistical analysis of one or two {QUERY_BARS_TOOL} results from this request. "
+                f"Run Python for statistical analysis of one or two {QUERY_ATHENA_TOOL} results from this request. "
                 "Pass their IDs in query_ids. In Python, athena_results is a dictionary "
                 "keyed by query ID, with columns, rows, and a truncated flag on each result. "
                 "Check for truncation, convert numeric strings as needed, and print concise results. "

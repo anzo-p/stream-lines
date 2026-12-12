@@ -1,4 +1,4 @@
-"""Interpret date predicates over semi-hourly bars for partition pruning."""
+"""Interpret date predicates on a table's timestamp column or partition key for partition pruning."""
 
 import re
 from datetime import date, time, timedelta
@@ -6,30 +6,31 @@ from datetime import date, time, timedelta
 from sqlglot import exp
 from sqlglot.optimizer.scope import find_all_in_scope
 
-from ...partitions import parse_iso_date
+from ..partitions import parse_iso_date
 
-TIMESTAMP = "market_timestamp"
-PARTITION_KEY = "partition_start"
 CLOCK = re.compile(r"[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,3})?")
 COMPARISONS = (exp.EQ, exp.LT, exp.LTE, exp.GT, exp.GTE)
 DATE_PREDICATES = (*COMPARISONS, exp.Between, exp.In)
 
 
-def column_reference(expression: exp.Expression, name: str) -> exp.Column | None:
+def column_reference(
+    expression: exp.Expression, name: str, *, timestamp: bool
+) -> exp.Column | None:
+    """The column called name, also inside DATE(...) or CAST(... AS DATE) for a timestamp."""
     expression = expression.unnest()
-    if name == TIMESTAMP:
-        if (isinstance(expression, exp.Date) and not expression.args.get("zone")) or (
-            isinstance(expression, exp.Cast) and expression.to.this == exp.DataType.Type.DATE
-        ):
-            expression = expression.this.unnest()
+    if timestamp and (
+        (isinstance(expression, exp.Date) and not expression.args.get("zone"))
+        or (isinstance(expression, exp.Cast) and expression.to.this == exp.DataType.Type.DATE)
+    ):
+        expression = expression.this.unnest()
     if isinstance(expression, exp.Column) and expression.name.lower() == name:
         return expression
     return None
 
 
-def _literal_day(expression: exp.Expression, name: str) -> tuple[date, bool] | None:
+def _literal_day(expression: exp.Expression, *, partition: bool) -> tuple[date, bool] | None:
     expression = expression.unnest()
-    if name == PARTITION_KEY:
+    if partition:
         return (parse_iso_date(expression.this), True) if expression.is_string else None
     if (
         not isinstance(expression, exp.Cast)
@@ -52,17 +53,31 @@ def _literal_day(expression: exp.Expression, name: str) -> tuple[date, bool] | N
     return None
 
 
-def date_bounds(
-    predicate: exp.Expression, name: str, alias: str, single_source: bool
+def timestamp_bounds(
+    predicate: exp.Expression, column: str, alias: str, single_source: bool
+) -> tuple[date | None, date | None] | None:
+    """The first and last UTC dates that predicate allows for the timestamp column of alias."""
+    return _bounds(predicate, column, alias, single_source, partition=False)
+
+
+def partition_bounds(
+    predicate: exp.Expression, key: str, alias: str, single_source: bool
+) -> tuple[date | None, date | None] | None:
+    """The first and last partition starts that predicate allows for the partition key of alias."""
+    return _bounds(predicate, key, alias, single_source, partition=True)
+
+
+def _bounds(
+    predicate: exp.Expression, name: str, alias: str, single_source: bool, *, partition: bool
 ) -> tuple[date | None, date | None] | None:
     def column(expression: exp.Expression) -> bool:
-        ref = column_reference(expression, name)
+        ref = column_reference(expression, name, timestamp=not partition)
         return ref is not None and (ref.table.lower() == alias or (not ref.table and single_source))
 
     predicate = predicate.unnest()
     if isinstance(predicate, (exp.And, exp.Or)):
-        left = date_bounds(predicate.this, name, alias, single_source)
-        right = date_bounds(predicate.expression, name, alias, single_source)
+        left = _bounds(predicate.this, name, alias, single_source, partition=partition)
+        right = _bounds(predicate.expression, name, alias, single_source, partition=partition)
         if isinstance(predicate, exp.And):
             if left is None or right is None:
                 return left or right
@@ -82,20 +97,20 @@ def date_bounds(
             and not predicate.args.get("symmetric")
             and column(predicate.this)
         ):
-            low = _literal_day(predicate.args["low"], name)
-            high = _literal_day(predicate.args["high"], name)
+            low = _literal_day(predicate.args["low"], partition=partition)
+            high = _literal_day(predicate.args["high"], partition=partition)
             return (low[0], high[0]) if low is not None and high is not None else None
         if isinstance(predicate, exp.In) and column(predicate.this) and predicate.expressions:
-            literals = [_literal_day(value, name) for value in predicate.expressions]
+            literals = [_literal_day(value, partition=partition) for value in predicate.expressions]
             if all(value is not None for value in literals):
                 dates = [value[0] for value in literals if value is not None]
                 return min(dates), max(dates)
         if isinstance(predicate, COMPARISONS):
             kind: type[exp.Binary] = type(predicate)
             if column(predicate.this):
-                literal = _literal_day(predicate.expression, name)
+                literal = _literal_day(predicate.expression, partition=partition)
             elif column(predicate.expression):
-                literal = _literal_day(predicate.this, name)
+                literal = _literal_day(predicate.this, partition=partition)
                 kind = {exp.LT: exp.GT, exp.LTE: exp.GTE, exp.GT: exp.LT, exp.GTE: exp.LTE}.get(
                     kind, kind
                 )
@@ -104,7 +119,7 @@ def date_bounds(
             if literal is not None:
                 value, midnight = literal
                 if kind in (exp.GTE, exp.GT):
-                    if name == PARTITION_KEY and kind is exp.GT and value < date.max:
+                    if partition and kind is exp.GT and value < date.max:
                         value += timedelta(days=1)
                     return value, None
                 if kind in (exp.LTE, exp.LT):

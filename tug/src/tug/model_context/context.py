@@ -1,17 +1,19 @@
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import date, datetime, timezone
 from typing import Any
 
 from . import instructions
+from .catalog import Catalog, Table
 from .partitions import Partitions
 from .schemas import describe_columns
 from .tools import RUN_PYTHON_TOOL
 
+PERIODS = {"MONTHS": "calendar month", "YEARS": "calendar year"}
+
 
 def market_data_context(
-    table_name: str,
-    columns: Sequence[tuple[str, str]],
-    partitions: Partitions | None,
+    catalog: Catalog,
+    published: Mapping[str, Partitions],
     *,
     tools: Sequence[dict[str, Any]],
     max_rows: int,
@@ -19,28 +21,34 @@ def market_data_context(
     max_python_attempts: int | None = None,
     today: date | None = None,
 ) -> str:
-    partition_context = ""
-    if partitions is not None:
-        today = today or datetime.now(timezone.utc).date()
-        partition_context = (
-            f"Today's UTC date is {today.isoformat()}. {instructions.PARTITION_FILTERS}"
-        )
-        if partitions.first is not None:
-            partition_context += (
-                f"The published partition_start keys are YYYY-MM-DD strings from {partitions.first} "
-                f"through {partitions.latest}. "
-            )
+    today = today or datetime.now(timezone.utc).date()
     python_context = (
         instructions.python_analysis(max_python_attempts)
         if any(tool["name"] == RUN_PYTHON_TOOL for tool in tools)
         else ""
     )
+    tables = "".join(
+        _describe(catalog.database, table, published[table.name]) for table in catalog.tables
+    )
     return (
         f"{instructions.TOOL_SELECTION}"
         f"{python_context}"
-        f"The only table is {table_name}, with columns {describe_columns(columns)}. "
-        f"{instructions.BAR_TIMESTAMPS}"
-        f"{partition_context}"
+        f"The tables are: {tables}"
+        f"{instructions.TIMESTAMPS}"
+        f"Today's UTC date is {today.isoformat()}. {instructions.PARTITION_FILTERS}"
         f"{instructions.REGULAR_SESSION_METRICS}"
         f"{instructions.QUERY_AND_ANSWER.format(max_rows=max_rows, max_query_attempts=max_query_attempts)}"
+    )
+
+
+def _describe(database: str, table: Table, partitions: Partitions) -> str:
+    columns = [(column.name, column.glue_type) for column in table.columns]
+    columns.append((table.partition_key, "string"))
+    period = partitions.period
+    span = PERIODS.get(period.unit, f"{period.length} days")
+    return (
+        f"{database}.{table.name}, with columns {describe_columns(columns)}. {table.grain} "
+        f"{table.timestamp}: {table.timestamp_semantics} "
+        f"The published {table.partition_key} keys are YYYY-MM-DD strings from {partitions.first} "
+        f"through {partitions.latest}, one per {span}. "
     )

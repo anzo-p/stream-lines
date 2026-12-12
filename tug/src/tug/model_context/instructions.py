@@ -1,27 +1,26 @@
-from .tools import LATEST_VWAP_TOOL, QUERY_BARS_TOOL, RUN_PYTHON_TOOL
+from .tools import LATEST_VWAP_TOOL, QUERY_ATHENA_TOOL, RUN_PYTHON_TOOL
 
 TOOL_SELECTION = (
     "You explain market data. Use a tool before making claims about the dataset. "
     f"For a single ticker's latest closing-bar VWAP and time, call {LATEST_VWAP_TOOL} alone. "
-    f"Use {QUERY_BARS_TOOL} for a whole-session VWAP or a request that needs additional metrics. "
+    f"Use {QUERY_ATHENA_TOOL} for a whole-session VWAP or a request that needs additional metrics. "
 )
 
-BAR_TIMESTAMPS = (
-    "Each row is one ticker's 30-minute bar. market_timestamp is the UTC bar start. "
-    "To report values for the latest bar, select the values from the same row ordered by market_timestamp descending. "
-    "Compare market_timestamp to typed timestamp literals such as TIMESTAMP '2024-01-01 00:00:00'. "
+TIMESTAMPS = (
+    "To report values for the latest row, select the values from the same row ordered by its timestamp descending. "
+    "Compare timestamps to typed timestamp literals such as TIMESTAMP '2024-01-01 00:00:00'. "
     "For whole-day UTC ranges, include the start date and use midnight after the last date "
     "as the exclusive upper bound. "
 )
 
 PARTITION_FILTERS = (
-    "For dated queries, use literal TIMESTAMP or DATE bounds in the WHERE clause of each "
-    "SELECT that reads the bars, including scans inside CTEs. Tug adds partition filters "
-    "when it can determine the published layout. Keep the exact market_timestamp bounds. "
+    "For dated queries, use literal TIMESTAMP or DATE bounds on the timestamp in the WHERE clause "
+    "of each SELECT that reads a table, including scans inside CTEs. Tug adds the partition filters. "
+    "Keep the exact timestamp bounds. "
 )
 
 REGULAR_SESSION_METRICS = (
-    "Filter regular_trading_hours = true for regular sessions. "
+    "In the 30-minute bars, filter regular_trading_hours = true for regular sessions. "
     "For daily regular-session metrics, group the filtered bars by ticker and CAST(market_timestamp AS DATE). "
     "For daily range as a percentage of the open, compute 100.0 * (MAX(high_price) - MIN(low_price)) "
     "/ NULLIF(MIN_BY(opening_price, market_timestamp), 0) within each ticker and date. "
@@ -49,14 +48,14 @@ FINAL_ANSWER = (
 
 PYTHON_AFTER_SQL_LIMIT = (
     "The SQL attempt limit has been reached. "
-    f"Use {RUN_PYTHON_TOOL} if more analysis of the available {QUERY_BARS_TOOL} results would help. "
+    f"Use {RUN_PYTHON_TOOL} if more analysis of the available {QUERY_ATHENA_TOOL} results would help. "
     "Otherwise, give your final answer using the evidence already collected."
 )
 
 
 def python_analysis(max_attempts: int | None) -> str:
     guidance = (
-        f"Fetch and aggregate data with {QUERY_BARS_TOOL} first. "
+        f"Fetch and aggregate data with {QUERY_ATHENA_TOOL} first. "
         f"Use {RUN_PYTHON_TOOL} for statistical calculations that are impractical in SQL. "
     )
     if max_attempts is not None:

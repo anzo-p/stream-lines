@@ -19,7 +19,7 @@ def bars_catalog() -> Catalog:
         Column("ticker", "string", "ticker", "Security ticker symbol."),
     )
     table = Table(
-        dataset_id="bars",
+        dataset_id="securities-semi-hourly-prices",
         name="bars",
         grain="One 30-minute bar per security.",
         description="Price bars.",

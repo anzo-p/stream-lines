@@ -12,7 +12,7 @@ from .aws.guardrails import Guardrails
 from .deadline import REQUEST_TIMEOUT, AnswerWorkers
 from .http.api import register_routes
 from .model_context.catalog import load_catalog
-from .model_context.datasets.semi_hourly_bar.operations import Bars
+from .model_context.sql.tables import AthenaTables
 from .workflow import MarketDataWorkflow
 
 
@@ -27,12 +27,7 @@ def create_app() -> Flask:
         logger=app.logger,
     )
     # Refuses to start unless protocol/json-schema fully describes every Athena table.
-    catalog = load_catalog()
-    # Queries still go to the semi-hourly prices only.
-    bars = Bars(
-        database=catalog.database,
-        table=catalog.dataset("securities-semi-hourly-prices").name,
-    )
+    tables = AthenaTables(load_catalog())
     bedrock = Bedrock(
         boto3.client(
             "bedrock-runtime", region_name=region, config=aws_config.merge(Config(read_timeout=25))
@@ -77,8 +72,7 @@ def create_app() -> Flask:
         guardrail_threshold=float(os.environ.get("TUG_PROMPT_INJECTION_THRESHOLD", "0.6")),
         max_query_attempts=int(os.environ.get("TUG_MAX_QUERY_ATTEMPTS", "12")),
         max_model_turns=int(os.environ.get("TUG_MAX_MODEL_TURNS", "14")),
-        catalog=catalog,
-        bars=bars,
+        tables=tables,
         logger=app.logger,
         interpreter=interpreter,
     )

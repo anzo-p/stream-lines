@@ -1,5 +1,5 @@
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import partial
 from logging import Logger
@@ -12,16 +12,15 @@ from .aws.glue import get_tables
 from .aws.guardrails import PROMPT_INJECTION, Guardrails, GuardrailUnavailable
 from .deadline import require_time_remaining
 from .invocation import Invocation
-from .model_context.catalog import Catalog
 from .model_context.context import market_data_context
-from .model_context.datasets.semi_hourly_bar.operations import Bars
-from .model_context.datasets.semi_hourly_bar.queries import MAX_ROWS
 from .model_context.instructions import FINAL_ANSWER, PYTHON_AFTER_SQL_LIMIT
 from .model_context.partitions import Partitions
 from .model_context.publication import published_partitions
+from .model_context.sql.guard import MAX_ROWS
+from .model_context.sql.tables import AthenaTables
 from .model_context.tools import (
     LATEST_VWAP_TOOL,
-    QUERY_BARS_TOOL,
+    QUERY_ATHENA_TOOL,
     RUN_PYTHON_TOOL,
     market_data_tools,
 )
@@ -50,8 +49,7 @@ class MarketDataWorkflow:
         guardrail_threshold: float,
         max_query_attempts: int,
         max_model_turns: int,
-        catalog: Catalog,
-        bars: Bars,
+        tables: AthenaTables,
         logger: Logger,
         interpreter: CodeInterpreter | None = None,
     ) -> None:
@@ -61,8 +59,6 @@ class MarketDataWorkflow:
             raise ValueError("TUG_MAX_QUERY_ATTEMPTS must be at least 1.")
         if max_model_turns < 2:
             raise ValueError("TUG_MAX_MODEL_TURNS must be at least 2.")
-        if bars.database != catalog.database or bars.table not in {t.name for t in catalog.tables}:
-            raise ValueError(f"{bars.database}.{bars.table} is not a catalog table.")
         self.athena = athena
         self.glue = glue
         self.bedrock = bedrock
@@ -70,12 +66,10 @@ class MarketDataWorkflow:
         self.guardrail_threshold = guardrail_threshold
         self.max_query_attempts = max_query_attempts
         self.max_model_turns = max_model_turns
-        self.catalog = catalog
-        self.bars = bars
+        self.tables = tables
         self.logger = logger
         self.interpreter = interpreter
-        self.table_name = f"{bars.database}.{bars.table}"
-        self.tools = market_data_tools(self.table_name, python_enabled=interpreter is not None)
+        self.tools = market_data_tools(tables.catalog, python_enabled=interpreter is not None)
 
     def answer(
         self, prompt: str, deadline: float, invocation: Invocation, *, model: BedrockModel
@@ -86,32 +80,31 @@ class MarketDataWorkflow:
                 "query_ids": [],
             }
 
-        conversation, partitions = self._start_conversation(prompt, invocation, model=model)
-        return self._run_research(conversation, partitions, deadline, invocation)
+        conversation, published = self._start_conversation(prompt, invocation, model=model)
+        return self._run_research(conversation, published, deadline, invocation)
 
     def _execute_athena_tool(
         self,
         tool: ToolCall,
-        partitions: Partitions | None,
+        published: Mapping[str, Partitions],
         deadline: float,
         invocation: Invocation,
     ) -> dict[str, Any]:
         execute = partial(self.athena.execute, deadline=deadline, invocation=invocation)
         with invocation.measure("athena"):
             if tool.name == LATEST_VWAP_TOOL:
-                latest_partition = partitions.latest if partitions is not None else None
-                return self.bars.latest_regular_bar_vwap(
-                    tool.arguments.get("ticker"), latest_partition, execute=execute
+                return self.tables.latest_regular_bar_vwap(
+                    tool.arguments.get("ticker"), published, execute=execute
                 )
-            return self.bars.query_bars(
-                tool.arguments.get("sql"), execute=execute, partitions=partitions
+            return self.tables.query(
+                tool.arguments.get("sql"), execute=execute, published=published
             )
 
     def _execute_tool_calls(
         self,
         calls: Sequence[ToolCall],
         state: _ResearchState,
-        partitions: Partitions | None,
+        published: Mapping[str, Partitions],
         deadline: float,
         invocation: Invocation,
     ) -> list[tuple[str, dict[str, Any]]]:
@@ -124,10 +117,10 @@ class MarketDataWorkflow:
                 python_calls.append(tool)
                 continue
             if (
-                tool.name in (QUERY_BARS_TOOL, LATEST_VWAP_TOOL)
+                tool.name in (QUERY_ATHENA_TOOL, LATEST_VWAP_TOOL)
                 and state.sql_attempts < self.max_query_attempts
             ):
-                result = self._run_query(tool, state, partitions, deadline, invocation)
+                result = self._run_query(tool, state, published, deadline, invocation)
             else:
                 result = {"error": unavailable}
             results.append((tool.id, result))
@@ -147,12 +140,12 @@ class MarketDataWorkflow:
     def _latest_vwap(
         self,
         tool: ToolCall,
-        partitions: Partitions | None,
+        published: Mapping[str, Partitions],
         deadline: float,
         invocation: Invocation,
     ) -> tuple[str, dict[str, Any]]:
         try:
-            result = self._execute_athena_tool(tool, partitions, deadline, invocation)
+            result = self._execute_athena_tool(tool, published, deadline, invocation)
         except ValueError as error:
             return "no_evidence", {"answer": str(error), "query_ids": []}
         if "error" in result:
@@ -230,7 +223,9 @@ class MarketDataWorkflow:
                 for query_id in query_ids
             )
         ):
-            error = {"error": "Select one or two query_bars IDs with rows from this request."}
+            error = {
+                "error": f"Select one or two {QUERY_ATHENA_TOOL} IDs with rows from this request."
+            }
             return error, False
         with invocation.measure("code_interpreter"):
             # The dispatcher checks that the interpreter is enabled.
@@ -248,16 +243,16 @@ class MarketDataWorkflow:
         self,
         tool: ToolCall,
         state: _ResearchState,
-        partitions: Partitions | None,
+        published: Mapping[str, Partitions],
         deadline: float,
         invocation: Invocation,
     ) -> dict[str, Any]:
         state.sql_attempts = invocation.record_sql_query_attempt()
         try:
-            result = self._execute_athena_tool(tool, partitions, deadline, invocation)
+            result = self._execute_athena_tool(tool, published, deadline, invocation)
         except ValueError as error:
             state.last_failure = str(error)
-            if tool.name == QUERY_BARS_TOOL:
+            if tool.name == QUERY_ATHENA_TOOL:
                 state.last_failure = f"Tug rejected the generated SQL. {error}"
                 self.logger.warning(
                     "Rejected generated Athena SQL (request_id=%s)", invocation.request_id
@@ -276,7 +271,7 @@ class MarketDataWorkflow:
     def _run_research(
         self,
         conversation: _Conversation,
-        partitions: Partitions | None,
+        published: Mapping[str, Partitions],
         deadline: float,
         invocation: Invocation,
     ) -> tuple[str, dict[str, Any]]:
@@ -323,8 +318,8 @@ class MarketDataWorkflow:
                 break
             calls = turn.tool_calls
             if turn_index == 0 and len(calls) == 1 and calls[0].name == LATEST_VWAP_TOOL:
-                return self._latest_vwap(calls[0], partitions, deadline, invocation)
-            tool_results = self._execute_tool_calls(calls, state, partitions, deadline, invocation)
+                return self._latest_vwap(calls[0], published, deadline, invocation)
+            tool_results = self._execute_tool_calls(calls, state, published, deadline, invocation)
             conversation.add_tool_results(tool_results)
 
         if state.evidence:
@@ -349,20 +344,17 @@ class MarketDataWorkflow:
 
     def _start_conversation(
         self, prompt: str, invocation: Invocation, *, model: BedrockModel
-    ) -> tuple[_Conversation, Partitions]:
+    ) -> tuple[_Conversation, dict[str, Partitions]]:
+        catalog = self.tables.catalog
         with invocation.measure("glue"):
             glue_tables = get_tables(
-                self.glue, self.catalog.database, [table.name for table in self.catalog.tables]
+                self.glue, catalog.database, [table.name for table in catalog.tables]
             )
         # Raises CatalogMismatch when Glue disagrees with the protocol.
-        partitions = published_partitions(self.catalog, glue_tables)[self.bars.table]
-        table = self.catalog.table(self.bars.table)
-        columns = [(column.name, column.glue_type) for column in table.columns]
-        columns.append((table.partition_key, "string"))
+        published = published_partitions(catalog, glue_tables)
         instructions = market_data_context(
-            self.table_name,
-            columns,
-            partitions,
+            catalog,
+            published,
             tools=self.tools,
             max_rows=MAX_ROWS,
             max_query_attempts=self.max_query_attempts,
@@ -371,4 +363,4 @@ class MarketDataWorkflow:
         conversation = self.bedrock.start_conversation(
             prompt, instructions, self.tools, model=model
         )
-        return conversation, partitions
+        return conversation, published

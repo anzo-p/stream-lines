@@ -1,42 +1,26 @@
-"""Build and validate Athena SQL for semi-hourly bars."""
+"""Accept one read-only query over the catalog tables, and add its partition filters."""
 
-import re
-from datetime import date
+from collections.abc import Mapping
 
 from sqlglot import exp, parse
 from sqlglot.errors import ErrorLevel, SqlglotError
 from sqlglot.optimizer.scope import traverse_scope
 
-from ...partitions import Partitions
-from .date_predicates import PARTITION_KEY
-from .partition_filters import enforce_partition_filters
+from ..catalog import Catalog
+from ..partitions import Partitions
+from .partition_filters import Layout, enforce_partition_filters
 
-CATALOG = "AwsDataCatalog"
 MAX_ROWS = 100
 
 
-def latest_regular_bar_vwap_sql(
-    database: str, table: str, ticker: object, *, partition: date | None = None
-) -> tuple[str, str]:
-    if not isinstance(ticker, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,14}", ticker):
-        raise ValueError("Provide one ticker symbol, such as NVDA.")
-    ticker = ticker.upper()
-    sql = (
-        "SELECT market_timestamp, MIN(volume_weighted_avg_price) AS vwap, "
-        "MAX(volume_weighted_avg_price) AS max_vwap "
-        f"FROM {database}.{table} "
-        f"WHERE ticker = '{ticker}' AND regular_trading_hours = true"
-    )
-    if partition is not None:
-        sql += f" AND {PARTITION_KEY} = '{partition.isoformat()}'"
-    return ticker, sql + " GROUP BY market_timestamp ORDER BY market_timestamp DESC LIMIT 1"
-
-
 def read_only_sql(
-    sql: object, database: str, table: str, *, partitions: Partitions | None = None
+    sql: object, catalog: Catalog, published: Mapping[str, Partitions] | None = None
 ) -> str:
+    """The query to send to Athena. Adds partition filters when published partitions are given."""
     if not isinstance(sql, str) or len(sql) > 12_000:
         raise ValueError("The tool expects one SQL query of at most 12,000 characters.")
+    names = {table.name for table in catalog.tables}
+    allowed = ", ".join(f"{catalog.database}.{name}" for name in sorted(names))
     try:
         statements = parse(sql, read="trino")
         if len(statements) != 1 or not isinstance(statements[0], exp.Query):
@@ -45,7 +29,6 @@ def read_only_sql(
         if query.find(exp.Into, exp.Lock, exp.Command):
             raise ValueError("Use a read-only SELECT query.")
 
-        found_table = False
         scans_by_scope = []
         for scope in traverse_scope(query):
             scans = {}
@@ -54,20 +37,25 @@ def read_only_sql(
                     continue
                 if (
                     not isinstance(source.this, exp.Identifier)
-                    or source.name.lower() != table
-                    or source.db.lower() not in ("", database)
-                    or source.catalog.lower() not in ("", CATALOG.lower())
+                    or source.name.lower() not in names
+                    or source.db.lower() not in ("", catalog.database)
+                    or source.catalog.lower() not in ("", catalog.catalog.lower())
                 ):
-                    raise ValueError(f"Only {database}.{table} can be queried.")
+                    raise ValueError(f"Only these tables can be queried: {allowed}.")
                 scans[alias.lower()] = source
-                found_table = True
             scans_by_scope.append((scope, scans))
 
-        if not found_table:
-            raise ValueError(f"Query {database}.{table} to access market data.")
+        if not any(scans for _, scans in scans_by_scope):
+            raise ValueError(f"Query {allowed} to access market data.")
 
-        if partitions is not None:
-            enforce_partition_filters(scans_by_scope, partitions)
+        if published is not None:
+            layouts = {
+                table.name: Layout(
+                    table.name, table.timestamp, table.partition_key, published[table.name]
+                )
+                for table in catalog.tables
+            }
+            enforce_partition_filters(scans_by_scope, layouts)
 
         limit = query.args.get("limit")
         if limit is None:

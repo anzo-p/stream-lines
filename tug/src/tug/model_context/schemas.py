@@ -1,6 +1,6 @@
 from collections.abc import Iterable
 
-QUERY_BARS_INPUT = {
+QUERY_ATHENA_INPUT = {
     "type": "object",
     "properties": {"sql": {"type": "string"}},
     "required": ["sql"],
@@ -13,7 +13,7 @@ _QUERY_ERROR = {
     "additionalProperties": False,
 }
 
-QUERY_BARS_OUTPUT = {
+QUERY_ATHENA_OUTPUT = {
     "type": "object",
     "oneOf": [
         {
