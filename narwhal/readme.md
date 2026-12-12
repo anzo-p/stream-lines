@@ -1,6 +1,10 @@
 # Narwhal
 
-Narwhals are [a sea species](https://en.wikipedia.org/wiki/Narwhal) remarkably well adapted to sense themselves around in the waters
+<div align="center">
+  <img src="doc/images/narwhal.png" alt="Narwhal image" />
+</div>
+
+Narwhals are [a sea species](https://en.wikipedia.org/wiki/Narwhal) remarkably well adapted to sense themselves around in the waters.
 
 ## Features 
 
