@@ -16,7 +16,6 @@ pub(crate) struct PartitionFile {
 pub(crate) struct Release {
     pub(crate) id: String,
     pub(crate) from: DateTime<Utc>,
-    #[serde(default)]
     pub(crate) period: PartitionPeriod,
     files: Vec<PartitionFile>,
 }
@@ -31,10 +30,13 @@ impl Release {
         }
     }
 
-    pub(crate) fn require_period(&self, requested: Option<PartitionPeriod>) -> Result<()> {
+    /// Fails if datasets.json now partitions the dataset differently from this release.
+    pub(crate) fn require_period(&self, period: PartitionPeriod) -> Result<()> {
         ensure!(
-            requested.is_none_or(|period| period == self.period),
-            "--partition-period differs from the saved period. Use a new rebuild release to change it."
+            period == self.period,
+            "datasets.json partitions the dataset by {period}, but release {} uses {}. Rebuild into a new release to change it.",
+            self.id,
+            self.period
         );
         Ok(())
     }
@@ -54,6 +56,39 @@ impl Release {
 
     pub(crate) fn next_partition(&self, cutoff: DateTime<Utc>) -> Result<Window> {
         self.period.window(self.from, self.through(), cutoff)
+    }
+
+    /// Files whose source data may still change: they end after `settle_from`.
+    /// Leaves out the partial last partition when exporting up to `cutoff` redoes it anyway.
+    pub(crate) fn unsettled(
+        &self,
+        settle_from: DateTime<Utc>,
+        cutoff: DateTime<Utc>,
+    ) -> Vec<usize> {
+        let redone = (self.through() < cutoff)
+            .then(|| self.next_partition(cutoff).ok())
+            .flatten()
+            .map(|window| window.start);
+        self.files
+            .iter()
+            .enumerate()
+            .filter(|(_, file)| file.to > settle_from && Some(file.from) != redone)
+            .map(|(index, _)| index)
+            .collect()
+    }
+
+    /// Swaps in a fresh export of the same partition window.
+    pub(crate) fn replace(&mut self, index: usize, file: PartitionFile) -> Result<()> {
+        let current = self
+            .files
+            .get_mut(index)
+            .context("no partition file to replace")?;
+        ensure!(
+            file.from == current.from && file.to == current.to,
+            "a refreshed partition must cover the same window"
+        );
+        *current = file;
+        Ok(())
     }
 
     pub(crate) fn record(&mut self, file: PartitionFile) -> Result<()> {
@@ -118,7 +153,7 @@ mod tests {
         let partial = time("2024-02-29T15:00:00Z");
         let boundary = time("2024-03-01T00:00:00Z");
         let cutoff = time("2024-03-03T11:00:00Z");
-        let mut release = Release::new("days".into(), from, "3d".parse().unwrap());
+        let mut release = Release::new("days".into(), from, "P3D".parse().unwrap());
         release.record(file("partial", from..partial)).unwrap();
         let refresh = release.next_partition(cutoff).unwrap();
         assert_eq!(refresh, from..boundary);
@@ -135,24 +170,44 @@ mod tests {
         );
         let resumed: Release =
             serde_json::from_slice(&serde_json::to_vec(&release).unwrap()).unwrap();
-        assert!(resumed.require_period(None).is_ok());
-        assert!(
-            resumed
-                .require_period(Some(PartitionPeriod::Month))
-                .is_err()
-        );
+        assert!(resumed.require_period("P3D".parse().unwrap()).is_ok());
+        assert!(resumed.require_period(PartitionPeriod::Month).is_err());
         assert_eq!(resumed.next_partition(cutoff).unwrap(), boundary..cutoff);
     }
 
     #[test]
-    fn existing_checkpoints_default_to_calendar_months() {
-        let release: Release =
-            serde_json::from_str(r#"{"id":"legacy","from":"2026-01-15T12:00:00Z","files":[]}"#)
-                .unwrap();
-        assert_eq!(release.period, PartitionPeriod::Month);
+    fn refreshes_partitions_that_end_inside_the_settle_window() {
+        let from = time("2026-01-01T00:00:00Z");
+        let february = time("2026-02-01T00:00:00Z");
+        let march = time("2026-03-01T00:00:00Z");
+        let partial = time("2026-03-02T00:00:00Z");
+        let mut release = Release::new("settle".into(), from, PartitionPeriod::Month);
+        release.record(file("january", from..february)).unwrap();
+        release.record(file("february", february..march)).unwrap();
+        release.record(file("march", march..partial)).unwrap();
+
+        // Extending March redoes it, so only February is refreshed.
+        let settle_from = time("2026-02-28T00:00:00Z");
         assert_eq!(
-            release.partition_start(release.from).unwrap().to_string(),
-            "2026-01-01"
+            release.unsettled(settle_from, time("2026-03-03T00:00:00Z")),
+            [1]
+        );
+        // Without progress, the partial month is refreshed too.
+        assert_eq!(release.unsettled(settle_from, partial), [1, 2]);
+        // Once the window has passed February, it is final.
+        assert_eq!(
+            release.unsettled(time("2026-03-01T00:00:00Z"), partial),
+            [2]
+        );
+
+        release
+            .replace(1, file("february-2", february..march))
+            .unwrap();
+        assert_eq!(release.files[1].key, "february-2");
+        assert!(
+            release
+                .replace(1, file("short", february..partial))
+                .is_err()
         );
     }
 }

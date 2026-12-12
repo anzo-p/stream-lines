@@ -10,7 +10,7 @@ use std::env;
 
 use anyhow::{Context, Result, ensure};
 use aws_config::SdkConfig;
-use chrono::Utc;
+use chrono::{TimeDelta, Utc};
 use clap::Parser;
 
 use crate::{
@@ -20,21 +20,24 @@ use crate::{
         influx::Influx,
         s3::Archive,
     },
-    datasets::{PUBLISHED_DATASET_NAME, semi_hourly_prices},
+    datasets::Dataset,
     workflows::{export, rebuild, sync},
 };
 
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
-    // Refuses to run unless datasets.json describes the prices as floorist exports them.
-    let dataset = semi_hourly_prices()?;
+    // Refuses to run unless datasets.json describes the dataset as floorist exports it.
+    let dataset = Dataset::load(cli.dataset_id()?)?;
+    let table = dataset.table.clone();
+    let period = dataset.partition_period;
     match cli.command {
         Some(Command::Sync {
             target,
             from,
             to,
             lag_minutes,
+            settle_days,
         }) => {
             let cutoff = match to {
                 Some(cutoff) => cutoff,
@@ -42,17 +45,18 @@ async fn main() -> Result<()> {
             };
             let output = configured_output(target.output)?;
             let source = Influx::from_env(dataset)?;
-            let (archive, aws) = Archive::connect(output).await?;
+            let (archive, aws) = Archive::connect(output, &table).await?;
             sync::run(
                 &source,
                 &archive,
                 from,
                 cutoff,
+                TimeDelta::days(settle_days.into()),
                 target.batch_days,
-                target.partition_period,
+                period,
             )
             .await?;
-            publish(&archive, &aws, false).await?;
+            publish(&archive, &aws, &table, false).await?;
         }
 
         Some(Command::Rebuild {
@@ -63,24 +67,24 @@ async fn main() -> Result<()> {
         }) => {
             let output = configured_output(target.output)?;
             let source = Influx::from_env(dataset)?;
-            let (archive, aws) = Archive::connect(output).await?;
+            let (archive, aws) = Archive::connect(output, &table).await?;
             rebuild::run(
                 &source,
                 &archive,
                 release,
                 from..to,
                 target.batch_days,
-                target.partition_period,
+                period,
             )
             .await?;
-            publish(&archive, &aws, false).await?;
+            publish(&archive, &aws, &table, false).await?;
         }
-        Some(Command::PublishManifests { output }) => {
-            let (archive, aws) = Archive::connect(configured_output(output)?).await?;
-            publish(&archive, &aws, true).await?;
+        Some(Command::PublishManifests { output, .. }) => {
+            let (archive, aws) = Archive::connect(configured_output(output)?, &table).await?;
+            publish(&archive, &aws, &table, true).await?;
         }
         None => {
-            let (window, output) = cli::prepare_export(cli.from, cli.to, cli.output)?;
+            let (window, output) = cli::prepare_export(cli.from, cli.to, cli.output, &table)?;
             let source = Influx::from_env(dataset)?;
             export::run(&source, window, &output).await?;
         }
@@ -88,17 +92,21 @@ async fn main() -> Result<()> {
     Ok(())
 }
 
-async fn publish(archive: &Archive, aws: &SdkConfig, require_table: bool) -> Result<()> {
+async fn publish(
+    archive: &Archive,
+    aws: &SdkConfig,
+    table: &str,
+    require_table: bool,
+) -> Result<()> {
     let (database, require_table) = match env::var("FLOORIST_ATHENA_DATABASE") {
         Ok(database) => (database, true),
         Err(env::VarError::NotPresent) => (DEFAULT_DATABASE.to_owned(), require_table),
         Err(error) => return Err(error).context("read FLOORIST_ATHENA_DATABASE"),
     };
-    let publisher = ManifestTable::new(database.clone(), aws)?;
+    let publisher = ManifestTable::new(database.clone(), table.to_owned(), aws)?;
     if !release::publication::publish_manifests(archive, &publisher).await? {
-        let message = format!(
-            "Glue table {database}.{PUBLISHED_DATASET_NAME} is missing or points to a different archive"
-        );
+        let message =
+            format!("Glue table {database}.{table} is missing or points to a different archive");
         ensure!(!require_table, "{message}");
         println!("{message}. Published the S3 archive.");
     }

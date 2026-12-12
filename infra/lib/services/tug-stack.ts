@@ -69,9 +69,10 @@ export class TugStack extends cdk.NestedStack {
       conditions: { StringEquals: { 'aws:RequestedRegion': this.region } }
     });
 
-    const manifest = prefix + '/published/' + tableName;
-    const snapshots = manifest + '_partitioned/snapshots';
-    const releases = prefix + '/releases';
+    // Floorist's archive root for the table.
+    const archive = prefix + '/' + tableName;
+    const snapshots = archive + '/snapshots';
+    const releases = archive + '/releases';
     const results = prefix + '/athena-results';
     const logGroups = this.formatArn({
       service: 'logs',
@@ -153,15 +154,15 @@ export class TugStack extends cdk.NestedStack {
         actions: ['s3:ListBucket'],
         resources: [bucket.bucketArn],
         conditions: {
-          StringLike: { 's3:prefix': [manifest, manifest + '/*', snapshots + '/*', releases + '/*', results + '*'] }
+          StringLike: { 's3:prefix': [archive, archive + '/*', results + '*'] }
         }
       },
       {
         actions: ['s3:GetObject'],
         resources: [
-          bucket.arnForObjects(manifest + '/manifest.txt'),
+          bucket.arnForObjects(archive + '/manifest.txt'),
           bucket.arnForObjects(snapshots + '/*/partition_start=*/manifest.txt'),
-          bucket.arnForObjects(releases + '/*/' + tableName + '/partition_start=*/*.parquet')
+          bucket.arnForObjects(releases + '/*/partition_start=*/*.parquet')
         ]
       },
       {

@@ -14,7 +14,8 @@
         "catalog": "AwsDataCatalog",
         "catalogService": "AWS Glue",
         "database": "stream_lines_market_data",
-        "table": "prices_30m",
+        "table": "securities_semi_hourly_prices",
+        "partitionPeriod": "P1M",
         "description": "Athena reads the snapshot selected by the Glue table. For a partitioned snapshot, Glue resolves each partition to an S3 manifest listing the Parquet files.",
         "storage": {
           "service": "Amazon S3",
@@ -123,6 +124,107 @@
       "influx": {
         "measurement": "securities-daily-change-regular-hours",
         "mapping": "price-change-v1"
+      },
+      "athena": {
+        "catalog": "AwsDataCatalog",
+        "catalogService": "AWS Glue",
+        "database": "stream_lines_market_data",
+        "table": "securities_daily_change_regular_hours",
+        "partitionPeriod": "P1Y",
+        "description": "Athena reads the snapshot selected by the Glue table. For a partitioned snapshot, Glue resolves each partition to an S3 manifest listing the Parquet files.",
+        "storage": {
+          "service": "Amazon S3",
+          "format": "parquet"
+        },
+        "columns": [
+          {
+            "property": "marketTimestamp",
+            "name": "market_timestamp",
+            "arrowType": "timestamp",
+            "unit": "millisecond",
+            "timezone": "UTC",
+            "glueType": "timestamp",
+            "nullable": false
+          },
+          {
+            "property": "ticker",
+            "name": "ticker",
+            "arrowType": "utf8",
+            "glueType": "string",
+            "nullable": false
+          },
+          {
+            "property": "company",
+            "name": "company",
+            "arrowType": "utf8",
+            "glueType": "string",
+            "nullable": false
+          },
+          {
+            "property": "regularTradingHours",
+            "name": "regular_trading_hours",
+            "arrowType": "boolean",
+            "glueType": "boolean",
+            "nullable": false
+          },
+          {
+            "property": "priceChangeOpen",
+            "name": "price_change_open",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": false
+          },
+          {
+            "property": "priceChangeClose",
+            "name": "price_change_close",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": false
+          },
+          {
+            "property": "priceChangeHigh",
+            "name": "price_change_high",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": false
+          },
+          {
+            "property": "priceChangeLow",
+            "name": "price_change_low",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": false
+          },
+          {
+            "property": "priceChangeAvg",
+            "name": "price_change_avg",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": false
+          },
+          {
+            "property": "prevPriceChangeAvg",
+            "name": "prev_price_change_avg",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": false
+          },
+          {
+            "property": "totalTradingValue",
+            "name": "total_trading_value",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": false
+          }
+        ],
+        "partitionKeys": [
+          {
+            "name": "partition_start",
+            "glueType": "string",
+            "format": "yyyy-MM-dd",
+            "description": "UTC date of the start of the published partition, supplied by the catalog projection."
+          }
+        ]
       }
     },
     "securities-daily-change-extended-hours": {
@@ -145,6 +247,107 @@
       "influx": {
         "measurement": "index-daily-change-regular-hours",
         "mapping": "price-change-v1"
+      },
+      "athena": {
+        "catalog": "AwsDataCatalog",
+        "catalogService": "AWS Glue",
+        "database": "stream_lines_market_data",
+        "table": "index_daily_change_regular_hours",
+        "partitionPeriod": "P1Y",
+        "description": "Athena reads the snapshot selected by the Glue table. For a partitioned snapshot, Glue resolves each partition to an S3 manifest listing the Parquet files.",
+        "storage": {
+          "service": "Amazon S3",
+          "format": "parquet"
+        },
+        "columns": [
+          {
+            "property": "marketTimestamp",
+            "name": "market_timestamp",
+            "arrowType": "timestamp",
+            "unit": "millisecond",
+            "timezone": "UTC",
+            "glueType": "timestamp",
+            "nullable": false
+          },
+          {
+            "property": "ticker",
+            "name": "ticker",
+            "arrowType": "utf8",
+            "glueType": "string",
+            "nullable": false
+          },
+          {
+            "property": "company",
+            "name": "company",
+            "arrowType": "utf8",
+            "glueType": "string",
+            "nullable": false
+          },
+          {
+            "property": "regularTradingHours",
+            "name": "regular_trading_hours",
+            "arrowType": "boolean",
+            "glueType": "boolean",
+            "nullable": false
+          },
+          {
+            "property": "priceChangeOpen",
+            "name": "price_change_open",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": false
+          },
+          {
+            "property": "priceChangeClose",
+            "name": "price_change_close",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": false
+          },
+          {
+            "property": "priceChangeHigh",
+            "name": "price_change_high",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": false
+          },
+          {
+            "property": "priceChangeLow",
+            "name": "price_change_low",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": false
+          },
+          {
+            "property": "priceChangeAvg",
+            "name": "price_change_avg",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": false
+          },
+          {
+            "property": "prevPriceChangeAvg",
+            "name": "prev_price_change_avg",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": false
+          },
+          {
+            "property": "totalTradingValue",
+            "name": "total_trading_value",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": false
+          }
+        ],
+        "partitionKeys": [
+          {
+            "name": "partition_start",
+            "glueType": "string",
+            "format": "yyyy-MM-dd",
+            "description": "UTC date of the start of the published partition, supplied by the catalog projection."
+          }
+        ]
       }
     },
     "index-daily-change-extended-hours": {

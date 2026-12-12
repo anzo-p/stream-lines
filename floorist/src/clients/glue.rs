@@ -7,12 +7,9 @@ use aws_sdk_glue::{
 use chrono::NaiveDate;
 use uuid::Uuid;
 
-use crate::{
-    datasets::PUBLISHED_DATASET_NAME,
-    partition::{self, PartitionPeriod},
-};
+use crate::partition::{self, PartitionPeriod};
 
-use super::s3::{Archive, published_path, snapshots_prefix};
+use super::s3::{Archive, SNAPSHOTS};
 
 pub const DEFAULT_DATABASE: &str = "stream_lines_market_data";
 
@@ -22,7 +19,7 @@ pub fn snapshot_root(state_key: &str) -> Result<String> {
         .and_then(|key| key.strip_suffix(".json"))
         .context("unexpected published checkpoint path")?;
     let id = Uuid::parse_str(id).context("unexpected published checkpoint ID")?;
-    Ok(format!("{}{id}/", snapshots_prefix()))
+    Ok(format!("{SNAPSHOTS}{id}/"))
 }
 
 pub struct Projection {
@@ -76,10 +73,11 @@ impl Projection {
 pub struct ManifestTable {
     client: Client,
     database: String,
+    table: String,
 }
 
 impl ManifestTable {
-    pub fn new(database: String, config: &SdkConfig) -> Result<Self> {
+    pub fn new(database: String, table: String, config: &SdkConfig) -> Result<Self> {
         ensure!(
             !database.is_empty()
                 && database
@@ -90,6 +88,7 @@ impl ManifestTable {
         Ok(Self {
             client: Client::new(config),
             database,
+            table,
         })
     }
 
@@ -98,7 +97,7 @@ impl ManifestTable {
             .client
             .get_table()
             .database_name(&self.database)
-            .name(PUBLISHED_DATASET_NAME)
+            .name(&self.table)
             .send()
             .await;
         let table = match response {
@@ -111,20 +110,15 @@ impl ManifestTable {
                 return Ok(None);
             }
             Err(error) => {
-                return Err(error).with_context(|| {
-                    format!("read Glue table {}.{PUBLISHED_DATASET_NAME}", self.database)
-                });
+                return Err(error)
+                    .with_context(|| format!("read Glue table {}.{}", self.database, self.table));
             }
         };
         let storage = table
             .storage_descriptor()
             .context("Glue table has no storage descriptor")?;
         if !storage.location().is_some_and(|location| {
-            is_archive_location(
-                location,
-                &archive.s3_url(&published_path("")),
-                &archive.s3_url(&snapshots_prefix()),
-            )
+            is_archive_location(location, &archive.s3_url(""), &archive.s3_url(SNAPSHOTS))
         }) {
             return Ok(None);
         }
@@ -133,8 +127,9 @@ impl ManifestTable {
                 && storage.input_format()
                     == Some("org.apache.hadoop.hive.ql.io.SymlinkTextInputFormat")
                 && (table.partition_keys().is_empty() || has_partition_key(&table)),
-            "Glue table {}.{PUBLISHED_DATASET_NAME} does not have a supported Floorist schema",
+            "Glue table {}.{} does not have a supported Floorist schema",
             self.database,
+            self.table,
         );
         Ok(Some(table))
     }
@@ -164,16 +159,18 @@ impl ManifestTable {
             }
             Err(error) => Err(error).with_context(|| {
                 format!(
-                    "publish manifest snapshot to {}.{PUBLISHED_DATASET_NAME}",
-                    self.database
+                    "publish manifest snapshot to {}.{}",
+                    self.database, self.table
                 )
             }),
         }
     }
 }
 
-fn is_archive_location(location: &str, legacy: &str, snapshots: &str) -> bool {
-    location.trim_end_matches('/') == legacy.trim_end_matches('/')
+/// The table's location is the archive root, which infra sets before the first
+/// publication, or one of the archive's snapshots.
+fn is_archive_location(location: &str, root: &str, snapshots: &str) -> bool {
+    location.trim_end_matches('/') == root.trim_end_matches('/')
         || location
             .strip_prefix(snapshots)
             .is_some_and(|id| Uuid::parse_str(id.trim_end_matches('/')).is_ok())
@@ -225,7 +222,7 @@ mod tests {
         let id = "fda95c25-d7d7-4ec2-b9c3-4d90b81cda95";
         assert_eq!(
             snapshot_root(&format!("state/{id}.json")).unwrap(),
-            format!("published/prices_30m_partitioned/snapshots/{id}/")
+            format!("snapshots/{id}/")
         );
         assert!(snapshot_root("state/../other.json").is_err());
     }
@@ -233,7 +230,7 @@ mod tests {
     #[test]
     fn snapshot_update_adds_projection_to_the_existing_table() {
         let table = Table::builder()
-            .name(PUBLISHED_DATASET_NAME)
+            .name("securities_semi_hourly_prices")
             .table_type("EXTERNAL_TABLE")
             .parameters("classification", "parquet")
             .storage_descriptor(
@@ -255,13 +252,13 @@ mod tests {
             root.to_owned(),
             "2026-11-03".parse().unwrap(),
             "2026-11-17".parse().unwrap(),
-            "7d".parse().unwrap(),
+            "P7D".parse().unwrap(),
         );
         let update = snapshot_table_input(&table, projection).unwrap();
         let storage = update.storage_descriptor().unwrap();
         let params = update.parameters().unwrap();
 
-        assert_eq!(update.name(), "prices_30m");
+        assert_eq!(update.name(), "securities_semi_hourly_prices");
         assert_eq!(storage.location(), Some(root));
         assert_eq!(
             storage.columns(),
@@ -287,18 +284,23 @@ mod tests {
 
     #[test]
     fn archive_location_does_not_match_another_output() {
-        let legacy = "s3://bucket/archive/published/prices_30m/";
-        let snapshots = "s3://bucket/archive/published/prices_30m_partitioned/snapshots/";
+        let root = "s3://bucket/parquet/securities_semi_hourly_prices/";
+        let snapshots = "s3://bucket/parquet/securities_semi_hourly_prices/snapshots/";
         let id = "fda95c25-d7d7-4ec2-b9c3-4d90b81cda95";
-        assert!(is_archive_location(legacy, legacy, snapshots));
+        assert!(is_archive_location(root, root, snapshots));
         assert!(is_archive_location(
             &format!("{snapshots}{id}/"),
-            legacy,
+            root,
             snapshots
         ));
         assert!(!is_archive_location(
-            "s3://bucket/other/published/prices_30m/",
-            legacy,
+            "s3://bucket/parquet/index_daily_change_regular_hours/",
+            root,
+            snapshots
+        ));
+        assert!(!is_archive_location(
+            &format!("{snapshots}not-a-checkpoint/"),
+            root,
             snapshots
         ));
     }

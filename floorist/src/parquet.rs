@@ -18,10 +18,12 @@ use uuid::Uuid;
 
 use crate::{
     clients::{load_aws_config, s3::upload_new_file},
-    datasets::{Column, ColumnValue, Dataset, PUBLISHED_DATASET_NAME, Row, Tag},
+    datasets::{Column, ColumnValue, Dataset, Row, Tag},
 };
 
-const ROW_GROUP_ROWS: usize = 16_384;
+// One row group per file at current sizes; arrays are built in smaller batches.
+const ROW_GROUP_ROWS: usize = 1_048_576;
+const BATCH_ROWS: usize = 16_384;
 
 #[derive(Clone)]
 pub enum Destination {
@@ -57,7 +59,7 @@ impl fmt::Display for Destination {
 }
 
 impl Destination {
-    pub fn for_single_export(mut self) -> Result<Self> {
+    pub fn for_single_export(mut self, table: &str) -> Result<Self> {
         if let Self::S3 { key, .. } = &mut self
             && !key
                 .rsplit_once('.')
@@ -69,7 +71,7 @@ impl Destination {
                 "provide an S3 prefix or Parquet file key"
             );
             *key = format!(
-                "{prefix}/staging/{PUBLISHED_DATASET_NAME}/{}/prices.parquet",
+                "{prefix}/staging/{table}/{}/{table}.parquet",
                 Uuid::new_v4()
             );
         }
@@ -143,7 +145,7 @@ impl<W: Write + Send> RowWriter<W> {
     }
 
     pub fn write(&mut self, rows: &[Row]) -> Result<()> {
-        for batch in rows.chunks(ROW_GROUP_ROWS) {
+        for batch in rows.chunks(BATCH_ROWS) {
             let arrays = self
                 .columns
                 .iter()
@@ -225,11 +227,14 @@ mod tests {
     fn single_export_stages_below_an_s3_prefix_with_or_without_a_trailing_slash() {
         for uri in ["s3://bucket/parquet", "s3://bucket/parquet/"] {
             let destination: Destination = uri.parse().unwrap();
-            let resolved = destination.for_single_export().unwrap().to_string();
-            let run = resolved
-                .strip_prefix("s3://bucket/parquet/staging/prices_30m/")
+            let resolved = destination
+                .for_single_export("securities_semi_hourly_prices")
                 .unwrap()
-                .strip_suffix("/prices.parquet")
+                .to_string();
+            let run = resolved
+                .strip_prefix("s3://bucket/parquet/staging/securities_semi_hourly_prices/")
+                .unwrap()
+                .strip_suffix("/securities_semi_hourly_prices.parquet")
                 .unwrap();
             assert!(Uuid::parse_str(run).is_ok());
         }
@@ -239,15 +244,21 @@ mod tests {
     fn single_export_preserves_an_explicit_parquet_key_or_local_path() {
         for value in ["s3://bucket/parquet/sample.parquet", "sample.parquet"] {
             let destination: Destination = value.parse().unwrap();
-            assert_eq!(destination.for_single_export().unwrap().to_string(), value);
+            assert_eq!(
+                destination
+                    .for_single_export("securities_semi_hourly_prices")
+                    .unwrap()
+                    .to_string(),
+                value
+            );
         }
     }
 
     // Published partitions keep this layout. Changing it in datasets.json needs a rebuild.
     #[test]
-    fn prices_30m_parquet_layout_is_unchanged() {
+    fn semi_hourly_prices_parquet_layout_is_unchanged() {
         let mut file = tempfile::tempfile().unwrap();
-        write_parquet(&mut file, &semi_hourly_prices().unwrap(), &[]).unwrap();
+        write_parquet(&mut file, &semi_hourly_prices(), &[]).unwrap();
         let parquet = ParquetRecordBatchReaderBuilder::try_new(file).unwrap();
         let layout = parquet
             .schema()
@@ -286,7 +297,7 @@ mod tests {
             tags: vec![Tag::Flag(true)],
             fields: vec![],
         };
-        let error = write_parquet(Vec::new(), &semi_hourly_prices().unwrap(), &[row]).unwrap_err();
+        let error = write_parquet(Vec::new(), &semi_hourly_prices(), &[row]).unwrap_err();
         assert!(
             error
                 .to_string()

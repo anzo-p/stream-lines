@@ -7,7 +7,6 @@ use crate::{
         influx::Influx,
         s3::{Archive, valid_component},
     },
-    datasets::PUBLISHED_DATASET_NAME,
     partition::{PartitionPeriod, Window},
     release::{publication::commit_checkpoint, state::Release},
 };
@@ -52,7 +51,7 @@ pub(crate) async fn run(
     name: String,
     history: Window,
     batch_days: u32,
-    period: Option<PartitionPeriod>,
+    period: PartitionPeriod,
 ) -> Result<()> {
     let now = Utc::now();
     let id = dated_release_id(&name, now.date_naive())?;
@@ -81,7 +80,7 @@ pub(crate) async fn run(
         );
     }
     let base_etag = active.as_ref().map(|active| active.etag.as_str());
-    let checkpoint_key = format!("releases/{id}/{PUBLISHED_DATASET_NAME}/rebuild.json");
+    let checkpoint_key = format!("releases/{id}/rebuild.json");
     let saved = archive.read_json::<Rebuild>(&checkpoint_key).await?;
     println!("rebuilding release {id}");
     let (mut checkpoint, mut etag) = match saved {
@@ -99,9 +98,8 @@ pub(crate) async fn run(
             (checkpoint, stored.etag)
         }
         None => {
-            let period = period.or_else(|| active.as_ref().map(|active| active.value.period));
             let checkpoint = Rebuild {
-                release: Release::new(id, history.start, period.unwrap_or_default()),
+                release: Release::new(id, history.start, period),
                 cutoff: history.end,
                 base_etag: base_etag.map(str::to_owned),
             };
@@ -133,7 +131,7 @@ pub(crate) async fn run(
             || active
                 .as_ref()
                 .is_none_or(|active| !has_rows(&active.value)),
-        "rebuild returned no price aggregates for a previously nonempty dataset"
+        "rebuild returned no rows for a previously nonempty dataset"
     );
     commit_checkpoint(
         archive,

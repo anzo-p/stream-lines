@@ -262,7 +262,7 @@ mod tests {
     use super::*;
 
     fn dataset() -> Dataset {
-        crate::datasets::semi_hourly_prices().unwrap()
+        crate::datasets::semi_hourly_prices()
     }
 
     // Fixture rows list values in this order after `_time`.

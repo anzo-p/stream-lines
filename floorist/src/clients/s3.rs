@@ -14,20 +14,19 @@ use chrono::NaiveDate;
 use serde::{Serialize, de::DeserializeOwned};
 use uuid::Uuid;
 
-use crate::{datasets::PUBLISHED_DATASET_NAME, parquet::Destination, partition};
+use crate::{parquet::Destination, partition};
 
 use super::load_aws_config;
 
+// Paths below a dataset's archive root, {prefix}/{table}/:
+//   manifest.txt                     the active release, with its checkpoint in metadata
+//   state/{id}.json                  release checkpoints
+//   snapshots/{id}/...               Athena partition manifests of a checkpoint
+//   releases/{release}/...           Parquet files and rebuild checkpoints
 const MANIFEST_FILE: &str = "manifest.txt";
+pub(crate) const SNAPSHOTS: &str = "snapshots/";
 
-pub(crate) fn published_path(relative: &str) -> String {
-    format!("published/{PUBLISHED_DATASET_NAME}/{relative}")
-}
-
-pub(crate) fn snapshots_prefix() -> String {
-    format!("published/{PUBLISHED_DATASET_NAME}_partitioned/snapshots/")
-}
-
+/// One dataset's archive in S3.
 pub struct Archive {
     client: Client,
     bucket: String,
@@ -46,20 +45,16 @@ pub struct Published<T> {
 }
 
 impl Archive {
-    pub async fn connect(destination: Destination) -> Result<(Self, SdkConfig)> {
+    pub async fn connect(destination: Destination, table: &str) -> Result<(Self, SdkConfig)> {
         let Destination::S3 { bucket, key } = destination else {
             bail!("use an s3://bucket/prefix destination for sync or rebuild");
         };
-        let prefix = key.trim_end_matches('/');
-        ensure!(
-            !prefix.is_empty() && prefix.split('/').all(valid_component),
-            "S3 prefix components must use letters, digits, dot, underscore, or hyphen"
-        );
+        let prefix = archive_prefix(&key, table)?;
         let config = load_aws_config().await?;
         let archive = Self {
             client: Client::new(&config),
             bucket,
-            prefix: prefix.to_owned(),
+            prefix,
         };
         Ok((archive, config))
     }
@@ -158,7 +153,7 @@ impl Archive {
             writeln!(manifest, "s3://{}/{}", self.bucket, self.key(key))?;
         }
         commit(
-            self.put(&published_path(MANIFEST_FILE))
+            self.put(MANIFEST_FILE)
                 .metadata("state-key", state_key)
                 .content_type("text/plain")
                 .body(ByteStream::from(manifest.into_bytes())),
@@ -200,12 +195,12 @@ impl Archive {
     }
 
     async fn head_published_manifest(&self) -> Result<Option<HeadObjectOutput>> {
-        let key = published_path(MANIFEST_FILE);
+        let key = MANIFEST_FILE;
         let response = self
             .client
             .head_object()
             .bucket(&self.bucket)
-            .key(self.key(&key))
+            .key(self.key(key))
             .send()
             .await;
         match response {
@@ -252,6 +247,16 @@ impl Archive {
     fn key(&self, relative: &str) -> String {
         format!("{}/{relative}", self.prefix)
     }
+}
+
+/// The dataset's archive root below the destination prefix.
+fn archive_prefix(destination_key: &str, table: &str) -> Result<String> {
+    let prefix = format!("{}/{table}", destination_key.trim_end_matches('/'));
+    ensure!(
+        prefix.split('/').all(valid_component),
+        "S3 prefix components must use letters, digits, dot, underscore, or hyphen"
+    );
+    Ok(prefix)
 }
 
 pub(crate) async fn upload_new_file(
@@ -318,10 +323,16 @@ pub fn valid_component(value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn published_checkpoint_path_matches_existing_archives() {
-        assert_eq!(
-            super::published_path(super::MANIFEST_FILE),
-            "published/prices_30m/manifest.txt"
+    fn each_dataset_has_its_own_archive_below_the_prefix() {
+        for key in ["parquet", "parquet/"] {
+            assert_eq!(
+                super::archive_prefix(key, "securities_semi_hourly_prices").unwrap(),
+                "parquet/securities_semi_hourly_prices"
+            );
+        }
+        assert!(super::archive_prefix("", "securities_semi_hourly_prices").is_err());
+        assert!(
+            super::archive_prefix("parquet/../other", "securities_semi_hourly_prices").is_err()
         );
     }
 }

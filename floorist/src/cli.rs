@@ -4,18 +4,22 @@ use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, TimeDelta, Utc};
 use clap::{Args, Parser, Subcommand};
 
-use crate::{parquet::Destination, partition::PartitionPeriod};
+use crate::parquet::Destination;
 
 #[derive(Parser)]
 #[command(
     version,
-    about = "Export historical 30-minute price aggregates from InfluxDB to Parquet",
+    about = "Export datasets from InfluxDB to Parquet for Athena",
     subcommand_negates_reqs = true,
     args_conflicts_with_subcommands = true
 )]
 pub(crate) struct Cli {
     #[command(subcommand)]
     pub(crate) command: Option<Command>,
+
+    /// Dataset id in protocol/json-schema/datasets.json, for example securities-semi-hourly-prices.
+    #[arg(long, required = true)]
+    pub(crate) dataset: Option<String>,
 
     /// Inclusive start, as an RFC 3339 timestamp.
     #[arg(long, required = true)]
@@ -48,6 +52,11 @@ pub(crate) enum Command {
         /// Minutes to stay behind the current time when --to is omitted.
         #[arg(long, default_value_t = 120)]
         lag_minutes: u32,
+
+        /// Days before the cutoff in which the source may still change. Partitions that end
+        /// within them are exported again on every sync.
+        #[arg(long, default_value_t = 2)]
+        settle_days: u32,
     },
 
     /// Replay history into a new release, then publish it in one step.
@@ -71,6 +80,10 @@ pub(crate) enum Command {
 
     /// Publish Athena partition manifests from the active checkpoint.
     PublishManifests {
+        /// Dataset id in protocol/json-schema/datasets.json.
+        #[arg(long)]
+        dataset: String,
+
         /// Managed S3 prefix. Defaults to FLOORIST_OUTPUT.
         #[arg(long)]
         output: Option<Destination>,
@@ -79,6 +92,10 @@ pub(crate) enum Command {
 
 #[derive(Args)]
 pub(crate) struct Target {
+    /// Dataset id in protocol/json-schema/datasets.json, for example securities-semi-hourly-prices.
+    #[arg(long)]
+    pub(crate) dataset: String,
+
     /// Managed S3 prefix, for example s3://bucket/parquet. Defaults to FLOORIST_OUTPUT.
     #[arg(long)]
     pub(crate) output: Option<Destination>,
@@ -86,11 +103,19 @@ pub(crate) struct Target {
     /// Maximum days in one InfluxDB read.
     #[arg(long, default_value_t = 7, value_parser = clap::value_parser!(u32).range(1..=31))]
     pub(crate) batch_days: u32,
+}
 
-    /// Period per Parquet file and Athena manifest. Use 'month' or a length such as '7d'.
-    /// Defaults to the saved period, or a calendar month for a new archive.
-    #[arg(long)]
-    pub(crate) partition_period: Option<PartitionPeriod>,
+impl Cli {
+    /// The dataset the command works on.
+    pub(crate) fn dataset_id(&self) -> Result<&str> {
+        match &self.command {
+            Some(Command::Sync { target, .. } | Command::Rebuild { target, .. }) => {
+                Ok(&target.dataset)
+            }
+            Some(Command::PublishManifests { dataset, .. }) => Ok(dataset),
+            None => self.dataset.as_deref().context("provide --dataset"),
+        }
+    }
 }
 
 pub(crate) fn configured_output(output: Option<Destination>) -> Result<Destination> {
@@ -107,6 +132,7 @@ pub(crate) fn prepare_export(
     from: Option<DateTime<Utc>>,
     to: Option<DateTime<Utc>>,
     output: Option<Destination>,
+    table: &str,
 ) -> Result<(Range<DateTime<Utc>>, Destination)> {
     let from = from.context("provide --from")?;
     let to = to.context("provide --to")?;
@@ -116,7 +142,7 @@ pub(crate) fn prepare_export(
         to - from <= TimeDelta::days(31),
         "export windows must be 31 days or shorter"
     );
-    Ok((from..to, output.for_single_export()?))
+    Ok((from..to, output.for_single_export(table)?))
 }
 
 #[cfg(test)]
@@ -127,6 +153,8 @@ mod tests {
     fn accepts_the_original_export_and_new_subcommands() {
         let original = Cli::try_parse_from([
             "floorist",
+            "--dataset",
+            "securities-semi-hourly-prices",
             "--from",
             "2026-01-01T00:00:00Z",
             "--to",
@@ -136,13 +164,33 @@ mod tests {
         ])
         .unwrap();
         assert!(original.command.is_none());
+        assert_eq!(
+            original.dataset_id().unwrap(),
+            "securities-semi-hourly-prices"
+        );
         assert!(matches!(original.output, Some(Destination::Local(_))));
-        let sync =
-            Cli::try_parse_from(["floorist", "sync", "--output", "s3://bucket/floorist"]).unwrap();
-        assert!(matches!(sync.command, Some(Command::Sync { .. })));
+        let sync = Cli::try_parse_from([
+            "floorist",
+            "sync",
+            "--dataset",
+            "index-daily-change-regular-hours",
+            "--output",
+            "s3://bucket/floorist",
+        ])
+        .unwrap();
+        assert!(matches!(
+            sync.command,
+            Some(Command::Sync { settle_days: 2, .. })
+        ));
+        assert_eq!(
+            sync.dataset_id().unwrap(),
+            "index-daily-change-regular-hours"
+        );
         let rebuild = Cli::try_parse_from([
             "floorist",
             "rebuild",
+            "--dataset",
+            "securities-semi-hourly-prices",
             "--release",
             "new",
             "--from",
@@ -151,19 +199,24 @@ mod tests {
             "2026-03-01T00:00:00Z",
             "--output",
             "s3://bucket/floorist",
-            "--partition-period",
-            "7d",
         ])
         .unwrap();
-        assert!(
-            matches!(rebuild.command, Some(Command::Rebuild { target, .. }) if target.partition_period == Some("7d".parse().unwrap()))
-        );
-        let manifests = Cli::try_parse_from(["floorist", "publish-manifests"]).unwrap();
+        assert!(matches!(rebuild.command, Some(Command::Rebuild { .. })));
+        let manifests = Cli::try_parse_from([
+            "floorist",
+            "publish-manifests",
+            "--dataset",
+            "securities-semi-hourly-prices",
+        ])
+        .unwrap();
         assert!(matches!(
             manifests.command,
             Some(Command::PublishManifests { .. })
         ));
-        assert!(Cli::try_parse_from(["floorist", "sync", "--partition-period", "0d"]).is_err());
         assert!(Cli::try_parse_from(["floorist", "--output", "prices.parquet"]).is_err());
+        assert!(
+            Cli::try_parse_from(["floorist", "sync", "--output", "s3://bucket/floorist"]).is_err()
+        );
+        assert!(Cli::try_parse_from(["floorist", "publish-manifests"]).is_err());
     }
 }

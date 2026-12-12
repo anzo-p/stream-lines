@@ -2,8 +2,7 @@ FROM rust:1.100-bookworm AS build
 WORKDIR /app/floorist
 COPY floorist/Cargo.toml floorist/Cargo.lock ./
 COPY floorist/src ./src
-COPY protocol/json-schema/datasets.json /app/protocol/json-schema/datasets.json
-COPY protocol/json-schema/price-aggregate.v1.schema.json /app/protocol/json-schema/price-aggregate.v1.schema.json
+COPY protocol/json-schema/*.json /app/protocol/json-schema/
 RUN cargo build --release --locked
 
 FROM debian:bookworm-slim

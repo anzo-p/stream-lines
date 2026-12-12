@@ -4,24 +4,31 @@ use anyhow::{Context, Result, bail, ensure};
 use chrono::{DateTime, Utc};
 use serde_json::{Map, Value};
 
-pub(crate) const DATASET_REGISTRY: &str = include_str!("../../protocol/json-schema/datasets.json");
-pub(crate) const SEMI_HOURLY_PRICES: &str = "securities-semi-hourly-prices";
+use crate::partition::PartitionPeriod;
 
-// Shared name for the Athena table and the S3 archive paths.
-pub(crate) const PUBLISHED_DATASET_NAME: &str = "prices_30m";
+pub(crate) const DATASET_REGISTRY: &str = include_str!("../../protocol/json-schema/datasets.json");
 
 // The JSON Schemas compiled into floorist, by the file name datasets.json uses.
-const SCHEMAS: &[(&str, &str)] = &[(
-    "price-aggregate.v1.schema.json",
-    include_str!("../../protocol/json-schema/price-aggregate.v1.schema.json"),
-)];
+const SCHEMAS: &[(&str, &str)] = &[
+    (
+        "price-aggregate.v1.schema.json",
+        include_str!("../../protocol/json-schema/price-aggregate.v1.schema.json"),
+    ),
+    (
+        "price-change.v1.schema.json",
+        include_str!("../../protocol/json-schema/price-change.v1.schema.json"),
+    ),
+];
 
 /// A dataset floorist exports, as datasets.json describes it.
 #[derive(Clone, Debug)]
 pub(crate) struct Dataset {
     pub(crate) id: String,
     pub(crate) measurement: String,
+    /// The Glue table, which also names the dataset's S3 archive.
     pub(crate) table: String,
+    /// The span of one Parquet file and Athena partition.
+    pub(crate) partition_period: PartitionPeriod,
     pub(crate) interval_seconds: i64,
     /// Parquet columns, in file order.
     pub(crate) columns: Vec<Column>,
@@ -85,23 +92,24 @@ impl Row {
     }
 }
 
-/// The 30-minute prices, checked against the name the archive and Glue use.
-pub(crate) fn semi_hourly_prices() -> Result<Dataset> {
-    let dataset = Dataset::load(SEMI_HOURLY_PRICES)?;
-    ensure!(
-        dataset.table == PUBLISHED_DATASET_NAME,
-        "datasets.json names the Athena table {} for {SEMI_HOURLY_PRICES}, but the archive uses {PUBLISHED_DATASET_NAME}",
-        dataset.table
-    );
-    Ok(dataset)
-}
-
 impl Dataset {
-    /// Reads a dataset from datasets.json. Fails unless the schema, the Influx
-    /// mapping and the Athena columns agree.
+    /// Reads a dataset from datasets.json. Floorist exports the datasets that have an
+    /// athena section, and fails unless their schema, Influx mapping and Athena columns agree.
     pub(crate) fn load(id: &str) -> Result<Self> {
         let registry: Value =
             serde_json::from_str(DATASET_REGISTRY).context("parse datasets.json")?;
+        let exportable = registry["datasets"]
+            .as_object()
+            .context("datasets.json has no datasets")?
+            .iter()
+            .filter(|(_, dataset)| dataset.get("athena").is_some())
+            .map(|(id, _)| id.as_str())
+            .collect::<Vec<_>>();
+        ensure!(
+            exportable.contains(&id),
+            "floorist exports only datasets with an athena section in datasets.json: {}",
+            exportable.join(", ")
+        );
         let schema_name = registry["datasets"][id]["schema"]
             .as_str()
             .with_context(|| format!("datasets.json has no schema for {id}"))?;
@@ -131,7 +139,13 @@ impl Dataset {
         Ok(Self {
             id: id.to_owned(),
             measurement: text(&dataset["influx"]["measurement"], "influx.measurement")?.to_owned(),
-            table: text(&dataset["athena"]["table"], "athena.table")?.to_owned(),
+            table: table(&dataset["athena"]["table"])?.to_owned(),
+            partition_period: text(
+                &dataset["athena"]["partitionPeriod"],
+                "athena.partitionPeriod",
+            )?
+            .parse()
+            .context("athena.partitionPeriod")?,
             interval_seconds: interval_seconds(text(
                 &dataset["aggregationPeriod"],
                 "aggregationPeriod",
@@ -368,18 +382,36 @@ pub(crate) fn schema_text(name: &str) -> Option<&'static str> {
         .map(|(_, text)| *text)
 }
 
+/// Seconds in a whole number of minutes (PT30M), hours (PT1H) or days (P1D).
 fn interval_seconds(period: &str) -> Result<i64> {
-    let minutes = period
-        .strip_prefix("PT")
-        .and_then(|duration| duration.strip_suffix('M'))
-        .and_then(|minutes| minutes.parse::<i64>().ok())
-        .filter(|&minutes| minutes > 0)
+    [("PT", 'M', 60), ("PT", 'H', 3_600), ("P", 'D', 86_400)]
+        .into_iter()
+        .find_map(|(prefix, unit, seconds)| {
+            let amount = period
+                .strip_prefix(prefix)?
+                .strip_suffix(unit)?
+                .parse::<i64>()
+                .ok()
+                .filter(|&amount| amount > 0)?;
+            amount.checked_mul(seconds)
+        })
         .with_context(|| {
-            format!("expected a positive whole-minute aggregationPeriod, got {period}")
-        })?;
-    minutes
-        .checked_mul(60)
-        .context("aggregation period is too large")
+            format!(
+                "expected a positive aggregationPeriod such as PT30M, PT1H or P1D, got {period}"
+            )
+        })
+}
+
+/// A Glue table name, which is also a component of S3 paths.
+fn table(value: &Value) -> Result<&str> {
+    let table = text(value, "athena.table")?;
+    ensure!(
+        table
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_'),
+        "athena.table {table} must use lowercase letters, digits and underscores"
+    );
+    Ok(table)
 }
 
 fn text<'a>(value: &'a Value, what: &str) -> Result<&'a str> {
@@ -449,6 +481,14 @@ impl Row {
 }
 
 #[cfg(test)]
+pub(crate) const SEMI_HOURLY_PRICES: &str = "securities-semi-hourly-prices";
+
+#[cfg(test)]
+pub(crate) fn semi_hourly_prices() -> Dataset {
+    Dataset::load(SEMI_HOURLY_PRICES).unwrap()
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -475,7 +515,7 @@ mod tests {
             ],
             fields: vec![240.0, 240.75, 241.0, 239.5, 240.5, 240_500.0],
         };
-        row.assert_conforms_to_shared_schema(&semi_hourly_prices().unwrap());
+        row.assert_conforms_to_shared_schema(&semi_hourly_prices());
     }
 
     fn column(registry: &mut Value, index: usize) -> &mut Value {
@@ -484,11 +524,75 @@ mod tests {
 
     #[test]
     fn loads_the_semi_hourly_prices() {
-        let dataset = semi_hourly_prices().unwrap();
+        let dataset = semi_hourly_prices();
         assert_eq!(dataset.measurement, "securities-semi-hourly-bars-raw");
+        assert_eq!(dataset.table, "securities_semi_hourly_prices");
+        assert_eq!(dataset.partition_period, PartitionPeriod::Month);
         assert_eq!(dataset.interval_seconds, 1800);
         assert_eq!(dataset.columns.len(), 10);
         assert_eq!(dataset.columns[0].influx, "_time");
+    }
+
+    #[test]
+    fn loads_the_daily_changes() {
+        for (id, table) in [
+            (
+                "securities-daily-change-regular-hours",
+                "securities_daily_change_regular_hours",
+            ),
+            (
+                "index-daily-change-regular-hours",
+                "index_daily_change_regular_hours",
+            ),
+        ] {
+            let dataset = Dataset::load(id).unwrap();
+            assert_eq!(dataset.measurement, id);
+            assert_eq!(dataset.table, table);
+            assert_eq!(dataset.partition_period, PartitionPeriod::Year);
+            assert_eq!(dataset.interval_seconds, 86_400);
+            assert_eq!(dataset.columns.len(), 11);
+        }
+    }
+
+    #[test]
+    fn refuses_datasets_without_an_athena_section() {
+        let error = Dataset::load("securities-daily-prices").unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("only datasets with an athena section")
+        );
+        assert!(Dataset::load("no-such-dataset").is_err());
+    }
+
+    #[test]
+    fn reads_minute_hour_and_day_periods() {
+        assert_eq!(interval_seconds("PT30M").unwrap(), 1_800);
+        assert_eq!(interval_seconds("PT1H").unwrap(), 3_600);
+        assert_eq!(interval_seconds("P1D").unwrap(), 86_400);
+        for invalid in ["P0D", "PT1D", "P1M", "1D", "PT-5M"] {
+            assert!(interval_seconds(invalid).is_err(), "{invalid}");
+        }
+    }
+
+    #[test]
+    fn rejects_an_unsupported_partition_period() {
+        rejects(
+            |registry, _| {
+                registry["datasets"][SEMI_HOURLY_PRICES]["athena"]["partitionPeriod"] = "P1W".into()
+            },
+            "athena.partitionPeriod",
+        );
+    }
+
+    #[test]
+    fn rejects_a_table_name_unfit_for_s3_paths() {
+        rejects(
+            |registry, _| {
+                registry["datasets"][SEMI_HOURLY_PRICES]["athena"]["table"] = "../prices".into()
+            },
+            "lowercase letters",
+        );
     }
 
     #[test]
