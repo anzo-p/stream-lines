@@ -26,7 +26,7 @@ private val fixedRegularHolidays: Set<Pair<Int, Int>> = setOf(
     "1.1",   // New Year's Day
     "19.6",  // Juneteenth National Independence Day
     "4.7",   // Independence Day
-    "11.11", // Veterans Day
+    //"11.11", // Veterans Day, at least on 11.11.2026 NYSE is no longer closed
     "24.12", // Christmas Eve
     "25.12", // Christmas Day
 )

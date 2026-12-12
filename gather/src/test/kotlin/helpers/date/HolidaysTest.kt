@@ -12,11 +12,10 @@ internal class HolidaysTest {
         val newYear = LocalDate.of(2026, 1, 1)
         val juneteenth = LocalDate.of(2026, 6, 19)
         val independenceDay = LocalDate.of(2026, 7, 4)
-        val veteransDay = LocalDate.of(2026, 11, 11)
         val christmasEve = LocalDate.of(2026, 12, 24)
         val christmasDay = LocalDate.of(2026, 12, 25)
 
-        listOf(newYear, juneteenth, independenceDay, veteransDay, christmasEve, christmasDay)
+        listOf(newYear, juneteenth, independenceDay, christmasEve, christmasDay)
             .forEach { assertThat(it.isHoliday()).isTrue() }
     }
 

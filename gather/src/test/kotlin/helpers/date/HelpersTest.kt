@@ -23,8 +23,7 @@ internal class HelpersTest {
 
         val range = generateWeekdayRange(startDate, endDate)
 
-        assertThat(range.size).isEqualTo(14)
-        assertThat(LocalDate.of(2026, 11, 11) in range).isFalse() // Veterans Day
+        assertThat(range.size).isEqualTo(15)
         assertThat(LocalDate.of(2026, 11, 14) in range).isFalse() // Saturday
         assertThat(LocalDate.of(2026, 11, 15) in range).isFalse() // Sunday
         assertThat(LocalDate.of(2026, 11, 21) in range).isFalse() // Saturday
