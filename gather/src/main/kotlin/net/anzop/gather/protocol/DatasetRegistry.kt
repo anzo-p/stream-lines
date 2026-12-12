@@ -7,10 +7,19 @@ import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.influxdb.client.domain.WritePrecision
 
 /** How a property is combined when several Influx rows are read back as one. */
-enum class Rollup {
-    FIRST, LAST, MAX, MIN, MEAN, SUM;
+enum class Rollup(val protocolName: String) {
+    FIRST("first"),
+    LAST("last"),
+    MAX("max"),
+    MIN("min"),
+    MEAN("mean"),
+    SUM("sum"),
 
-    fun apply(values: List<Double>): Double =
+    /** Weighs each price by its share volume, taken as the row's notional divided by the price. */
+    VOLUME_WEIGHTED("volumeWeighted");
+
+    /** [notional] holds each row's traded notional in the order of [values]. Only VOLUME_WEIGHTED reads it. */
+    fun apply(values: List<Double>, notional: List<Double>? = null): Double =
         when (this) {
             FIRST -> values.first()
             LAST -> values.last()
@@ -18,7 +27,22 @@ enum class Rollup {
             MIN -> values.min()
             MEAN -> values.average()
             SUM -> values.sum()
+            VOLUME_WEIGHTED -> volumeWeighted(values, requireNotNull(notional) { "VOLUME_WEIGHTED needs the notional values" })
         }
+
+    companion object {
+        fun parse(name: String): Rollup =
+            entries.firstOrNull { it.protocolName == name }
+                ?: throw IllegalStateException("Unknown rollup $name, expected one of ${entries.map { it.protocolName }}")
+    }
+}
+
+/** Total notional over total shares. Rows without a positive price and notional carry no volume and are left out. */
+private fun volumeWeighted(prices: List<Double>, notional: List<Double>): Double {
+    require(prices.size == notional.size) { "Each price needs its notional: ${prices.size} prices, ${notional.size} notionals" }
+    val traded = prices.zip(notional).filter { (price, value) -> price > 0 && value > 0 }
+    return if (traded.isEmpty()) prices.average()
+    else traded.sumOf { (_, value) -> value } / traded.sumOf { (price, value) -> value / price }
 }
 
 data class InfluxTime(val property: String, val precision: WritePrecision)
@@ -48,7 +72,8 @@ data class InfluxTag(
     }
 }
 
-data class InfluxField(val property: String, val name: String, val rollup: Rollup)
+/** [notional] is the field a VOLUME_WEIGHTED rollup weighs by, and null for the other rollups. */
+data class InfluxField(val property: String, val name: String, val rollup: Rollup, val notional: InfluxField? = null)
 
 data class InfluxMapping(val time: InfluxTime, val tags: List<InfluxTag>, val fields: List<InfluxField>)
 
@@ -119,14 +144,29 @@ object DatasetRegistry {
                 encoding = spec.path("encoding").fields().asSequence().associate { (raw, stored) -> raw to stored.asText() },
             )
         }.toList()
-        val fields = mapping.path("fields").fields().asSequence().map { (name, spec) ->
+        val fieldSpecs = mapping.path("fields").fields().asSequence().toList()
+        val plainFields = fieldSpecs.map { (name, spec) ->
             check(spec.path("type").asText() == "float") { "influxMappings.$mappingName.$name must be a float field" }
             InfluxField(
                 property = property(name, setOf("number")),
                 name = spec.path("name").asText(name),
-                rollup = Rollup.valueOf(spec.path("rollup").asText().uppercase()),
+                rollup = Rollup.parse(spec.path("rollup").asText()),
             )
-        }.toList()
+        }
+        val fieldsByProperty = plainFields.associateBy { it.property }
+        val fields = fieldSpecs.zip(plainFields) { (name, spec), field ->
+            val notional = spec.path("notional").textValue()
+            if (field.rollup == Rollup.VOLUME_WEIGHTED) {
+                val weight = fieldsByProperty[notional]
+                check(weight != null && weight != field) {
+                    "influxMappings.$mappingName.$name rolls up volumeWeighted, so its notional must name another field"
+                }
+                field.copy(notional = weight)
+            } else {
+                check(notional == null) { "influxMappings.$mappingName.$name sets notional, which only volumeWeighted uses" }
+                field
+            }
+        }
 
         val mapped = listOf(time.property) + tags.map { it.property } + fields.map { it.property }
         check(mapped.size == mapped.toSet().size && mapped.toSet() == propertyTypes.keys) {

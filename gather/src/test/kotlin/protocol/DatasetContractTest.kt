@@ -155,7 +155,8 @@ internal class DatasetContractTest {
                 closingPrice = 139.0,
                 highPrice = 140.0,
                 lowPrice = 134.0,
-                volumeWeightedAvgPrice = 137.5,
+                // Total notional over total shares, each window's shares being its notional over its VWAP.
+                volumeWeightedAvgPrice = 236_500.0 / (136_500.0 / 136.5 + 100_000.0 / 138.5),
                 totalTradingValue = 236_500.0,
             ),
             other,

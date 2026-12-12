@@ -12,6 +12,7 @@ import java.time.Instant
 import java.time.temporal.ChronoUnit
 import net.anzop.gather.model.marketData.Dataset
 import net.anzop.gather.model.marketData.MarketData
+import net.anzop.gather.protocol.InfluxField
 
 /** Writes and reads dataset rows as InfluxDB points, following the dataset's mapping in datasets.json. */
 internal object InfluxCodec {
@@ -58,13 +59,16 @@ internal object InfluxCodec {
             row.set<JsonNode>(tag.property, tag.decode(stored))
         }
 
+        // Records are in time order, so each field's values line up row by row.
         val values = records.groupBy({ it.field!! }, { it.value as? Number })
-        mapping.fields.forEach { field ->
-            val series = values[field.name]
+        fun series(field: InfluxField): List<Double> =
+            values[field.name]
                 ?.map { it?.toDouble() ?: throw IllegalArgumentException("Invalid ${field.property} for ticker: $ticker") }
                 ?.takeIf { it.isNotEmpty() }
                 ?: throw IllegalArgumentException("Invalid ${field.property} for ticker: $ticker")
-            row.put(field.property, field.rollup.apply(series))
+
+        mapping.fields.forEach { field ->
+            row.put(field.property, field.rollup.apply(series(field), field.notional?.let(::series)))
         }
 
         return mapper.treeToValue(row, dataset.rowType)
