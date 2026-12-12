@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:stream-lines:market-data:price-change:v1",
   "title": "Security Price Change",
-  "description": "Daily prices of one security, or of the index itself, normalized to an equally weighted index. A member price is divided by its price when it joined the index and multiplied by the index value at that time. The dataset entry defines whether extended trading hours are included.",
+  "description": "Daily prices of one security, or of the index itself, normalized to an equally weighted index. A member joins on its first day with trades: its prices are divided by its VWAP that day and multiplied by the index value at that time. This factor stays fixed, so ratios and returns between one security's rows equal those of its actual prices, while the levels are not prices in currency. Members are never removed or rebalanced, so their weights drift with their prices. The dataset entry defines whether extended trading hours are included.",
   "type": "object",
   "properties": {
     "marketTimestamp": {
@@ -27,31 +27,31 @@
     },
     "priceChangeOpen": {
       "type": "number",
-      "description": "Index-normalized opening price."
+      "description": "Index-normalized opening price of the day."
     },
     "priceChangeClose": {
       "type": "number",
-      "description": "Index-normalized closing price."
+      "description": "Index-normalized closing price of the day."
     },
     "priceChangeHigh": {
       "type": "number",
-      "description": "Index-normalized highest price."
+      "description": "Index-normalized highest price of the day."
     },
     "priceChangeLow": {
       "type": "number",
-      "description": "Index-normalized lowest price."
+      "description": "Index-normalized lowest price of the day."
     },
     "priceChangeAvg": {
       "type": "number",
-      "description": "Index-normalized volume-weighted average price. For the index row this is the index value."
+      "description": "Index-normalized volume-weighted average price of the day, from its 30-minute VWAPs weighted by share volume. For the index row this is the index value."
     },
     "prevPriceChangeAvg": {
       "type": "number",
-      "description": "Index-normalized volume-weighted average price of the previous trading day."
+      "description": "priceChangeAvg of the same security on its previous day with trades; on the day it joined, that day's own. For the index row, the mean over that day's members, so priceChangeAvg / prevPriceChangeAvg - 1 is the index change over an unchanged member set."
     },
     "totalTradingValue": {
       "type": "number",
-      "description": "Traded notional for the day in quote currency. For the index row, the sum over its members."
+      "description": "Traded notional for the day in quote currency, summed over its 30-minute windows. For the index row, the sum over its members."
     }
   },
   "required": [

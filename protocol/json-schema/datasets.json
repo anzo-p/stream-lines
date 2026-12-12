@@ -5,6 +5,12 @@
       "aggregationPeriod": "PT30M",
       "grain": "One scheduled 30-minute aggregate per security.",
       "timestampSemantics": "UTC instant at the start of the aggregation window.",
+      "key": [
+        "marketTimestamp",
+        "ticker"
+      ],
+      "sessionSemantics": "The session date is the America/New_York date of marketTimestamp, which is assumed as the timezone for New York Stock Exchange (NYSE). Regular-hours windows start from 09:30 to 15:30 New York time, 13 per full session, and always fall on the session's UTC date. Extended-hours windows start from 04:00 to 19:30 New York time; in winter (EST) those from 19:00 fall on the next UTC date.",
+      "coverageSemantics": "A window has a row only if the security traded in it. Weekends, market holidays and windows without trades have no rows, rather than zero values.",
       "influx": {
         "measurement": "securities-semi-hourly-bars-raw",
         "mapping": "price-aggregate-v1"
@@ -121,6 +127,21 @@
       "grain": "One daily index-normalized price change per index member security.",
       "timestampSemantics": "UTC midnight at the start of the index date.",
       "regularTradingHoursSemantics": "Regular trading hours only.",
+      "key": [
+        "marketTimestamp",
+        "ticker"
+      ],
+      "sessionSemantics": "The index date is the New York session date. Its row covers the regular session, 09:30 to 16:00 New York time.",
+      "coverageSemantics": "One row per security and session date on which it traded in regular hours. Weekends, market holidays and days without trades have no rows.",
+      "derivedFrom": {
+        "securities-semi-hourly-prices": {
+          "on": [
+            "ticker",
+            "marketTimestamp"
+          ],
+          "description": "Each row rolls up the same ticker's regular-hours windows of the session date, 13 on a full session, and index-normalizes them: open from the first window, close from the last, high and low from the extremes, average price from the VWAPs weighted by share volume and trading value from the sum. Match marketTimestamp by session date."
+        }
+      },
       "influx": {
         "measurement": "securities-daily-change-regular-hours",
         "mapping": "price-change-v1"
@@ -233,6 +254,21 @@
       "grain": "One daily index-normalized price change per index member security.",
       "timestampSemantics": "UTC midnight at the start of the index date.",
       "regularTradingHoursSemantics": "Includes extended trading hours.",
+      "key": [
+        "marketTimestamp",
+        "ticker"
+      ],
+      "sessionSemantics": "The index date is the New York calendar date. Its row covers every 30-minute window of that date, including pre-market and after-hours trading.",
+      "coverageSemantics": "One row per security and New York date on which it traded. Weekends, market holidays and days without trades have no rows.",
+      "derivedFrom": {
+        "securities-semi-hourly-prices": {
+          "on": [
+            "ticker",
+            "marketTimestamp"
+          ],
+          "description": "Each row rolls up the same ticker's windows of the New York date, regular and extended hours, and index-normalizes them: open from the first window, close from the last, high and low from the extremes, average price from the VWAPs weighted by share volume and trading value from the sum. Match marketTimestamp by New York date."
+        }
+      },
       "influx": {
         "measurement": "securities-daily-change-extended-hours",
         "mapping": "price-change-v1"
@@ -244,6 +280,20 @@
       "grain": "One daily value of the equally weighted index, as the arithmetic mean of its member price changes. Ticker and company are INDEX.",
       "timestampSemantics": "UTC midnight at the start of the index date.",
       "regularTradingHoursSemantics": "Regular trading hours only.",
+      "key": [
+        "marketTimestamp",
+        "ticker"
+      ],
+      "sessionSemantics": "The index date is the New York session date. Its row covers the regular session, 09:30 to 16:00 New York time.",
+      "coverageSemantics": "One row per session date on which any member traded in regular hours. Weekends and market holidays have no rows.",
+      "derivedFrom": {
+        "securities-daily-change-regular-hours": {
+          "on": [
+            "marketTimestamp"
+          ],
+          "description": "Each row is the mean of the member rows of the same date, field by field, except totalTradingValue, which is their sum."
+        }
+      },
       "influx": {
         "measurement": "index-daily-change-regular-hours",
         "mapping": "price-change-v1"
@@ -356,6 +406,20 @@
       "grain": "One daily value of the equally weighted index, as the arithmetic mean of its member price changes. Ticker and company are INDEX.",
       "timestampSemantics": "UTC midnight at the start of the index date.",
       "regularTradingHoursSemantics": "Includes extended trading hours.",
+      "key": [
+        "marketTimestamp",
+        "ticker"
+      ],
+      "sessionSemantics": "The index date is the New York calendar date. Its row covers every 30-minute window of that date, including pre-market and after-hours trading.",
+      "coverageSemantics": "One row per New York date on which any member traded. Weekends and market holidays have no rows.",
+      "derivedFrom": {
+        "securities-daily-change-extended-hours": {
+          "on": [
+            "marketTimestamp"
+          ],
+          "description": "Each row is the mean of the member rows of the same date, field by field, except totalTradingValue, which is their sum."
+        }
+      },
       "influx": {
         "measurement": "index-daily-change-extended-hours",
         "mapping": "price-change-v1"
@@ -411,7 +475,8 @@
         "volumeWeightedAvgPrice": {
           "name": "volumeWeightedAvgPrice",
           "type": "float",
-          "rollup": "mean"
+          "rollup": "volumeWeighted",
+          "notional": "totalTradingValue"
         },
         "totalTradingValue": {
           "name": "totalTradingValue",

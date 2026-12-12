@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:stream-lines:market-data:price-aggregate:v1",
   "title": "Security Price Aggregate",
-  "description": "This is an aggregation of all trades that took place for the given ticker under the aggregationPeriod that ended at marketTimestamp. This aggregationPeriod is defined in the dataset that uses this schema. Prices are obtained as adjusted for corporate actions that involve stock events, which means that prices for the same security can be compared directly over time. After such stock events, the prices for that ticker will have to be reloaded from start.",
+  "description": "This is an aggregation of all trades that took place for the given ticker during one aggregation window. The dataset that uses this schema defines the window length (aggregationPeriod) and how marketTimestamp identifies the window. Prices are obtained as adjusted for corporate actions that involve stock events, which means that prices for the same security can be compared directly over time. After such stock events, the prices for that ticker will have to be reloaded from start.",
   "type": "object",
   "properties": {
     "marketTimestamp": {
