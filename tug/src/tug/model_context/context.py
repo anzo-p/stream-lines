@@ -3,7 +3,7 @@ from datetime import date, datetime, timezone
 from typing import Any
 
 from . import instructions
-from .datasets.semi_hourly_bar.partitions import BarPartitions
+from .partitions import Partitions
 from .schemas import describe_columns
 from .tools import RUN_PYTHON_TOOL
 
@@ -11,7 +11,7 @@ from .tools import RUN_PYTHON_TOOL
 def market_data_context(
     table_name: str,
     columns: Sequence[tuple[str, str]],
-    partitions: BarPartitions | None,
+    partitions: Partitions | None,
     *,
     tools: Sequence[dict[str, Any]],
     max_rows: int,

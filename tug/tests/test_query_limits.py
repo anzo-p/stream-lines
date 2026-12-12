@@ -6,6 +6,7 @@ from typing import Any, cast
 from unittest.mock import MagicMock, Mock
 
 from botocore.exceptions import ClientError
+from fixtures import bars_catalog, published_glue
 
 from tug.aws.athena import Athena
 from tug.aws.bedrock import Bedrock, BedrockModel
@@ -55,8 +56,7 @@ class QueryLimitsTests(unittest.TestCase):
         self.client = Mock()
         self.athena = Mock()
         self.bars = Mock(database="markets", table="bars")
-        self.glue = Mock()
-        self.glue.get_table.return_value = {"Table": {"StorageDescriptor": {"Columns": []}}}
+        self.glue = published_glue(bars_catalog())
         self.guardrails = Mock()
         self.guardrails.prompt_injection_score.return_value = 0
 
@@ -76,6 +76,7 @@ class QueryLimitsTests(unittest.TestCase):
             guardrail_threshold=0.6,
             max_query_attempts=max_query_attempts,
             max_model_turns=max_model_turns,
+            catalog=bars_catalog(),
             bars=bars if bars is not None else cast(Bars, self.bars),
             logger=logging.getLogger("test-tug-query-limits"),
             interpreter=interpreter,

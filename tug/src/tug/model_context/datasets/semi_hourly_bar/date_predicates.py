@@ -6,9 +6,10 @@ from datetime import date, time, timedelta
 from sqlglot import exp
 from sqlglot.optimizer.scope import find_all_in_scope
 
-from .partitions import PARTITION_KEY, parse_iso_date
+from ...partitions import parse_iso_date
 
 TIMESTAMP = "market_timestamp"
+PARTITION_KEY = "partition_start"
 CLOCK = re.compile(r"[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,3})?")
 COMPARISONS = (exp.EQ, exp.LT, exp.LTE, exp.GT, exp.GTE)
 DATE_PREDICATES = (*COMPARISONS, exp.Between, exp.In)

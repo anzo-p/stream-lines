@@ -7,8 +7,9 @@ from sqlglot import exp, parse
 from sqlglot.errors import ErrorLevel, SqlglotError
 from sqlglot.optimizer.scope import traverse_scope
 
+from ...partitions import Partitions
+from .date_predicates import PARTITION_KEY
 from .partition_filters import enforce_partition_filters
-from .partitions import PARTITION_KEY, BarPartitions
 
 CATALOG = "AwsDataCatalog"
 MAX_ROWS = 100
@@ -32,7 +33,7 @@ def latest_regular_bar_vwap_sql(
 
 
 def read_only_sql(
-    sql: object, database: str, table: str, *, partitions: BarPartitions | None = None
+    sql: object, database: str, table: str, *, partitions: Partitions | None = None
 ) -> str:
     if not isinstance(sql, str) or len(sql) > 12_000:
         raise ValueError("The tool expects one SQL query of at most 12,000 characters.")

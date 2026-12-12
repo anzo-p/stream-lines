@@ -97,7 +97,7 @@ export class AthenaStack extends cdk.NestedStack {
   readonly databaseName: string;
   readonly manifestPublisherPolicyArn: string;
   readonly workgroupName: string;
-  private readonly tableNames: Map<string, string>;
+  readonly allProtocolDatasetsGlueTables: string[];
 
   constructor(scope: Construct, id: string, props: AthenaStackProps) {
     super(scope, id, props);
@@ -119,7 +119,7 @@ export class AthenaStack extends cdk.NestedStack {
     });
 
     // Floorist takes over each table's location and projection once it publishes a snapshot.
-    const tables = jsonSchemaBasedTables().map(({ datasetId, name, description, columns }) => {
+    const tables = jsonSchemaBasedTables().map(({ name, description, columns }) => {
       const table = new glue.CfnTable(this, `${pascalCase(name)}Table`, {
         catalogId: this.account,
         databaseName: database.ref,
@@ -141,7 +141,7 @@ export class AthenaStack extends cdk.NestedStack {
           }
         }
       });
-      return { datasetId, name: table.ref, archive: `${prefix}/${table.ref}` };
+      return { name: table.ref, archive: `${prefix}/${table.ref}` };
     });
 
     const publisher = new iam.ManagedPolicy(this, 'ManifestPublisherPolicy', {
@@ -188,17 +188,8 @@ export class AthenaStack extends cdk.NestedStack {
     });
 
     this.databaseName = database.ref;
-    this.tableNames = new Map(tables.map(({ datasetId, name }) => [datasetId, name]));
+    this.allProtocolDatasetsGlueTables = tables.map(({ name }) => name);
     this.manifestPublisherPolicyArn = publisher.managedPolicyArn;
     this.workgroupName = workgroup.ref;
-  }
-
-  /** The Glue table of a dataset in datasets.json. */
-  tableName(datasetId: string): string {
-    const name = this.tableNames.get(datasetId);
-    if (!name) {
-      throw new Error(`datasets.json has no athena section for ${datasetId}`);
-    }
-    return name;
   }
 }

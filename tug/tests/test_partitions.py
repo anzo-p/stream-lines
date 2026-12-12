@@ -2,39 +2,25 @@ import logging
 import unittest
 from datetime import date
 from time import monotonic
-from typing import Any, cast
+from typing import cast
 from unittest.mock import Mock
+
+from fixtures import bars_catalog, published_glue
 
 from tug.aws.athena import Athena
 from tug.aws.bedrock import Bedrock, BedrockModel
-from tug.aws.glue import partition_projection
 from tug.aws.guardrails import Guardrails
 from tug.invocation import Invocation
 from tug.model_context.datasets.semi_hourly_bar.operations import Bars
-from tug.model_context.datasets.semi_hourly_bar.partitions import BarPartitions
 from tug.model_context.datasets.semi_hourly_bar.queries import read_only_sql
+from tug.model_context.partitions import PartitionPeriod, Partitions
 from tug.workflow import MarketDataWorkflow
 
-MONTHLY = BarPartitions(date(2026, 6, 1), date(2026, 12, 1))
-
-
-def published_table(unit: str, interval: int, date_range: str) -> dict[str, Any]:
-    return {
-        "PartitionKeys": [{"Name": "partition_start", "Type": "string"}],
-        "Parameters": {
-            "projection.enabled": "true",
-            "projection.partition_start.type": "date",
-            "projection.partition_start.format": "yyyy-MM-dd",
-            "projection.partition_start.range": date_range,
-            "projection.partition_start.interval.unit": unit,
-            "projection.partition_start.interval": str(interval),
-        },
-        "StorageDescriptor": {"Columns": [{"Name": "market_timestamp", "Type": "timestamp"}]},
-    }
+MONTHLY = Partitions(PartitionPeriod.parse("P1M"), date(2026, 6, 1), date(2026, 12, 1))
 
 
 class PartitionTests(unittest.TestCase):
-    def sql(self, where: str, partitions: BarPartitions | None = MONTHLY) -> str:
+    def sql(self, where: str, partitions: Partitions | None = MONTHLY) -> str:
         return read_only_sql(
             f"SELECT * FROM bars WHERE {where}", "markets", "bars", partitions=partitions
         )
@@ -59,9 +45,7 @@ class PartitionTests(unittest.TestCase):
         self.assertIn("bars.partition_start <= '2026-12-01'", sql)
 
     def test_fixed_day_partitions_use_the_published_anchor(self) -> None:
-        table = published_table("DAYS", 7, "2026-11-03,2026-12-01")
-        layout = partition_projection(table)
-        assert layout is not None
+        layout = Partitions(PartitionPeriod.parse("P7D"), date(2026, 11, 3), date(2026, 12, 1))
         sql = self.sql(
             "CAST(market_timestamp AS DATE) BETWEEN DATE '2026-11-08' AND DATE '2026-11-11'", layout
         )
@@ -129,22 +113,9 @@ class PartitionTests(unittest.TestCase):
         self.assertEqual(sql.count("partition_start"), 1)
 
     def test_unpartitioned_and_all_history_queries_stay_available(self) -> None:
-        self.assertIsNone(partition_projection({}))
         self.assertNotIn("partition_start", self.sql("market_timestamp >= DATE '2026-11-05'", None))
         self.assertNotIn(
             "partition_start", self.sql("ticker = 'NVDA' AND market_timestamp IS NOT NULL")
-        )
-
-    def test_unknown_projection_requires_literal_partition_bounds(self) -> None:
-        layout = partition_projection(published_table("DAYS", 7, "2026-11-03,2026-12-02"))
-        with self.assertRaisesRegex(ValueError, "every bars scan"):
-            self.sql("market_timestamp >= DATE '2026-11-05'", layout)
-        self.assertIn(
-            "partition_start",
-            self.sql(
-                "market_timestamp >= DATE '2026-11-05' AND partition_start >= '2026-11-03'",
-                layout,
-            ),
         )
 
     def test_bars_validates_sql_before_calling_athena(self) -> None:
@@ -169,10 +140,7 @@ class PartitionTests(unittest.TestCase):
         logger = logging.getLogger("test-tug")
         athena = Athena(client, workgroup="fixture", logger=logger)
         bars = Bars(database="markets", table="bars")
-        glue = Mock()
-        glue.get_table.return_value = {
-            "Table": published_table("MONTHS", 1, "2026-06-01,2026-12-01")
-        }
+        glue = published_glue(bars_catalog())
         bedrock_client = Mock()
         assistant_message = {
             "role": "assistant",
@@ -208,6 +176,7 @@ class PartitionTests(unittest.TestCase):
             guardrail_threshold=0.6,
             max_query_attempts=8,
             max_model_turns=10,
+            catalog=bars_catalog(),
             bars=bars,
             logger=logger,
         )
@@ -226,7 +195,7 @@ class PartitionTests(unittest.TestCase):
         )
         first_call, second_call = bedrock_client.converse.call_args_list
         self.assertIn(
-            "market_timestamp timestamp, partition_start string",
+            "market_timestamp timestamp, ticker string, partition_start string",
             first_call.kwargs["system"][0]["text"],
         )
         self.assertEqual(first_call.kwargs["modelId"], "fixture")

@@ -257,8 +257,7 @@ export class ServicesStack extends cdk.Stack {
       appBucket,
       parquetPrefix: athena.parquetPrefix,
       databaseName: athena.databaseName,
-      // Tug queries the 30-minute prices only, for now.
-      tableName: athena.tableName('securities-semi-hourly-prices'),
+      allProtocolDatasetsGlueTables: athena.allProtocolDatasetsGlueTables,
       workgroupName: athena.workgroupName
     });
     tug.addDependency(athena);

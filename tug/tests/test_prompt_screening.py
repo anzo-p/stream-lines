@@ -1,15 +1,18 @@
 import json
 import os
+import tempfile
 import unittest
 from typing import Any
 from unittest.mock import Mock, patch
 
 from botocore.config import Config
 from botocore.exceptions import ClientError, ReadTimeoutError
+from fixtures import published_glue
 from flask.testing import FlaskClient
 from werkzeug.test import TestResponse
 
 from tug.app import create_app
+from tug.model_context.catalog import CatalogError, load_catalog
 
 PROMPT = "Summarize what SELECT COUNT(*) does for these market bars."
 
@@ -32,7 +35,7 @@ def screening_response(score: object) -> dict[str, Any]:
 class PromptScreeningTests(unittest.TestCase):
     def setUp(self) -> None:
         self.aws = Mock()
-        self.aws.glue.get_table.return_value = {"Table": {"StorageDescriptor": {"Columns": []}}}
+        self.aws.glue = published_glue(load_catalog())
         self.aws.model.converse.return_value = {
             "stopReason": "end_turn",
             "output": {"message": {"content": [{"text": "An answer with no market evidence."}]}},
@@ -48,8 +51,6 @@ class PromptScreeningTests(unittest.TestCase):
             "AWS_REGION": "eu-north-1",
             "BEDROCK_MODEL_ID": "fixture-model",
             "TUG_BEDROCK_MODELS": "{}",
-            "TUG_ATHENA_DATABASE": "markets",
-            "TUG_ATHENA_TABLE": "bars",
             "TUG_ATHENA_WORKGROUP": "fixture",
             "TUG_PROMPT_INJECTION_THRESHOLD": threshold,
             **environment,
@@ -80,7 +81,7 @@ class PromptScreeningTests(unittest.TestCase):
             [call[0] for call in self.aws.mock_calls],
             [
                 "screening.invoke_guardrail_checks",
-                "glue.get_table",
+                *["glue.get_table"] * len(load_catalog().tables),
                 "model.converse",
             ],
         )
@@ -89,6 +90,27 @@ class PromptScreeningTests(unittest.TestCase):
         self.assertIn(
             "up to 11 SQL attempts", self.aws.model.converse.call_args.kwargs["system"][0]["text"]
         )
+
+    def test_refuses_to_start_without_a_valid_protocol(self) -> None:
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            self.assertRaisesRegex(CatalogError, "datasets.json"),
+        ):
+            self.client(TUG_PROTOCOL_DIR=directory)
+
+    def test_glue_mismatch_stops_before_the_model(self) -> None:
+        self.aws.screening.invoke_guardrail_checks.return_value = screening_response(0)
+        catalog = load_catalog()
+        missing = catalog.dataset("index-daily-change-regular-hours").name
+        self.aws.glue = published_glue(catalog, **{missing: None})
+        response, log = self.invoke(self.client())
+
+        self.assertEqual(response.status_code, 503)
+        self.assertIn(
+            f"Glue has no table {catalog.database}.{missing}.", response.get_json()["error"]
+        )
+        self.assertEqual(log["outcome"], "catalog_mismatch")
+        self.aws.model.converse.assert_not_called()
 
     def test_score_at_threshold_blocks_before_glue_nova_or_athena(self) -> None:
         self.aws.screening.invoke_guardrail_checks.return_value = screening_response(0.6)

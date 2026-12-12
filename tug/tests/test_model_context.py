@@ -3,7 +3,7 @@ from datetime import date
 
 from tug.aws.bedrock import tool_config, tool_result
 from tug.model_context.context import market_data_context
-from tug.model_context.datasets.semi_hourly_bar.partitions import BarPartitions
+from tug.model_context.partitions import PartitionPeriod, Partitions
 from tug.model_context.schemas import LATEST_VWAP_OUTPUT, QUERY_BARS_OUTPUT, RUN_PYTHON_OUTPUT
 from tug.model_context.tools import (
     LATEST_VWAP_TOOL,
@@ -79,7 +79,7 @@ class ModelContextTests(unittest.TestCase):
         context = market_data_context(
             "markets.bars",
             columns,
-            BarPartitions(date(2026, 6, 1), date(2026, 12, 1)),
+            Partitions(PartitionPeriod.parse("P1M"), date(2026, 6, 1), date(2026, 12, 1)),
             tools=tools,
             max_rows=75,
             max_query_attempts=8,

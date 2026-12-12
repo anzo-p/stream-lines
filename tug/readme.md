@@ -16,10 +16,22 @@ python3 -m venv .venv
 python -m pip install -e .
 ```
 
-Configure AWS credentials and set `AWS_REGION`, `BEDROCK_MODEL_ID`, `TUG_ATHENA_DATABASE`, `TUG_ATHENA_TABLE`, and `TUG_ATHENA_WORKGROUP`. Then start the Flask development server.
+Configure AWS credentials and set `AWS_REGION`, `BEDROCK_MODEL_ID` and `TUG_ATHENA_WORKGROUP`. Then start the Flask development server.
 
 ```sh
 python -m flask --app tug.app run --port 8080
+```
+
+### Tables
+
+Tug learns its Athena tables from `protocol/json-schema`: every dataset in `datasets.json` with an `athena` section, with its columns, key, partitions and what its rows mean. It reads the protocol from `../protocol/json-schema` in a checkout, or from `TUG_PROTOCOL_DIR`, which the image sets. Tug refuses to start unless the protocol fully describes each table.
+
+Before each answer, Tug checks every table in Glue. If a table is missing, has other columns or types, or is not published with the partition period that `datasets.json` gives, Tug stops and returns 503 with the differences. Run `floorist publish-manifests` for a deployed table that is not published yet.
+
+Build the image from the repository root, so it gets the protocol too:
+
+```sh
+docker build -f tug/Dockerfile .
 ```
 
 ### Call deployed bedrock AgentCore runtime form CLI

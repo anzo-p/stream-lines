@@ -4,7 +4,7 @@ from collections.abc import Callable
 from datetime import date
 from typing import Any
 
-from .partitions import BarPartitions
+from ...partitions import Partitions
 from .queries import CATALOG, MAX_ROWS, latest_regular_bar_vwap_sql, read_only_sql
 
 MAX_RESULT_BYTES = 24_000
@@ -55,7 +55,7 @@ class Bars:
         sql: object,
         *,
         execute: Callable[..., dict[str, Any]],
-        partitions: BarPartitions | None = None,
+        partitions: Partitions | None = None,
     ) -> dict[str, Any]:
         validated_sql = read_only_sql(sql, self.database, self.table, partitions=partitions)
         return execute(

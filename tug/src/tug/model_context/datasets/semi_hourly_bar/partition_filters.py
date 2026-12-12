@@ -6,8 +6,8 @@ from typing import cast
 from sqlglot import exp
 from sqlglot.optimizer.scope import Scope, find_all_in_scope
 
-from .date_predicates import TIMESTAMP, column_reference, date_bounds, is_date_filter
-from .partitions import PARTITION_KEY, BarPartitions
+from ...partitions import Partitions
+from .date_predicates import PARTITION_KEY, TIMESTAMP, column_reference, date_bounds, is_date_filter
 
 FILTER_HINT = (
     "For every bars scan in this dated query, put literal DATE or UTC TIMESTAMP bounds "
@@ -17,7 +17,7 @@ FILTER_HINT = (
 
 
 def enforce_partition_filters(
-    scopes: list[tuple[Scope, dict[str, exp.Table]]], partitions: BarPartitions
+    scopes: list[tuple[Scope, dict[str, exp.Table]]], partitions: Partitions
 ) -> None:
     # Recognize simple aliases of the timestamp in outer WHERE clauses as well.
     timestamp_names = {TIMESTAMP}

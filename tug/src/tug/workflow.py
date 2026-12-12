@@ -8,15 +8,17 @@ from typing import Any
 from .aws.athena import Athena
 from .aws.bedrock import Bedrock, BedrockModel, ToolCall, _Conversation
 from .aws.code_interpreter import CodeInterpreter
-from .aws.glue import get_table_metadata
+from .aws.glue import get_tables
 from .aws.guardrails import PROMPT_INJECTION, Guardrails, GuardrailUnavailable
 from .deadline import require_time_remaining
 from .invocation import Invocation
+from .model_context.catalog import Catalog
 from .model_context.context import market_data_context
 from .model_context.datasets.semi_hourly_bar.operations import Bars
-from .model_context.datasets.semi_hourly_bar.partitions import BarPartitions
 from .model_context.datasets.semi_hourly_bar.queries import MAX_ROWS
 from .model_context.instructions import FINAL_ANSWER, PYTHON_AFTER_SQL_LIMIT
+from .model_context.partitions import Partitions
+from .model_context.publication import published_partitions
 from .model_context.tools import (
     LATEST_VWAP_TOOL,
     QUERY_BARS_TOOL,
@@ -48,6 +50,7 @@ class MarketDataWorkflow:
         guardrail_threshold: float,
         max_query_attempts: int,
         max_model_turns: int,
+        catalog: Catalog,
         bars: Bars,
         logger: Logger,
         interpreter: CodeInterpreter | None = None,
@@ -58,6 +61,8 @@ class MarketDataWorkflow:
             raise ValueError("TUG_MAX_QUERY_ATTEMPTS must be at least 1.")
         if max_model_turns < 2:
             raise ValueError("TUG_MAX_MODEL_TURNS must be at least 2.")
+        if bars.database != catalog.database or bars.table not in {t.name for t in catalog.tables}:
+            raise ValueError(f"{bars.database}.{bars.table} is not a catalog table.")
         self.athena = athena
         self.glue = glue
         self.bedrock = bedrock
@@ -65,6 +70,7 @@ class MarketDataWorkflow:
         self.guardrail_threshold = guardrail_threshold
         self.max_query_attempts = max_query_attempts
         self.max_model_turns = max_model_turns
+        self.catalog = catalog
         self.bars = bars
         self.logger = logger
         self.interpreter = interpreter
@@ -86,7 +92,7 @@ class MarketDataWorkflow:
     def _execute_athena_tool(
         self,
         tool: ToolCall,
-        partitions: BarPartitions | None,
+        partitions: Partitions | None,
         deadline: float,
         invocation: Invocation,
     ) -> dict[str, Any]:
@@ -105,7 +111,7 @@ class MarketDataWorkflow:
         self,
         calls: Sequence[ToolCall],
         state: _ResearchState,
-        partitions: BarPartitions | None,
+        partitions: Partitions | None,
         deadline: float,
         invocation: Invocation,
     ) -> list[tuple[str, dict[str, Any]]]:
@@ -141,7 +147,7 @@ class MarketDataWorkflow:
     def _latest_vwap(
         self,
         tool: ToolCall,
-        partitions: BarPartitions | None,
+        partitions: Partitions | None,
         deadline: float,
         invocation: Invocation,
     ) -> tuple[str, dict[str, Any]]:
@@ -242,7 +248,7 @@ class MarketDataWorkflow:
         self,
         tool: ToolCall,
         state: _ResearchState,
-        partitions: BarPartitions | None,
+        partitions: Partitions | None,
         deadline: float,
         invocation: Invocation,
     ) -> dict[str, Any]:
@@ -270,7 +276,7 @@ class MarketDataWorkflow:
     def _run_research(
         self,
         conversation: _Conversation,
-        partitions: BarPartitions | None,
+        partitions: Partitions | None,
         deadline: float,
         invocation: Invocation,
     ) -> tuple[str, dict[str, Any]]:
@@ -343,9 +349,16 @@ class MarketDataWorkflow:
 
     def _start_conversation(
         self, prompt: str, invocation: Invocation, *, model: BedrockModel
-    ) -> tuple[_Conversation, BarPartitions | None]:
+    ) -> tuple[_Conversation, Partitions]:
         with invocation.measure("glue"):
-            columns, partitions = get_table_metadata(self.glue, self.bars.database, self.bars.table)
+            glue_tables = get_tables(
+                self.glue, self.catalog.database, [table.name for table in self.catalog.tables]
+            )
+        # Raises CatalogMismatch when Glue disagrees with the protocol.
+        partitions = published_partitions(self.catalog, glue_tables)[self.bars.table]
+        table = self.catalog.table(self.bars.table)
+        columns = [(column.name, column.glue_type) for column in table.columns]
+        columns.append((table.partition_key, "string"))
         instructions = market_data_context(
             self.table_name,
             columns,

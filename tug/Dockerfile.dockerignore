@@ -1,0 +1,11 @@
+**
+!tug/
+!tug/pyproject.toml
+!tug/readme.md
+!tug/src/
+!tug/src/**
+!protocol/
+!protocol/json-schema/
+!protocol/json-schema/*.json
+**/__pycache__
+**/*.egg-info

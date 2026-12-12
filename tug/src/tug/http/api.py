@@ -11,6 +11,7 @@ from ..aws.bedrock import BedrockModel, ModelUnavailable
 from ..aws.guardrails import GuardrailUnavailable
 from ..deadline import REQUEST_TIMEOUT, AnswerWorkers, RequestDeadlineExceeded
 from ..invocation import Invocation, invocation_logger
+from ..model_context.publication import CatalogMismatch
 from .validation import INVALID_PROMPT, MAX_BODY_BYTES, read_prompt
 
 
@@ -64,6 +65,12 @@ def register_routes(
                 "Bedrock model unavailable (request_id=%s, code=%s)", invocation.request_id, error
             )
             return {"code": "model_unavailable"}
+        except CatalogMismatch as error:
+            invocation.outcome = "catalog_mismatch"
+            app.logger.error(
+                "Glue disagrees with the protocol (request_id=%s): %s", invocation.request_id, error
+            )
+            return {"error": f"Glue disagrees with the protocol, so Tug stopped. {error}"}, 503
         except GuardrailUnavailable:
             invocation.outcome = "guardrail_unavailable"
             return {"error": "Prompt screening is temporarily unavailable. Try again shortly."}, 503

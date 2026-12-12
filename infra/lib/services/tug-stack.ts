@@ -12,7 +12,7 @@ interface TugStackProps extends cdk.NestedStackProps {
   appBucket: s3.IBucket;
   parquetPrefix: string;
   databaseName: string;
-  tableName: string;
+  allProtocolDatasetsGlueTables: string[];
   workgroupName: string;
 }
 
@@ -22,7 +22,13 @@ export class TugStack extends cdk.NestedStack {
   constructor(scope: Construct, id: string, props: TugStackProps) {
     super(scope, id, props);
 
-    const { appBucket: bucket, parquetPrefix: prefix, databaseName, tableName, workgroupName } = props;
+    const {
+      appBucket: bucket,
+      parquetPrefix: prefix,
+      databaseName,
+      allProtocolDatasetsGlueTables,
+      workgroupName
+    } = props;
     const modelId = 'amazon.nova-lite-v1:0';
     const modelProfiles = {
       astra: { model_id: 'global.openai.gpt-6.2-astra', max_tokens: 8192 },
@@ -39,9 +45,23 @@ export class TugStack extends cdk.NestedStack {
       networkConfiguration: { networkMode: 'SANDBOX' }
     });
 
+    // The build context is the repository root, so the image also gets protocol/json-schema.
+    // Keep this in step with tug/Dockerfile.dockerignore.
     const image = new ecrAssets.DockerImageAsset(this, 'AgentImage', {
-      directory: path.join(__dirname, '../../../tug'),
-      exclude: ['__pycache__', '**/__pycache__'],
+      directory: path.join(__dirname, '../../..'),
+      file: 'tug/Dockerfile',
+      ignoreMode: cdk.IgnoreMode.DOCKER,
+      exclude: [
+        '**',
+        '!tug/Dockerfile',
+        '!tug/Dockerfile.dockerignore',
+        '!tug/pyproject.toml',
+        '!tug/readme.md',
+        '!tug/src/**',
+        '!protocol/json-schema/*.json',
+        '**/__pycache__',
+        '**/*.egg-info'
+      ],
       platform: ecrAssets.Platform.LINUX_ARM64
     });
 
@@ -69,10 +89,8 @@ export class TugStack extends cdk.NestedStack {
       conditions: { StringEquals: { 'aws:RequestedRegion': this.region } }
     });
 
-    // Floorist's archive root for the table.
-    const archive = prefix + '/' + tableName;
-    const snapshots = archive + '/snapshots';
-    const releases = archive + '/releases';
+    // Floorist's archive root for each table.
+    const archives = allProtocolDatasetsGlueTables.map((tableName) => prefix + '/' + tableName);
     const results = prefix + '/athena-results';
     const logGroups = this.formatArn({
       service: 'logs',
@@ -143,7 +161,9 @@ export class TugStack extends cdk.NestedStack {
         resources: [
           this.formatArn({ service: 'glue', resource: 'catalog' }),
           this.formatArn({ service: 'glue', resource: 'database', resourceName: databaseName }),
-          this.formatArn({ service: 'glue', resource: 'table', resourceName: databaseName + '/' + tableName })
+          ...allProtocolDatasetsGlueTables.map((tableName) =>
+            this.formatArn({ service: 'glue', resource: 'table', resourceName: databaseName + '/' + tableName })
+          )
         ]
       },
       {
@@ -154,16 +174,16 @@ export class TugStack extends cdk.NestedStack {
         actions: ['s3:ListBucket'],
         resources: [bucket.bucketArn],
         conditions: {
-          StringLike: { 's3:prefix': [archive, archive + '/*', results + '*'] }
+          StringLike: { 's3:prefix': [...archives.flatMap((archive) => [archive, archive + '/*']), results + '*'] }
         }
       },
       {
         actions: ['s3:GetObject'],
-        resources: [
+        resources: archives.flatMap((archive) => [
           bucket.arnForObjects(archive + '/manifest.txt'),
-          bucket.arnForObjects(snapshots + '/*/partition_start=*/manifest.txt'),
-          bucket.arnForObjects(releases + '/*/partition_start=*/*.parquet')
-        ]
+          bucket.arnForObjects(archive + '/snapshots/*/partition_start=*/manifest.txt'),
+          bucket.arnForObjects(archive + '/releases/*/partition_start=*/*.parquet')
+        ])
       },
       {
         actions: ['s3:GetObject', 's3:PutObject', 's3:AbortMultipartUpload', 's3:ListMultipartUploadParts'],
@@ -188,8 +208,6 @@ export class TugStack extends cdk.NestedStack {
       environmentVariables: {
         AWS_REGION: this.region,
         BEDROCK_MODEL_ID: modelId,
-        TUG_ATHENA_DATABASE: databaseName,
-        TUG_ATHENA_TABLE: tableName,
         TUG_ATHENA_WORKGROUP: workgroupName,
         TUG_BEDROCK_MODELS: JSON.stringify(modelProfiles),
         TUG_CODE_INTERPRETER_ID: interpreter.attrCodeInterpreterId,
