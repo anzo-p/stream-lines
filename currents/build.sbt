@@ -43,3 +43,6 @@ libraryDependencies ++= Seq(
   "org.apache.flink" % "flink-test-utils" % apacheFlinkVersion % Test,
   "org.scalatest"    %% "scalatest"       % "3.2.18"           % "test"
 )
+
+// the shared contract, for DatasetContractSpec
+Test / unmanagedResourceDirectories += baseDirectory.value.getParentFile / "protocol" / "json-schema"

@@ -17,8 +17,13 @@ dev = [
   "boto3-stubs[essential]",
   "mypy",
   "pandas-stubs",
+  "pytest",
   "ruff",
 ]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
 
 [tool.mypy]
 exclude = ["(^venv/|^\\.venv/)", "build/", "dist/"]
