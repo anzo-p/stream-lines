@@ -50,12 +50,15 @@ class IndexMemberRepository(
                 "measurement" to this.series.code.toAttrib(),
                 "indexValueWhenIntroduced" to this.indexValueWhenIntroduced.toAttrib(),
                 "introductionPrice" to this.introductionPrice.toAttrib(),
-                "prevDayData" to AttributeValue.builder().m(
-                    mapOf(
-                        "date" to this.prevDayData.date.toAttrib(),
-                        "avgPrice" to this.prevDayData.avgPrice.toAttrib()
-                    )
-                ).build()
+            ) + listOfNotNull(
+                this.prevDayData?.let { prevDay ->
+                    "prevDayData" to AttributeValue.builder().m(
+                        mapOf(
+                            "date" to prevDay.date.toAttrib(),
+                            "avgPrice" to prevDay.avgPrice.toAttrib()
+                        )
+                    ).build()
+                }
             )
         ).build()
 
@@ -74,7 +77,7 @@ class IndexMemberRepository(
             .toMutableMap()
 
     private fun attribToMemberSecurity(attribs: AttribMap): IndexMember {
-        val prevDayData = attribs["prevDayData"].toMapOrDefault().let {
+        val prevDayData = attribs["prevDayData"]?.m()?.let {
             PrevDayData(
                 date = LocalDate.parse(it["date"].toStringOrDefault()),
                 avgPrice = it["avgPrice"].toDoubleOrDefault()

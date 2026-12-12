@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:stream-lines:market-data:price-change:v1",
   "title": "Security Price Change",
-  "description": "Daily prices of one security, or of the index itself, normalized to an equally weighted index. A member joins on its first day with trades: its prices are divided by its VWAP that day and multiplied by the index value at that time. This factor stays fixed, so ratios and returns between one security's rows equal those of its actual prices, while the levels are not prices in currency. Members are never removed or rebalanced, so their weights drift with their prices. The dataset entry defines whether extended trading hours are included.",
+  "description": "Daily prices of one security, or of the index itself, normalized to an equally weighted index. A member joins on its first day with trades: its prices are divided by its VWAP that day and multiplied by the index value at that time. This factor stays fixed, so ratios and returns between one security's rows equal those of its actual prices, while the levels are not prices in currency. Members are never removed. The index is rebalanced daily, so every member weighs the same in each day's index change. The dataset entry defines whether extended trading hours are included.",
   "type": "object",
   "properties": {
     "marketTimestamp": {
@@ -47,7 +47,7 @@
     },
     "prevPriceChangeAvg": {
       "type": "number",
-      "description": "priceChangeAvg of the same security on its previous day with trades; on the day it joined, that day's own. For the index row, the mean over that day's members, so priceChangeAvg / prevPriceChangeAvg - 1 is the index change over an unchanged member set."
+      "description": "priceChangeAvg of the same security on its previous day with trades; on the day it joined, that day's own. For the index row, the previous index value, so priceChangeAvg / prevPriceChangeAvg - 1 is the day's index change."
     },
     "totalTradingValue": {
       "type": "number",

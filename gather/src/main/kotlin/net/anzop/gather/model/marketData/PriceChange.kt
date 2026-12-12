@@ -62,9 +62,22 @@ fun PriceChange.exp(): PriceChange =
         totalTradingValue = totalTradingValue
 )
 
-fun Collection<PriceChange>.mean(): PriceChange =
-    this.reduce { acc, priceChange -> acc + priceChange }
-        .div(this.size.toDouble())
+fun Collection<PriceChange>.dailyRebalancedIndex(previousIndexValue: Double): PriceChange {
+    require(isNotEmpty()) { "An index row needs at least one member row" }
+
+    fun meanChange(price: (PriceChange) -> Double): Double =
+        previousIndexValue * map { price(it) / it.prevPriceChangeAvg }.average()
+
+    return first().copy(
+        priceChangeOpen = meanChange { it.priceChangeOpen },
+        priceChangeClose = meanChange { it.priceChangeClose },
+        priceChangeHigh = meanChange { it.priceChangeHigh },
+        priceChangeLow = meanChange { it.priceChangeLow },
+        priceChangeAvg = meanChange { it.priceChangeAvg },
+        prevPriceChangeAvg = previousIndexValue,
+        totalTradingValue = sumOf { it.totalTradingValue },
+    )
+}
 
 fun Collection<PriceChange>.geometricMean(): PriceChange =
     this.map { it.ln() }

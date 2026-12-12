@@ -27,10 +27,7 @@ class IndexMemberCreator(
                     series = series,
                     indexValueWhenIntroduced = indexValueAtInclusion,
                     introductionPrice = it.volumeWeightedAvgPrice,
-                    prevDayData = PrevDayData(
-                        date = inclusionDate,
-                        avgPrice = it.volumeWeightedAvgPrice
-                    )
+                    prevDayData = null
                 )
             }
 

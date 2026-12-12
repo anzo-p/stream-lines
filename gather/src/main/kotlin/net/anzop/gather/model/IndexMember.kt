@@ -15,5 +15,5 @@ data class IndexMember (
     val series: IndexSeries,
     val indexValueWhenIntroduced: Double,
     val introductionPrice: Double,
-    val prevDayData: PrevDayData
+    val prevDayData: PrevDayData?
 )

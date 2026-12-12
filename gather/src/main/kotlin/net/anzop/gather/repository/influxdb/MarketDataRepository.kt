@@ -20,6 +20,7 @@ import net.anzop.gather.model.marketData.Dataset
 import net.anzop.gather.model.marketData.Datasets
 import net.anzop.gather.model.marketData.IndexSeries
 import net.anzop.gather.model.marketData.MarketData
+import net.anzop.gather.model.marketData.PriceChange
 import org.springframework.stereotype.Repository
 
 /** The only entry point to InfluxDB. Flux queries, points and raw measurement names stay private. */
@@ -81,12 +82,12 @@ class MarketDataRepository(
         )
     }
 
-    fun getIndexValueAt(series: IndexSeries, date: LocalDate): Double? =
-        firstRow(
-            dataset = series.index,
+    fun latestIndexRowBefore(series: IndexSeries, date: LocalDate): PriceChange? =
+        latestTime(
+            measurement = series.index.measurement,
             ticker = INDEX_TICKER,
-            since = date.toInstant(),
-        )?.priceChangeAvg
+            earlierThan = date.toInstant(),
+        )?.let { ts -> rowAt(series.index, INDEX_TICKER, ts) }
 
     fun <T : MarketData> rollUp(
         dataset: Dataset<T>,
@@ -108,25 +109,15 @@ class MarketDataRepository(
         return InfluxCodec.fromTables(dataset, runQuery(q.toString()))
     }
 
-    private fun <T : MarketData> firstRow(
-        dataset: Dataset<T>,
-        ticker: String,
-        since: Instant? = null,
-    ): T? =
-        firstTime(
+    private fun <T : MarketData> rowAt(dataset: Dataset<T>, ticker: String, ts: Instant): T {
+        val q = baseFlux(
             measurement = dataset.measurement,
             ticker = ticker,
-            since ?: Instant.ofEpochMilli(0L)
-        )
-            ?.let { ts ->
-                val q = baseFlux(
-                    measurement = dataset.measurement,
-                    ticker = ticker,
-                    start = ts
-                ).filter(Restrictions.time().equal(ts))
+            start = ts
+        ).filter(Restrictions.time().equal(ts))
 
-                InfluxCodec.fromTables(dataset, runQuery(q.toString())).first()
-            }
+        return InfluxCodec.fromTables(dataset, runQuery(q.toString())).first()
+    }
 
     private fun firstTime(
         measurement: String,

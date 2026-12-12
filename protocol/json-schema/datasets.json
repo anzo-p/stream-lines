@@ -277,7 +277,7 @@
     "index-daily-change-regular-hours": {
       "schema": "price-change.v1.schema.json",
       "aggregationPeriod": "P1D",
-      "grain": "One daily value of the equally weighted index, as the arithmetic mean of its member price changes. Ticker and company are INDEX.",
+      "grain": "One daily value of the equally weighted index, rebalanced daily: each day it moves by the mean change of its members. Ticker and company are INDEX.",
       "timestampSemantics": "UTC midnight at the start of the index date.",
       "regularTradingHoursSemantics": "Regular trading hours only.",
       "key": [
@@ -291,7 +291,7 @@
           "on": [
             "marketTimestamp"
           ],
-          "description": "Each row is the mean of the member rows of the same date, field by field, except totalTradingValue, which is their sum."
+          "description": "Each price field is the previous index value times the mean over the same date's member rows of that field / prevPriceChangeAvg, so every member weighs the same. A member counts from its second day. totalTradingValue is the sum over all member rows."
         }
       },
       "influx": {
@@ -403,7 +403,7 @@
     "index-daily-change-extended-hours": {
       "schema": "price-change.v1.schema.json",
       "aggregationPeriod": "P1D",
-      "grain": "One daily value of the equally weighted index, as the arithmetic mean of its member price changes. Ticker and company are INDEX.",
+      "grain": "One daily value of the equally weighted index, rebalanced daily: each day it moves by the mean change of its members. Ticker and company are INDEX.",
       "timestampSemantics": "UTC midnight at the start of the index date.",
       "regularTradingHoursSemantics": "Includes extended trading hours.",
       "key": [
@@ -417,7 +417,7 @@
           "on": [
             "marketTimestamp"
           ],
-          "description": "Each row is the mean of the member rows of the same date, field by field, except totalTradingValue, which is their sum."
+          "description": "Each price field is the previous index value times the mean over the same date's member rows of that field / prevPriceChangeAvg, so every member weighs the same. A member counts from its second day. totalTradingValue is the sum over all member rows."
         }
       },
       "influx": {

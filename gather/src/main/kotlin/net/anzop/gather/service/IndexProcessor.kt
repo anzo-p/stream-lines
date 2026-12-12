@@ -5,14 +5,14 @@ import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import net.anzop.gather.config.AlpacaProps
 import net.anzop.gather.helpers.date.generateWeekdayRange
-import net.anzop.gather.helpers.date.getPreviousBankDay
 import net.anzop.gather.helpers.date.toInstant
 import net.anzop.gather.helpers.date.toLocalDate
 import net.anzop.gather.model.MutableIndexMembers
+import net.anzop.gather.model.PrevDayData
 import net.anzop.gather.model.marketData.BarData
 import net.anzop.gather.model.marketData.IndexSeries
 import net.anzop.gather.model.marketData.PriceChange
-import net.anzop.gather.model.marketData.mean
+import net.anzop.gather.model.marketData.dailyRebalancedIndex
 import net.anzop.gather.repository.dynamodb.IndexMemberRepository
 import net.anzop.gather.repository.dynamodb.IndexStaleRepository
 import net.anzop.gather.repository.influxdb.MarketDataRepository
@@ -50,16 +50,16 @@ class IndexProcessor(
         )
         logger.info("Processing index for ${series.code} from $startDate for ${processingPeriod.size} days")
 
+        val previousIndexRow = marketDataRepository.latestIndexRowBefore(series, startDate)
         val securities = indexMemberRepository
             .getMemberSecurities(series)
             .toMutableMap()
+        startFromPreviousIndexDay(series, securities, previousIndexRow?.marketTimestamp?.toLocalDate())
 
-        val initialIndexValue = marketDataRepository
-            .getIndexValueAt(series, startDate)
-            ?: 1.0
+        val initialIndexValue = previousIndexRow?.priceChangeAvg ?: 1.0
         logger.info("Starting Index Value is: $initialIndexValue")
 
-        val latestIndexValue = processPeriod(
+        val latestIndexValue = foldPeriod(
             series = series,
             period = processingPeriod,
             securities = securities,
@@ -89,39 +89,31 @@ class IndexProcessor(
             )
         }
 
-    private fun processPeriod(
+    // A stored price from after the previous index day belongs to a run that this one recomputes.
+    private fun startFromPreviousIndexDay(
         series: IndexSeries,
-        period: List<LocalDate>,
         securities: MutableIndexMembers,
-        initIndexValue: Double
-    ): Double {
-        val initialDay = period
-            .first()
-            .getPreviousBankDay()
-
-        val initialPrices = marketDataRepository
-            .dailyBars(
-                date = initialDay,
-                onlyRegularTradingHours = series.regularHours
-            )
+        previousIndexDay: LocalDate?
+    ) {
+        val previousPrices = previousIndexDay
+            ?.let { marketDataRepository.dailyBars(date = it, onlyRegularTradingHours = series.regularHours) }
+            .orEmpty()
             .associate { it.ticker to it.volumeWeightedAvgPrice }
 
-        return foldPeriod(
-            series = series,
-            period = period,
-            securities = securities,
-            initDay = initialDay,
-            initPrices = initialPrices,
-            initIndexValue = initIndexValue
-        )
+        securities.replaceAll { ticker, member ->
+            val previousDay = previousIndexDay?.let { day ->
+                previousPrices[ticker]
+                    ?.let { PrevDayData(date = day, avgPrice = it) }
+                    ?: member.prevDayData?.takeIf { it.date.isBefore(day) }
+            }
+            member.copy(prevDayData = previousDay)
+        }
     }
 
     private fun foldPeriod(
         series: IndexSeries,
         period: List<LocalDate>,
         securities: MutableIndexMembers,
-        initDay: LocalDate,
-        initPrices: Map<String, Double>,
         initIndexValue: Double
     ): Double =
         period.fold(initIndexValue) { currIndexValue, date ->
@@ -143,28 +135,15 @@ class IndexProcessor(
                         indexValueAtInclusion = currIndexValue
                     )
                 }
-
-                if (date == period.first()) {
-                    securities.keys.forEach { ticker ->
-                        val existingMember = requireNotNull(securities[ticker]) {
-                            "IndexMember entry for ticker $ticker is missing"
-                        }
-
-                        securities[ticker] = indexMemberCreator.updatePrevDay(
-                            indexMember = existingMember,
-                            prevDayDate = initDay,
-                            prevDayAvgPrice = initPrices[ticker] ?: bar.volumeWeightedAvgPrice
-                        )
-                    }
-                }
             }
 
+            val tickersWithPreviousDay = securities.filterValues { it.prevDayData != null }.keys
             val priceChanges = processBars(series, securities, bars, date)
 
             marketDataRepository.saveAsync(series.members, priceChanges)
             //asyncRecordsToInsert.addAll(priceChanges)
 
-            resolveIndexValue(series, priceChanges, currIndexValue)
+            resolveIndexValue(series, priceChanges, tickersWithPreviousDay, currIndexValue)
         }
 
     private fun processBars(
@@ -199,7 +178,7 @@ class IndexProcessor(
                     priceChangeHigh = normalize(bar.highPrice),
                     priceChangeLow = normalize(bar.lowPrice),
                     priceChangeAvg = normalize(bar.volumeWeightedAvgPrice),
-                    prevPriceChangeAvg = normalize(entry.prevDayData.avgPrice),
+                    prevPriceChangeAvg = normalize(entry.prevDayData?.avgPrice ?: bar.volumeWeightedAvgPrice),
                     totalTradingValue = bar.totalTradingValue
                 )
             }
@@ -208,20 +187,30 @@ class IndexProcessor(
     private fun resolveIndexValue(
         series: IndexSeries,
         priceChanges: List<PriceChange>,
+        tickersWithPreviousDay: Set<String>,
         indexValue: Double
     ): Double =
         priceChanges.takeIf { it.isNotEmpty() }
-            ?.let { createIndex(series, it) }
+            ?.let { createIndex(series, it, tickersWithPreviousDay, indexValue) }
             ?.priceChangeAvg
             ?: indexValue
 
-    private fun createIndex(series: IndexSeries, priceChanges: List<PriceChange>): PriceChange {
+    private fun createIndex(
+        series: IndexSeries,
+        priceChanges: List<PriceChange>,
+        tickersWithPreviousDay: Set<String>,
+        previousIndexValue: Double
+    ): PriceChange {
+        // A member's first day has no change, so it counts from its second day. On the index's own first day all count.
         val indexBar = priceChanges
-            .mean()
+            .filter { it.ticker in tickersWithPreviousDay }
+            .ifEmpty { priceChanges }
+            .dailyRebalancedIndex(previousIndexValue)
             .copy(
                 regularTradingHours = series.regularHours,
                 company = "INDEX",
-                ticker = "INDEX"
+                ticker = "INDEX",
+                totalTradingValue = priceChanges.sumOf { it.totalTradingValue }
             )
 
         marketDataRepository.saveAsync(series.index, listOf(indexBar))
