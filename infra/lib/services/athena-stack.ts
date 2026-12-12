@@ -9,82 +9,34 @@ import { Construct } from 'constructs';
 
 const protocolDirectory = join(__dirname, '../../../protocol/json-schema');
 
-type Dataset = {
-  schema: string;
-  grain: string;
-  timestampSemantics?: string;
-  regularTradingHoursSemantics?: string;
-  athena?: {
-    table: string;
-    columns: Array<{ property: string; name: string; glueType: string }>;
-  };
-};
+/** The writers that may own a Glue table, by the athena.owner value in datasets.json. */
+const glueTableOwners = ['floorist'] as const;
+type GlueTableOwner = (typeof glueTableOwners)[number];
 
-type TableMetadata = {
-  datasetId: string;
-  name: string;
-  description: string;
-  columns: glue.CfnTable.ColumnProperty[];
-};
-
-/** One Glue table for each dataset with an athena section in datasets.json. */
-function jsonSchemaBasedTables(): TableMetadata[] {
+/** The Glue table of each dataset with an athena section in datasets.json, and the writer that creates it. */
+function protocolGlueTables(): Array<{ name: string; owner: GlueTableOwner }> {
   const registry = JSON.parse(readFileSync(join(protocolDirectory, 'datasets.json'), 'utf8')) as {
-    datasets: Record<string, Dataset>;
+    datasets: Record<string, { athena?: { table: string; owner?: string } }>;
   };
-  const tables = Object.entries(registry.datasets).flatMap(([datasetId, dataset]) =>
-    dataset.athena ? [tableMetadata(datasetId, dataset, dataset.athena)] : []
-  );
+  const tables = Object.entries(registry.datasets).flatMap(([datasetId, { athena }]) => {
+    if (!athena) {
+      return [];
+    }
+    if (!/^[a-z0-9_]+$/.test(athena.table)) {
+      throw new Error(`athena.table ${athena.table} must use lowercase letters, digits and underscores`);
+    }
+    const owner = glueTableOwners.find((known) => known === athena.owner);
+    if (!owner) {
+      throw new Error(
+        `athena.owner of ${datasetId} must be one of ${glueTableOwners.join(', ')}, not ${athena.owner ?? 'missing'}`
+      );
+    }
+    return [{ name: athena.table, owner }];
+  });
   if (tables.length === 0) {
     throw new Error('datasets.json has no dataset with an athena section');
   }
   return tables;
-}
-
-function tableMetadata(datasetId: string, dataset: Dataset, athena: NonNullable<Dataset['athena']>): TableMetadata {
-  const schema = JSON.parse(readFileSync(join(protocolDirectory, dataset.schema), 'utf8')) as {
-    description?: string;
-    properties: Record<string, { description?: string } | undefined>;
-    required: string[];
-  };
-  if (!schema.description?.trim()) {
-    throw new Error(`${dataset.schema} must define a description for the Athena table`);
-  }
-  const mappedProperties = new Set(athena.columns.map((column) => column.property));
-  for (const property of schema.required) {
-    if (!mappedProperties.has(property)) {
-      throw new Error(`datasets.json has no Athena column for required property ${property} in ${datasetId}`);
-    }
-  }
-
-  const datasetNotes: Partial<Record<string, string>> = {
-    marketTimestamp: dataset.timestampSemantics,
-    regularTradingHours: dataset.regularTradingHoursSemantics
-  };
-  const columns = athena.columns.map(({ property, name, glueType }): glue.CfnTable.ColumnProperty => {
-    const description = schema.properties[property]?.description;
-    if (!description?.trim()) {
-      throw new Error(`${dataset.schema} must describe property ${property} for Athena column ${name}`);
-    }
-    const comment = [description, datasetNotes[property]].filter(Boolean).join(' ').trim().replace(/\s+/g, ' ');
-    if (Buffer.byteLength(comment, 'utf8') > 255) {
-      throw new Error(`Glue column comment for ${athena.table}.${name} exceeds 255 bytes`);
-    }
-    return { name, type: glueType, comment };
-  });
-  const description = `${dataset.grain} ${schema.description}`;
-  if (Buffer.byteLength(description, 'utf8') > 2048) {
-    throw new Error(`Glue table description for ${athena.table} exceeds 2048 bytes`);
-  }
-  return { datasetId, name: athena.table, description, columns };
-}
-
-/** securities_semi_hourly_prices -> SecuritiesSemiHourlyPrices */
-function pascalCase(name: string): string {
-  return name
-    .split('_')
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join('');
 }
 
 export type AthenaStackProps = cdk.NestedStackProps & {
@@ -118,54 +70,33 @@ export class AthenaStack extends cdk.NestedStack {
       }
     });
 
-    // Floorist takes over each table's location and projection once it publishes a snapshot.
-    const tables = jsonSchemaBasedTables().map(({ name, description, columns }) => {
-      const table = new glue.CfnTable(this, `${pascalCase(name)}Table`, {
-        catalogId: this.account,
-        databaseName: database.ref,
-        tableInput: {
-          name,
-          description,
-          tableType: 'EXTERNAL_TABLE',
-          parameters: { classification: 'parquet' },
-          partitionKeys: [],
-          storageDescriptor: {
-            // Floorist's archive root for the dataset: {prefix}/{table}/.
-            location: appBucket.s3UrlForObject(`${prefix}/${name}/`),
-            inputFormat: 'org.apache.hadoop.hive.ql.io.SymlinkTextInputFormat',
-            outputFormat: 'org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat',
-            serdeInfo: {
-              serializationLibrary: 'org.apache.hadoop.hive.ql.io.parquet.serde.ParquetHiveSerDe'
-            },
-            columns
-          }
-        }
-      });
-      return { name: table.ref, archive: `${prefix}/${table.ref}` };
-    });
+    const protocolTables = protocolGlueTables();
+    const flooristTables = protocolTables
+      .filter(({ owner }) => owner === 'floorist')
+      .map(({ name }) => ({ name, archive: `${prefix}/${name}` }));
 
     const publisher = new iam.ManagedPolicy(this, 'ManifestPublisherPolicy', {
-      description: 'Allows Floorist to publish the Athena partition manifest snapshots',
+      description: 'Allows Floorist to write the protocol Glue tables and publish their partition manifest snapshots',
       statements: [
         new iam.PolicyStatement({
           actions: ['s3:GetObject'],
-          resources: tables.flatMap(({ archive }) => [
+          resources: flooristTables.flatMap(({ archive }) => [
             appBucket.arnForObjects(`${archive}/manifest.txt`),
             appBucket.arnForObjects(`${archive}/state/*.json`)
           ])
         }),
         new iam.PolicyStatement({
           actions: ['s3:GetObject', 's3:PutObject'],
-          resources: tables.map(({ archive }) =>
+          resources: flooristTables.map(({ archive }) =>
             appBucket.arnForObjects(`${archive}/snapshots/*/partition_start=*/manifest.txt`)
           )
         }),
         new iam.PolicyStatement({
-          actions: ['glue:GetTable', 'glue:UpdateTable'],
+          actions: ['glue:GetTable', 'glue:CreateTable', 'glue:UpdateTable'],
           resources: [
             this.formatArn({ service: 'glue', resource: 'catalog' }),
             this.formatArn({ service: 'glue', resource: 'database', resourceName: database.ref }),
-            ...tables.map(({ name }) =>
+            ...flooristTables.map(({ name }) =>
               this.formatArn({ service: 'glue', resource: 'table', resourceName: `${database.ref}/${name}` })
             )
           ]
@@ -188,7 +119,7 @@ export class AthenaStack extends cdk.NestedStack {
     });
 
     this.databaseName = database.ref;
-    this.allProtocolDatasetsGlueTables = tables.map(({ name }) => name);
+    this.allProtocolDatasetsGlueTables = protocolTables.map(({ name }) => name);
     this.manifestPublisherPolicyArn = publisher.managedPolicyArn;
     this.workgroupName = workgroup.ref;
   }

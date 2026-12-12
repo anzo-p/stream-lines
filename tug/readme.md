@@ -26,7 +26,7 @@ python -m flask --app tug.app run --port 8080
 
 Tug learns its Athena tables from `protocol/json-schema`: every dataset in `datasets.json` with an `athena` section, with its columns, key, partitions and what its rows mean. It reads the protocol from `../protocol/json-schema` in a checkout, or from `TUG_PROTOCOL_DIR`, which the image sets. Tug refuses to start unless the protocol fully describes each table.
 
-Before each answer, Tug checks every table in Glue. If a table is missing, has other columns or types, or is not published with the partition period that `datasets.json` gives, Tug stops and returns 503 with the differences. Run `floorist publish-manifests` for a deployed table that is not published yet.
+Before each answer, Tug checks every table in Glue. If a table is missing, has other columns or types, or is not published with the partition period that `datasets.json` gives, Tug stops and returns 503 with the differences. The writer named in each table's `athena.owner`, today floorist, creates and publishes it. Run `floorist publish-manifests` for a table that is missing or not published yet.
 
 Build the image from the repository root, so it gets the protocol too:
 

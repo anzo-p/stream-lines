@@ -31,7 +31,7 @@ def published_partitions(
 
 def _published(table: Table, name: str, glue: Mapping[str, Any] | None) -> Partitions:
     if glue is None:
-        raise CatalogMismatch(f"Glue has no table {name}.")
+        raise CatalogMismatch(f"Glue has no table {name}. Publish it with {table.owner}.")
 
     glue_columns = {
         column.get("Name"): str(column.get("Type")).lower()
@@ -60,7 +60,7 @@ def _published(table: Table, name: str, glue: Mapping[str, Any] | None) -> Parti
     ]
     if not keys:
         raise CatalogMismatch(
-            f"Glue table {name} has no published partitions. Publish it with Floorist."
+            f"Glue table {name} has no published partitions. Publish it with {table.owner}."
         )
     if keys != [(table.partition_key, "string")]:
         raise CatalogMismatch(

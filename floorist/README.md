@@ -10,7 +10,7 @@ Use Rust 1.100 or later.
 
 ## Datasets
 
-Every command takes `--dataset`, an id in `protocol/json-schema/datasets.json`. Floorist exports the datasets that have an `athena` section: today `securities-semi-hourly-prices`, `securities-daily-change-regular-hours` and `index-daily-change-regular-hours`. It reads the Influx measurement, the columns, the aggregation period and the partition period from there, and refuses to run if the schema, the Influx mapping and the Athena columns disagree. A new JSON Schema file must also be added to `SCHEMAS` in `src/datasets.rs`.
+Every command takes `--dataset`, an id in `protocol/json-schema/datasets.json`. Floorist exports the datasets whose `athena.owner` is `floorist`: today `securities-semi-hourly-prices`, `securities-daily-change-regular-hours` and `index-daily-change-regular-hours`. It reads the Influx measurement, the columns, the aggregation period and the partition period from there, and refuses to run if the schema, the Influx mapping and the Athena columns disagree. A new JSON Schema file must also be added to `SCHEMAS` in `src/datasets.rs`.
 
 `athena.partitionPeriod` sets the span of one Parquet file and Athena partition: `P1M` for UTC calendar months, `P1Y` for calendar years, or a number of days such as `P7D`. Pick it from the data volume: the 30-minute prices use months, about 4 MB per file, and the daily datasets use years. Sync exports the unfinished partition again on every run, so a longer period also means more data read from InfluxDB per sync. To change the period of a published dataset, edit it in datasets.json and rebuild into a new release; sync refuses a release with a different period.
 
@@ -23,6 +23,8 @@ Each dataset has its own archive under the S3 prefix, named after its Athena tab
 {prefix}/{table}/releases/{release}/   Parquet files and rebuild checkpoints
 {prefix}/staging/{table}/...           one-off exports
 ```
+
+Floorist owns the Glue table of each of these datasets in the Athena database, by default `stream_lines_market_data`. Every publish, after sync, rebuild or `publish-manifests`, writes the whole table from datasets.json and the JSON Schema: the description, the columns and their comments, the partition key, the projection and the active snapshot. It creates the table if Glue has none, and skips the write if Glue already serves it as written. It leaves alone a table of the same name that reads another archive. Infra reads the same `athena.owner` to grant Floorist write access to exactly these tables. It creates only the database, so a deploy never changes them.
 
 ## Run locally
 

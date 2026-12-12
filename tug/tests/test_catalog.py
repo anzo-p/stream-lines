@@ -29,6 +29,7 @@ def protocol() -> tuple[dict[str, Any], dict[str, Any]]:
 class CatalogTests(unittest.TestCase):
     def test_reads_every_athena_table_from_the_protocol(self) -> None:
         catalog = load_catalog()
+        self.assertEqual({table.owner for table in catalog.tables}, {"floorist"})
         self.assertEqual(
             (catalog.catalog, catalog.database), ("AwsDataCatalog", "stream_lines_market_data")
         )
@@ -93,6 +94,12 @@ class CatalogTests(unittest.TestCase):
             del schemas["price-change.v1.schema.json"]["properties"]["ticker"]["description"]
 
         self.rejects(change, "ticker description")
+
+    def test_rejects_a_table_without_an_owner(self) -> None:
+        def change(registry: dict[str, Any], _: dict[str, Any]) -> None:
+            del registry["datasets"]["securities-semi-hourly-prices"]["athena"]["owner"]
+
+        self.rejects(change, "athena.owner")
 
     def test_rejects_missing_semantics(self) -> None:
         def change(registry: dict[str, Any], _: dict[str, Any]) -> None:

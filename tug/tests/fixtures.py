@@ -21,6 +21,7 @@ def bars_catalog() -> Catalog:
     table = Table(
         dataset_id="securities-semi-hourly-prices",
         name="bars",
+        owner="floorist",
         grain="One 30-minute bar per security.",
         description="Price bars.",
         aggregation_period="PT30M",

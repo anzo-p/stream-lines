@@ -8,6 +8,12 @@ use crate::partition::PartitionPeriod;
 
 pub(crate) const DATASET_REGISTRY: &str = include_str!("../../protocol/json-schema/datasets.json");
 
+/// The athena.owner of the datasets floorist exports and whose Glue tables it owns.
+const OWNER: &str = "floorist";
+
+const MAX_GLUE_COMMENT_BYTES: usize = 255;
+const MAX_GLUE_DESCRIPTION_BYTES: usize = 2048;
+
 // The JSON Schemas compiled into floorist, by the file name datasets.json uses.
 const SCHEMAS: &[(&str, &str)] = &[
     (
@@ -27,6 +33,8 @@ pub(crate) struct Dataset {
     pub(crate) measurement: String,
     /// The Glue table, which also names the dataset's S3 archive.
     pub(crate) table: String,
+    /// The Glue table's description: the dataset's grain and the schema's description.
+    pub(crate) description: String,
     /// The span of one Parquet file and Athena partition.
     pub(crate) partition_period: PartitionPeriod,
     pub(crate) interval_seconds: i64,
@@ -40,6 +48,8 @@ pub(crate) struct Column {
     pub(crate) property: String,
     /// Parquet and Glue column.
     pub(crate) name: String,
+    /// The Glue column comment: the property's description and the dataset's note on it.
+    pub(crate) comment: String,
     /// Flux CSV column.
     pub(crate) influx: String,
     pub(crate) value: ColumnValue,
@@ -93,22 +103,17 @@ impl Row {
 }
 
 impl Dataset {
-    /// Reads a dataset from datasets.json. Floorist exports the datasets that have an
-    /// athena section, and fails unless their schema, Influx mapping and Athena columns agree.
+    /// Reads a dataset from datasets.json. Floorist exports the datasets whose athena.owner
+    /// is floorist and owns their Glue tables. It fails unless their schema, Influx mapping
+    /// and Athena columns agree.
     pub(crate) fn load(id: &str) -> Result<Self> {
         let registry: Value =
             serde_json::from_str(DATASET_REGISTRY).context("parse datasets.json")?;
-        let exportable = registry["datasets"]
-            .as_object()
-            .context("datasets.json has no datasets")?
-            .iter()
-            .filter(|(_, dataset)| dataset.get("athena").is_some())
-            .map(|(id, _)| id.as_str())
-            .collect::<Vec<_>>();
+        let owned = owned_dataset_ids(&registry)?;
         ensure!(
-            exportable.contains(&id),
-            "floorist exports only datasets with an athena section in datasets.json: {}",
-            exportable.join(", ")
+            owned.contains(&id),
+            "floorist exports only datasets whose athena.owner is {OWNER} in datasets.json: {}",
+            owned.join(", ")
         );
         let schema_name = registry["datasets"][id]["schema"]
             .as_str()
@@ -127,19 +132,42 @@ impl Dataset {
         ensure!(dataset.is_object(), "no dataset {id}");
         let mapping_name = text(&dataset["influx"]["mapping"], "influx.mapping")?;
         let mapping = &registry["influxMappings"][mapping_name];
+        let notes = [
+            ("marketTimestamp", &dataset["timestampSemantics"]),
+            (
+                "regularTradingHours",
+                &dataset["regularTradingHoursSemantics"],
+            ),
+        ];
         let mut columns = Vec::new();
         for column in dataset["athena"]["columns"]
             .as_array()
             .context("no athena.columns")?
         {
-            columns.push(Column::read(column, schema, mapping, &columns)?);
+            let note = notes
+                .iter()
+                .find(|(property, _)| column["property"] == *property)
+                .and_then(|(_, note)| note.as_str());
+            columns.push(Column::read(column, schema, mapping, note, &columns)?);
         }
         check_coverage(&columns, schema, mapping)?;
+
+        let table = table(&dataset["athena"]["table"])?;
+        let description = format!(
+            "{} {}",
+            text(&dataset["grain"], "grain")?,
+            text(&schema["description"], "schema description")?
+        );
+        ensure!(
+            description.len() <= MAX_GLUE_DESCRIPTION_BYTES,
+            "the Glue description of {table} exceeds {MAX_GLUE_DESCRIPTION_BYTES} bytes"
+        );
 
         Ok(Self {
             id: id.to_owned(),
             measurement: text(&dataset["influx"]["measurement"], "influx.measurement")?.to_owned(),
-            table: table(&dataset["athena"]["table"])?.to_owned(),
+            table: table.to_owned(),
+            description,
             partition_period: text(
                 &dataset["athena"]["partitionPeriod"],
                 "athena.partitionPeriod",
@@ -157,7 +185,13 @@ impl Dataset {
 
 impl Column {
     /// Reads one Athena column and checks it against its schema property and the Influx mapping.
-    fn read(column: &Value, schema: &Value, mapping: &Value, earlier: &[Column]) -> Result<Self> {
+    fn read(
+        column: &Value,
+        schema: &Value,
+        mapping: &Value,
+        note: Option<&str>,
+        earlier: &[Column],
+    ) -> Result<Self> {
         let property = text(&column["property"], "column property")?;
         let name = text(&column["name"], "column name")?;
         let arrow_type = text(&column["arrowType"], "column arrowType")?;
@@ -197,12 +231,27 @@ impl Column {
             spec["type"] == schema_type,
             "{name}: {property} must have the schema type {schema_type} for arrowType {arrow_type}"
         );
+        let description = text(&spec["description"], &format!("description of {property}"))?;
+        let comment = [description, note.unwrap_or_default()]
+            .join(" ")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        ensure!(
+            comment.len() <= MAX_GLUE_COMMENT_BYTES,
+            "{name}: the Glue comment exceeds {MAX_GLUE_COMMENT_BYTES} bytes"
+        );
         Ok(Self {
             property: property.to_owned(),
             name: name.to_owned(),
+            comment,
             influx: influx.to_owned(),
             value,
         })
+    }
+
+    pub(crate) fn glue_type(&self) -> &'static str {
+        self.value.types().0
     }
 }
 
@@ -402,6 +451,16 @@ fn interval_seconds(period: &str) -> Result<i64> {
         })
 }
 
+fn owned_dataset_ids(registry: &Value) -> Result<Vec<&str>> {
+    Ok(registry["datasets"]
+        .as_object()
+        .context("datasets.json has no datasets")?
+        .iter()
+        .filter(|(_, dataset)| dataset["athena"]["owner"] == OWNER)
+        .map(|(id, _)| id.as_str())
+        .collect())
+}
+
 /// A Glue table name, which is also a component of S3 paths.
 fn table(value: &Value) -> Result<&str> {
     let table = text(value, "athena.table")?;
@@ -531,6 +590,35 @@ mod tests {
         assert_eq!(dataset.interval_seconds, 1800);
         assert_eq!(dataset.columns.len(), 10);
         assert_eq!(dataset.columns[0].influx, "_time");
+        assert!(
+            dataset
+                .description
+                .starts_with("One scheduled 30-minute aggregate per security.")
+        );
+        let timestamp_note = dataset_note(SEMI_HOURLY_PRICES, "timestampSemantics");
+        assert!(dataset.columns[0].comment.ends_with(&timestamp_note));
+        assert_eq!(dataset.columns[1].glue_type(), "string");
+    }
+
+    fn dataset_note(id: &str, field: &str) -> String {
+        let registry: Value = serde_json::from_str(DATASET_REGISTRY).unwrap();
+        registry["datasets"][id][field].as_str().unwrap().to_owned()
+    }
+
+    #[test]
+    fn rejects_a_property_without_a_description() {
+        rejects(
+            |_, schema| schema["properties"]["ticker"]["description"] = "".into(),
+            "no description of ticker",
+        );
+    }
+
+    #[test]
+    fn rejects_a_glue_comment_over_255_bytes() {
+        rejects(
+            |_, schema| schema["properties"]["ticker"]["description"] = "x".repeat(256).into(),
+            "ticker: the Glue comment exceeds 255 bytes",
+        );
     }
 
     #[test]
@@ -555,14 +643,41 @@ mod tests {
     }
 
     #[test]
-    fn refuses_datasets_without_an_athena_section() {
+    fn refuses_datasets_it_does_not_own() {
         let error = Dataset::load("securities-daily-prices").unwrap_err();
         assert!(
             error
                 .to_string()
-                .contains("only datasets with an athena section")
+                .contains("only datasets whose athena.owner is floorist")
         );
         assert!(Dataset::load("no-such-dataset").is_err());
+    }
+
+    #[test]
+    fn owns_only_the_datasets_that_name_it() {
+        let mut registry: Value = serde_json::from_str(DATASET_REGISTRY).unwrap();
+        assert!(
+            owned_dataset_ids(&registry)
+                .unwrap()
+                .contains(&SEMI_HOURLY_PRICES)
+        );
+
+        registry["datasets"][SEMI_HOURLY_PRICES]["athena"]["owner"] = "beacons".into();
+        assert!(
+            !owned_dataset_ids(&registry)
+                .unwrap()
+                .contains(&SEMI_HOURLY_PRICES)
+        );
+
+        let athena = registry["datasets"][SEMI_HOURLY_PRICES]["athena"]
+            .as_object_mut()
+            .unwrap();
+        athena.remove("owner");
+        assert!(
+            !owned_dataset_ids(&registry)
+                .unwrap()
+                .contains(&SEMI_HOURLY_PRICES)
+        );
     }
 
     #[test]

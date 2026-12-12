@@ -2,7 +2,7 @@ use anyhow::{Context, Result, bail};
 use futures_util::{StreamExt, TryStreamExt, stream};
 
 use crate::clients::{
-    glue::{ManifestTable, Projection, snapshot_root},
+    glue::{ManifestTable, Projection, PublishedTable, is_current, snapshot_root},
     s3::Archive,
 };
 
@@ -29,8 +29,10 @@ pub(crate) async fn publish_manifests(
     for _ in 0..4 {
         // Read Glue's version before S3's active checkpoint so a slower publisher
         // cannot overwrite a table version already advanced by another run.
-        let Some(table) = publisher.current(archive).await? else {
-            return Ok(false);
+        let existing = match publisher.current(archive).await? {
+            PublishedTable::OtherArchive => return Ok(false),
+            PublishedTable::Missing => None,
+            PublishedTable::Archive(table) => Some(*table),
         };
         let active = archive
             .published::<Release>()
@@ -45,13 +47,16 @@ pub(crate) async fn publish_manifests(
             .last()
             .context("published release has no partition files")?;
         let root = snapshot_root(&active.state_key)?;
-        let projection = Projection::new(
+        let input = publisher.definition().table_input(Projection::new(
             archive.s3_url(&root),
             release.partition_start(first.from)?,
             release.partition_start(last.from)?,
             release.period,
-        );
-        if projection.is_current(&table) {
+        ))?;
+        if existing
+            .as_ref()
+            .is_some_and(|table| is_current(table, &input))
+        {
             println!(
                 "Athena manifest snapshot is current through {}",
                 release.through()
@@ -72,7 +77,7 @@ pub(crate) async fn publish_manifests(
             .await?;
 
         if archive.is_active(&active.state_key).await?
-            && publisher.activate(table, projection).await?
+            && publisher.activate(existing, input).await?
         {
             println!(
                 "published {} Athena partitions through {}",

@@ -21,6 +21,7 @@
         "catalogService": "AWS Glue",
         "database": "stream_lines_market_data",
         "table": "securities_semi_hourly_prices",
+        "owner": "floorist",
         "partitionPeriod": "P1M",
         "description": "Athena reads the snapshot selected by the Glue table. For a partitioned snapshot, Glue resolves each partition to an S3 manifest listing the Parquet files.",
         "storage": {
@@ -151,6 +152,7 @@
         "catalogService": "AWS Glue",
         "database": "stream_lines_market_data",
         "table": "securities_daily_change_regular_hours",
+        "owner": "floorist",
         "partitionPeriod": "P1Y",
         "description": "Athena reads the snapshot selected by the Glue table. For a partitioned snapshot, Glue resolves each partition to an S3 manifest listing the Parquet files.",
         "storage": {
@@ -303,6 +305,7 @@
         "catalogService": "AWS Glue",
         "database": "stream_lines_market_data",
         "table": "index_daily_change_regular_hours",
+        "owner": "floorist",
         "partitionPeriod": "P1Y",
         "description": "Athena reads the snapshot selected by the Glue table. For a partitioned snapshot, Glue resolves each partition to an S3 manifest listing the Parquet files.",
         "storage": {

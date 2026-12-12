@@ -16,7 +16,7 @@ use clap::Parser;
 use crate::{
     cli::{Cli, Command, configured_output},
     clients::{
-        glue::{DEFAULT_DATABASE, ManifestTable},
+        glue::{DEFAULT_DATABASE, ManifestTable, TableDefinition},
         influx::Influx,
         s3::Archive,
     },
@@ -30,6 +30,7 @@ async fn main() -> Result<()> {
     // Refuses to run unless datasets.json describes the dataset as floorist exports it.
     let dataset = Dataset::load(cli.dataset_id()?)?;
     let table = dataset.table.clone();
+    let definition = TableDefinition::new(&dataset)?;
     let period = dataset.partition_period;
     match cli.command {
         Some(Command::Sync {
@@ -56,7 +57,7 @@ async fn main() -> Result<()> {
                 period,
             )
             .await?;
-            publish(&archive, &aws, &table, false).await?;
+            publish(&archive, &aws, definition, false).await?;
         }
 
         Some(Command::Rebuild {
@@ -77,11 +78,11 @@ async fn main() -> Result<()> {
                 period,
             )
             .await?;
-            publish(&archive, &aws, &table, false).await?;
+            publish(&archive, &aws, definition, false).await?;
         }
         Some(Command::PublishManifests { output, .. }) => {
             let (archive, aws) = Archive::connect(configured_output(output)?, &table).await?;
-            publish(&archive, &aws, &table, true).await?;
+            publish(&archive, &aws, definition, true).await?;
         }
         None => {
             let (window, output) = cli::prepare_export(cli.from, cli.to, cli.output, &table)?;
@@ -95,7 +96,7 @@ async fn main() -> Result<()> {
 async fn publish(
     archive: &Archive,
     aws: &SdkConfig,
-    table: &str,
+    definition: TableDefinition,
     require_table: bool,
 ) -> Result<()> {
     let (database, require_table) = match env::var("FLOORIST_ATHENA_DATABASE") {
@@ -103,10 +104,10 @@ async fn publish(
         Err(env::VarError::NotPresent) => (DEFAULT_DATABASE.to_owned(), require_table),
         Err(error) => return Err(error).context("read FLOORIST_ATHENA_DATABASE"),
     };
-    let publisher = ManifestTable::new(database.clone(), table.to_owned(), aws)?;
+    let table = definition.name().to_owned();
+    let publisher = ManifestTable::new(database.clone(), definition, aws)?;
     if !release::publication::publish_manifests(archive, &publisher).await? {
-        let message =
-            format!("Glue table {database}.{table} is missing or points to a different archive");
+        let message = format!("Glue table {database}.{table} reads a different archive");
         ensure!(!require_table, "{message}");
         println!("{message}. Published the S3 archive.");
     }

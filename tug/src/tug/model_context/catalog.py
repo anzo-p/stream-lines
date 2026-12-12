@@ -43,6 +43,7 @@ class Derivation:
 class Table:
     dataset_id: str
     name: str
+    owner: str
     grain: str
     description: str
     aggregation_period: str
@@ -221,6 +222,7 @@ def _table(
     return Table(
         dataset_id=dataset_id,
         name=_text(athena.get("table"), f"{where} athena.table"),
+        owner=_text(athena.get("owner"), f"{where} athena.owner"),
         grain=_text(dataset.get("grain"), f"{where} grain"),
         description=_text(schema.get("description"), f"{schema_name} description"),
         aggregation_period=_text(dataset.get("aggregationPeriod"), f"{where} aggregationPeriod"),
