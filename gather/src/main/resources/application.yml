@@ -3,8 +3,8 @@ alpaca:
   daily_bars_url: "https://data.alpaca.markets/v2/stocks/bars"
   data_source: sip
   earliest_historical_date: 2016-01-02
-  max_calls_per_minute: 195
-  max_exec_duration_minutes: 30
+  max_calls_per_minute: 199
+  max_exec_duration_minutes: 45
 
 aws:
   region: ${AWS_REGION}
