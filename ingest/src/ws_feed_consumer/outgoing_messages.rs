@@ -71,5 +71,5 @@ async fn load_alpaca_creds(secret_id: &str) -> Result<AlpacaCreds, ProcessError>
         .ok_or_else(|| ProcessError::AwsSdkError(format!("secret {secret_id} was binary or empty")))?;
 
     serde_json::from_str::<AlpacaCreds>(s)
-        .map_err(|e| ProcessError::AwsSdkError(format!("secret JSON parse failed for {secret_id}: {e}")))
+        .map_err(|_| ProcessError::AwsSdkError(format!("secret JSON parse failed for {secret_id}")))
 }

@@ -31,7 +31,7 @@ pub async fn get_internal_shared_secret() -> Result<&'static str, ProcessError> 
                 .ok_or_else(|| ProcessError::AwsSdkError("secret was binary or empty".into()))?;
 
             let parsed: SharedSecretJson = serde_json::from_str(s)
-                .map_err(|e| ProcessError::AwsSdkError(format!("secret JSON parse failed: {e}")))?;
+                .map_err(|_| ProcessError::AwsSdkError(format!("secret JSON parse failed for {secret_id}")))?;
 
             Ok::<String, ProcessError>(parsed.value)
         })
