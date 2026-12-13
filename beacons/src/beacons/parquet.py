@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from pathlib import Path
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -31,10 +30,3 @@ def encode_parquet(dataset: Dataset, rows: Sequence[Row]) -> bytes:
     pq.write_table(pa.Table.from_arrays(arrays, schema=schema), buffer, compression="zstd")
     encoded: bytes = buffer.getvalue().to_pybytes()
     return encoded
-
-
-def write_new_file(path: Path, content: bytes) -> None:
-    """Write a file that must not exist yet."""
-
-    with path.open("xb") as new_file:
-        new_file.write(content)

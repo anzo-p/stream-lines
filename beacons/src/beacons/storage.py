@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any, Protocol
 
 import boto3
@@ -62,3 +63,23 @@ class S3JsonWriter:
         if self._prefix:
             return "/".join((self._prefix, *clean_parts))
         return "/".join(clean_parts)
+
+
+class LocalArchive:
+    """Keeps the files of one table in a local folder."""
+
+    def __init__(self, folder: Path) -> None:
+        self._folder = folder.resolve()
+
+    def url(self, key: str) -> str:
+        """Where a file can be read from."""
+
+        return str(self._folder / key)
+
+    def write_new(self, key: str, content: bytes) -> None:
+        """Write a file that must not exist yet."""
+
+        path = self._folder / key
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("xb") as new_file:
+            new_file.write(content)

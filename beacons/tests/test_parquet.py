@@ -1,13 +1,12 @@
 import io
 from datetime import date
-from pathlib import Path
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
 from beacons.datasets import load_dataset
-from beacons.parquet import encode_parquet, write_new_file
+from beacons.parquet import encode_parquet
 from beacons.statements import Row
 
 DATASET = load_dataset("company-income-statements")
@@ -51,12 +50,3 @@ def test_parquet_keeps_the_values() -> None:
 def test_parquet_rejects_null_in_a_column_that_must_have_values() -> None:
     with pytest.raises(pa.ArrowInvalid, match="net_income"):
         encode_parquet(DATASET, [row(netIncome=None)])
-
-
-def test_existing_file_is_not_overwritten(tmp_path: Path) -> None:
-    path = tmp_path / "ibm.parquet"
-    write_new_file(path, b"first")
-
-    with pytest.raises(FileExistsError):
-        write_new_file(path, b"second")
-    assert path.read_bytes() == b"first"

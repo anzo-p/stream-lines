@@ -69,16 +69,19 @@ def fetched(monkeypatch: pytest.MonkeyPatch) -> list[tuple[AlphaVantageFunction,
     return requests
 
 
-def test_output_writes_income_statements_to_a_local_file(
+def test_output_writes_income_statements_to_a_local_folder(
     tmp_path: Path, fetched: list[tuple[AlphaVantageFunction, str]]
 ) -> None:
-    output = tmp_path / "berkshire.parquet"
+    output = tmp_path / "berkshire"
 
     args = ["--config", str(EXAMPLE_CONFIG), "--ticker", "BRK.B", "--output", str(output)]
     assert main(args) == 0
 
     assert fetched == [(AlphaVantageFunction.INCOME_STATEMENT, "BRK-B")]
-    (row,) = pq.read_table(output).to_pylist()
+    (parquet,) = output.glob(
+        "company_income_statements/releases/*/partition_start=2025-01-01/*.parquet"
+    )
+    (row,) = pq.ParquetFile(parquet).read().to_pylist()
     assert (row["ticker"], row["total_revenue"]) == ("BRK.B", 371000000000.0)
 
 
@@ -86,7 +89,7 @@ def test_output_writes_income_statements_to_a_local_file(
 def test_output_needs_one_ticker(
     tmp_path: Path, fetched: list[tuple[AlphaVantageFunction, str]], tickers: list[str]
 ) -> None:
-    output = tmp_path / "new.parquet"
+    output = tmp_path / "new"
 
     with pytest.raises(SystemExit):
         main(["--config", str(EXAMPLE_CONFIG), *tickers, "--output", str(output)])
@@ -96,14 +99,14 @@ def test_output_needs_one_ticker(
 def test_output_is_checked_before_fetching(
     tmp_path: Path, fetched: list[tuple[AlphaVantageFunction, str]]
 ) -> None:
-    existing = tmp_path / "existing.parquet"
-    existing.write_bytes(b"keep")
+    existing = tmp_path / "existing"
+    existing.mkdir()
 
-    for output in (existing, tmp_path / "no-such-folder" / "new.parquet"):
+    for output in (existing, tmp_path / "no-such-folder" / "new"):
         with pytest.raises(SystemExit):
             main(["--config", str(EXAMPLE_CONFIG), "--ticker", "IBM", "--output", str(output)])
     assert fetched == []
-    assert existing.read_bytes() == b"keep"
+    assert list(existing.iterdir()) == []
 
 
 def test_output_is_not_written_when_the_request_fails(
@@ -113,7 +116,7 @@ def test_output_is_not_written_when_the_request_fails(
         raise AlphaVantageError("limit reached")
 
     monkeypatch.setattr(AlphaVantageClient, "fetch", fail)
-    output = tmp_path / "new.parquet"
+    output = tmp_path / "new"
 
     args = ["--config", str(EXAMPLE_CONFIG), "--ticker", "IBM", "--output", str(output)]
     assert main(args) == 1

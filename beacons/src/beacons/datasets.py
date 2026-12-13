@@ -14,6 +14,10 @@ JSON_SCHEMA_DIRECTORY = Path(__file__).resolve().parents[3] / "protocol" / "json
 ATHENA_SECTION = "athenaPendingTugSupport"
 OWNER = "beacons"
 
+# The only partitioning Beacons writes, with the same key as the tables of Floorist.
+PARTITION_PERIOD = "P1Y"
+PARTITION_KEY = {"name": "partition_start", "glueType": "string", "format": "yyyy-MM-dd"}
+
 MAX_GLUE_COMMENT_BYTES = 255
 MAX_GLUE_DESCRIPTION_BYTES = 2048
 
@@ -51,6 +55,7 @@ class Dataset:
     description: str
     key: tuple[str, ...]
     columns: tuple[Column, ...]
+    partition_property: str
 
 
 def load_dataset(dataset_id: str, directory: Path = JSON_SCHEMA_DIRECTORY) -> Dataset:
@@ -61,7 +66,9 @@ def load_dataset(dataset_id: str, directory: Path = JSON_SCHEMA_DIRECTORY) -> Da
         entry = registry["datasets"][dataset_id]
         schema = _read_json(directory / entry["schema"])
         return _parse_dataset(dataset_id, entry, schema)
-    except (KeyError, TypeError, AttributeError) as error:
+    except DatasetError:
+        raise
+    except (KeyError, TypeError, AttributeError, ValueError) as error:
         raise DatasetError(f"{dataset_id} is not fully described: {error!r}.") from error
 
 
@@ -97,7 +104,24 @@ def _parse_dataset(dataset_id: str, entry: dict[str, Any], schema: dict[str, Any
         description=description,
         key=key,
         columns=columns,
+        partition_property=_parse_partition_property(dataset_id, athena, columns),
     )
+
+
+def _parse_partition_property(
+    dataset_id: str, athena: dict[str, Any], columns: tuple[Column, ...]
+) -> str:
+    (partition_key,) = athena["partitionKeys"]
+    if athena["partitionPeriod"] != PARTITION_PERIOD or not (
+        PARTITION_KEY.items() <= partition_key.items()
+    ):
+        raise DatasetError(f"{dataset_id} must be partitioned by {PARTITION_KEY['name']} per year.")
+
+    dates = [c.property for c in columns if c.arrow_type == "date32" and not c.nullable]
+    if partition_key["property"] not in dates:
+        raise DatasetError(f"{dataset_id} must be partitioned by a date that is never null.")
+    property_name: str = partition_key["property"]
+    return property_name
 
 
 def _parse_column(column: dict[str, Any], schema: dict[str, Any]) -> Column:

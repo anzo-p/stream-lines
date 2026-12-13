@@ -17,10 +17,10 @@ from beacons.companies import (
 from beacons.config import ConfigError, load_config
 from beacons.datasets import load_dataset
 from beacons.ingest import ingest_alphavantage_fundamentals
-from beacons.parquet import encode_parquet, write_new_file
+from beacons.release import write_release
 from beacons.secrets import get_alphavantage_api_key
 from beacons.statements import parse_statements
-from beacons.storage import S3JsonWriter
+from beacons.storage import LocalArchive, S3JsonWriter
 
 logger = logging.getLogger(__name__)
 
@@ -37,8 +37,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--output",
         type=Path,
-        help="Write the income statements of one --ticker to this new local Parquet file. "
-        "Nothing is written to S3.",
+        help="Write the income statements of one --ticker as Parquet to this new local folder, "
+        "laid out as in S3. Nothing is written to S3.",
     )
     args = parser.parse_args(argv)
 
@@ -49,7 +49,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if len(args.ticker or []) != 1:
             parser.error("--output needs exactly one --ticker.")
         if args.output.exists() or not args.output.parent.is_dir():
-            parser.error(f"--output must be a new file in an existing folder: {args.output}")
+            parser.error(f"--output must be a new folder in an existing one: {args.output}")
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
@@ -92,8 +92,9 @@ def _export_income_statements(company: Company, source: AlphaVantageClient, outp
         logger.error("%s: no income statements to write.", company.ticker)
         return 1
 
-    write_new_file(output, encode_parquet(dataset, rows))
-    logger.info("Wrote %d income statements to %s.", len(rows), output)
+    folder = output / dataset.table
+    write_release(dataset, rows, LocalArchive(folder))
+    logger.info("Wrote %d income statements to %s.", len(rows), folder)
     return 0
 
 

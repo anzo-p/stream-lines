@@ -443,7 +443,8 @@
         "database": "stream_lines_market_data",
         "table": "company_income_statements",
         "owner": "beacons",
-        "description": "Athena reads the snapshot selected by the Glue table. The table is small and not partitioned.",
+        "partitionPeriod": "P1Y",
+        "description": "Athena reads the snapshot selected by the Glue table. For a partitioned snapshot, Glue resolves each partition to an S3 manifest listing the Parquet files.",
         "storage": {
           "service": "Amazon S3",
           "format": "parquet"
@@ -653,7 +654,15 @@
             "nullable": true
           }
         ],
-        "partitionKeys": []
+        "partitionKeys": [
+          {
+            "name": "partition_start",
+            "property": "fiscalDateEnding",
+            "glueType": "string",
+            "format": "yyyy-MM-dd",
+            "description": "First day of the calendar year of fiscal_date_ending, supplied by the catalog projection."
+          }
+        ]
       }
     }
   },

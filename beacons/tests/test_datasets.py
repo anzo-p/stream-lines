@@ -17,6 +17,7 @@ def test_income_statements_are_described_for_parquet_and_glue() -> None:
     assert dataset.database == "stream_lines_market_data"
     assert dataset.table == "company_income_statements"
     assert dataset.key == ("ticker", "fiscalPeriodType", "fiscalDateEnding")
+    assert dataset.partition_property == "fiscalDateEnding"
     assert [column.property for column in dataset.columns if not column.nullable] == [
         "ticker",
         "company",
@@ -55,6 +56,22 @@ def use_nullable_key(entry: dict[str, Any], schema: dict[str, Any]) -> None:
     entry["key"] = ["reportedCurrency"]
 
 
+def change_partition_period(entry: dict[str, Any], schema: dict[str, Any]) -> None:
+    entry[ATHENA_SECTION]["partitionPeriod"] = "P1M"
+
+
+def change_partition_format(entry: dict[str, Any], schema: dict[str, Any]) -> None:
+    entry[ATHENA_SECTION]["partitionKeys"][0]["format"] = "yyyy"
+
+
+def partition_by_text(entry: dict[str, Any], schema: dict[str, Any]) -> None:
+    entry[ATHENA_SECTION]["partitionKeys"][0]["property"] = "ticker"
+
+
+def remove_partition_key(entry: dict[str, Any], schema: dict[str, Any]) -> None:
+    entry[ATHENA_SECTION]["partitionKeys"] = []
+
+
 def change_owner(entry: dict[str, Any], schema: dict[str, Any]) -> None:
     entry[ATHENA_SECTION]["owner"] = "floorist"
 
@@ -69,6 +86,10 @@ def change_owner(entry: dict[str, Any], schema: dict[str, Any]) -> None:
         make_optional,
         lengthen_comment,
         use_nullable_key,
+        change_partition_period,
+        change_partition_format,
+        partition_by_text,
+        remove_partition_key,
         change_owner,
     ],
 )
