@@ -40,12 +40,13 @@ class FakeSession:
 
 
 def test_client_fetches_supported_endpoint() -> None:
-    session = FakeSession({"symbol": "IBM", "annualReports": []})
+    reply = {"symbol": "IBM", "annualReports": [{"fiscalDateEnding": "2025-12-31"}]}
+    session = FakeSession(reply)
     client = AlphaVantageClient("key", session=session)
 
     payload = client.fetch(AlphaVantageFunction.INCOME_STATEMENT, "ibm")
 
-    assert payload == {"symbol": "IBM", "annualReports": []}
+    assert payload == reply
     assert session.params == {
         "function": "INCOME_STATEMENT",
         "symbol": "IBM",
@@ -113,6 +114,31 @@ def test_client_rejects_empty_payload() -> None:
 
     with pytest.raises(AlphaVantageError, match="CASH_FLOW returned no data for IBM"):
         client.fetch_cash_flow("IBM")
+
+
+def test_client_rejects_statements_without_reports() -> None:
+    reply = {"symbol": "IBM", "annualReports": [], "quarterlyReports": []}
+    client = AlphaVantageClient("key", session=FakeSession(reply))
+
+    with pytest.raises(AlphaVantageError, match="INCOME_STATEMENT returned no data for IBM") as (
+        caught
+    ):
+        client.fetch(AlphaVantageFunction.INCOME_STATEMENT, "IBM")
+    assert not isinstance(caught.value, AlphaVantageRefusedError)
+
+
+def test_client_accepts_statements_with_only_quarterly_reports() -> None:
+    reply = {"symbol": "NEW", "annualReports": [], "quarterlyReports": [{}]}
+    client = AlphaVantageClient("key", session=FakeSession(reply))
+
+    assert client.fetch(AlphaVantageFunction.INCOME_STATEMENT, "NEW") == reply
+
+
+def test_client_accepts_shares_outstanding_without_report_lists() -> None:
+    reply = {"symbol": "IBM", "data": [{"date": "2025-12-31"}]}
+    client = AlphaVantageClient("key", session=FakeSession(reply))
+
+    assert client.fetch(AlphaVantageFunction.SHARES_OUTSTANDING, "IBM") == reply
 
 
 @pytest.mark.parametrize(

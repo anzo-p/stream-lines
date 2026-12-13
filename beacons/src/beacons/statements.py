@@ -9,6 +9,7 @@ from collections.abc import Mapping
 from datetime import date
 from typing import Any
 
+from beacons.alphavantage import REPORTS_BY_PERIOD_TYPE
 from beacons.companies import Company
 from beacons.datasets import Column, Dataset
 
@@ -16,8 +17,6 @@ logger = logging.getLogger(__name__)
 
 Value = str | float | date | None
 Row = dict[str, Value]
-
-REPORTS_BY_PERIOD_TYPE = {"annual": "annualReports", "quarterly": "quarterlyReports"}
 
 # Fields that Alpha Vantage spells differently from the schema.
 ALPHAVANTAGE_FIELDS = {"costOfGoodsAndServicesSold": "costofGoodsAndServicesSold"}

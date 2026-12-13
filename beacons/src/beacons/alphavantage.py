@@ -28,6 +28,9 @@ class AlphaVantageRefusedError(AlphaVantageError):
 
 HTTP_STATUSES_REFUSING_ALL_CALLS = (401, 403, 429)
 
+# The lists of reports in an income statement, balance sheet or cash flow reply.
+REPORTS_BY_PERIOD_TYPE = {"annual": "annualReports", "quarterly": "quarterlyReports"}
+
 
 class JsonResponse(Protocol):
     """HTTP response surface needed by the client."""
@@ -97,10 +100,9 @@ class AlphaVantageClient:
         if not isinstance(payload, dict):
             raise AlphaVantageError(f"{request} failed: response is not a JSON object.")
 
-        if not payload:
-            raise AlphaVantageError(f"{function.value} returned no data for {normalized_symbol}.")
-
         self._raise_for_api_error(request, payload)
+        if not _has_data(function, payload):
+            raise AlphaVantageError(f"{function.value} returned no data for {normalized_symbol}.")
         return payload
 
     def fetch_income_statement(self, symbol: str) -> dict[str, Any]:
@@ -132,6 +134,12 @@ class AlphaVantageClient:
                 error_type = AlphaVantageError if concerns_one_request else AlphaVantageRefusedError
                 message = value.strip().replace(self._api_key, "<redacted>")
                 raise error_type(f"{request} failed: {message}")
+
+
+def _has_data(function: AlphaVantageFunction, payload: Mapping[str, Any]) -> bool:
+    if function is AlphaVantageFunction.SHARES_OUTSTANDING:
+        return bool(payload)
+    return any(payload.get(reports_field) for reports_field in REPORTS_BY_PERIOD_TYPE.values())
 
 
 def _refuses_all_calls(error: requests.RequestException) -> bool:
