@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from itertools import product
 from typing import Any, Protocol
@@ -15,6 +15,7 @@ from beacons.alphavantage import (
     AlphaVantageRefusedError,
 )
 from beacons.companies import Company
+from beacons.storage import RawReplies
 
 logger = logging.getLogger(__name__)
 
@@ -27,26 +28,10 @@ class AlphaVantageSource(Protocol):
     def fetch(self, function: AlphaVantageFunction, symbol: str) -> dict[str, Any]: ...
 
 
-class JsonWriter(Protocol):
-    """JSON storage surface needed by ingestion."""
-
-    def write_json(self, key_parts: tuple[str, ...], payload: Mapping[str, Any]) -> str: ...
-
-
-@dataclass(frozen=True)
-class IngestedObject:
-    """Stored object metadata."""
-
-    ticker: str
-    function: AlphaVantageFunction
-    key: str
-
-
 @dataclass(frozen=True)
 class IngestResult:
-    """What a run stored, and what it did not."""
+    """What a run could not fetch."""
 
-    stored_objects: tuple[IngestedObject, ...]
     failed_tickers: tuple[str, ...]
     stopped_early: bool
 
@@ -60,7 +45,7 @@ def ingest_alphavantage_fundamentals(
     functions: Sequence[AlphaVantageFunction],
     *,
     source: AlphaVantageSource,
-    writer: JsonWriter,
+    replies: RawReplies,
     request_delay_seconds: float = REQUEST_DELAY_SECONDS,
     sleep: Callable[[float], None] = time.sleep,
 ) -> IngestResult:
@@ -70,7 +55,7 @@ def ingest_alphavantage_fundamentals(
     """
 
     requests = tuple(product(companies, functions))
-    stored_objects: list[IngestedObject] = []
+    stored_count = 0
     failed_tickers: list[str] = []
     stopped_early = False
 
@@ -90,10 +75,10 @@ def ingest_alphavantage_fundamentals(
                 failed_tickers.append(company.ticker)
             continue
 
-        key = writer.write_json((function.value, f"{company.ticker}.json"), payload)
-        stored_objects.append(IngestedObject(ticker=company.ticker, function=function, key=key))
+        replies.write(function, company.ticker, payload)
+        stored_count += 1
 
-    logger.info("Stored %d of %d files.", len(stored_objects), len(requests))
+    logger.info("Stored %d of %d files.", stored_count, len(requests))
     if failed_tickers:
         logger.warning("Tickers with errors: %s", ", ".join(failed_tickers))
-    return IngestResult(tuple(stored_objects), tuple(failed_tickers), stopped_early)
+    return IngestResult(tuple(failed_tickers), stopped_early)

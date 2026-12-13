@@ -59,7 +59,7 @@ def test_client_raises_for_api_note() -> None:
     client = AlphaVantageClient("key", session=session)
 
     with pytest.raises(AlphaVantageError, match="rate limited"):
-        client.fetch_income_statement("IBM")
+        client.fetch(AlphaVantageFunction.INCOME_STATEMENT, "IBM")
 
 
 class FailingSession:
@@ -95,7 +95,7 @@ def test_request_failure_does_not_expose_api_key(
     client = AlphaVantageClient("SECRETKEY", session=FailingSession(error))
 
     with pytest.raises(AlphaVantageError) as caught:
-        client.fetch_income_statement("IBM")
+        client.fetch(AlphaVantageFunction.INCOME_STATEMENT, "IBM")
 
     assert str(caught.value) == f"INCOME_STATEMENT request for IBM failed: {reason}"
     assert "SECRETKEY" not in "".join(traceback.format_exception(caught.value))
@@ -106,14 +106,14 @@ def test_api_message_does_not_expose_api_key() -> None:
     client = AlphaVantageClient("SECRETKEY", session=session)
 
     with pytest.raises(AlphaVantageError, match="API key as <redacted>"):
-        client.fetch_income_statement("IBM")
+        client.fetch(AlphaVantageFunction.INCOME_STATEMENT, "IBM")
 
 
 def test_client_rejects_empty_payload() -> None:
     client = AlphaVantageClient("key", session=FakeSession({}))
 
     with pytest.raises(AlphaVantageError, match="CASH_FLOW returned no data for IBM"):
-        client.fetch_cash_flow("IBM")
+        client.fetch(AlphaVantageFunction.CASH_FLOW, "IBM")
 
 
 def test_client_rejects_statements_without_reports() -> None:
@@ -153,7 +153,7 @@ def test_limit_or_rejected_key_refuses_all_calls(payload: dict[str, str]) -> Non
     client = AlphaVantageClient("key", session=FakeSession(payload))
 
     with pytest.raises(AlphaVantageRefusedError):
-        client.fetch_income_statement("IBM")
+        client.fetch(AlphaVantageFunction.INCOME_STATEMENT, "IBM")
 
 
 @pytest.mark.parametrize(("status_code", "refused"), [(429, True), (403, True), (500, False)])
@@ -165,7 +165,7 @@ def test_http_status_decides_if_all_calls_are_refused(status_code: int, refused:
     )
 
     with pytest.raises(AlphaVantageError) as caught:
-        client.fetch_income_statement("IBM")
+        client.fetch(AlphaVantageFunction.INCOME_STATEMENT, "IBM")
 
     assert isinstance(caught.value, AlphaVantageRefusedError) == refused
 
@@ -175,6 +175,6 @@ def test_bad_symbol_fails_only_its_own_request() -> None:
     client = AlphaVantageClient("key", session=session)
 
     with pytest.raises(AlphaVantageError, match="for NOPE failed: Invalid API call") as caught:
-        client.fetch_income_statement("NOPE")
+        client.fetch(AlphaVantageFunction.INCOME_STATEMENT, "NOPE")
 
     assert not isinstance(caught.value, AlphaVantageRefusedError)

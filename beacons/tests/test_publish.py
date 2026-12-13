@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from typing import Any
 
 import pytest
@@ -36,13 +37,18 @@ class Storage:
         self.steps.append("read table version")
         return self.version
 
-    def file_names(self, folder: str) -> set[str]:
-        assert folder == "INCOME_STATEMENT"
+    def tickers(self, function: AlphaVantageFunction) -> set[str]:
+        assert function == AlphaVantageFunction.INCOME_STATEMENT
         return set(self.replies)
 
-    def read_json(self, key_parts: tuple[str, ...]) -> Any:
+    def read(self, function: AlphaVantageFunction, ticker: str) -> Any:
         self.steps.append("read reply")
-        return self.replies[key_parts[1]]
+        return self.replies[ticker]
+
+    def write(
+        self, function: AlphaVantageFunction, ticker: str, payload: Mapping[str, Any]
+    ) -> None:
+        raise AssertionError("Publishing must not change the replies.")
 
     def url(self, key: str) -> str:
         return key
@@ -68,7 +74,7 @@ def publish(storage: Storage) -> bool:
 
 def test_every_stored_company_is_published(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level("INFO")
-    storage = Storage({"IBM.json": reply(2024, 2025), "BRK.B.json": reply(2025)})
+    storage = Storage({"IBM": reply(2024, 2025), "BRK.B": reply(2025)})
 
     assert publish(storage)
 
@@ -88,7 +94,7 @@ def test_every_stored_company_is_published(caplog: pytest.LogCaptureFixture) -> 
 def test_unusable_reply_is_logged_and_the_rest_is_published(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    storage = Storage({"IBM.json": reply(2025), "AAPL.json": reply()})
+    storage = Storage({"IBM": reply(2025), "AAPL": reply()})
 
     assert not publish(storage)
 
@@ -97,15 +103,15 @@ def test_unusable_reply_is_logged_and_the_rest_is_published(
 
 
 def test_reply_of_an_unlisted_company_is_left_out(caplog: pytest.LogCaptureFixture) -> None:
-    storage = Storage({"IBM.json": reply(2025), "OLD.json": reply(2025)})
+    storage = Storage({"IBM": reply(2025), "OLD": reply(2025)})
 
     assert publish(storage)
 
     assert storage.steps.count("read reply") == 1
-    assert "Left out, not in protocol/companies.yaml: OLD.json" in caplog.messages
+    assert "Left out, not in protocol/companies.yaml: OLD" in caplog.messages
 
 
-@pytest.mark.parametrize("replies", [{}, {"IBM.json": reply()}])
+@pytest.mark.parametrize("replies", [{}, {"IBM": reply()}])
 def test_table_is_kept_when_there_is_nothing_to_publish(replies: dict[str, Any]) -> None:
     storage = Storage(replies)
 
@@ -115,7 +121,7 @@ def test_table_is_kept_when_there_is_nothing_to_publish(replies: dict[str, Any])
 
 
 def test_nothing_is_written_when_the_table_is_not_ours(monkeypatch: pytest.MonkeyPatch) -> None:
-    storage = Storage({"IBM.json": reply(2025)})
+    storage = Storage({"IBM": reply(2025)})
 
     def refuse() -> str | None:
         raise GlueTableError("not ours")

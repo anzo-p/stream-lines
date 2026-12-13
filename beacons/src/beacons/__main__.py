@@ -28,7 +28,7 @@ from beacons.statements import (
     load_statement_datasets,
     parse_statements,
 )
-from beacons.storage import LocalArchive, S3Archive, S3JsonStore
+from beacons.storage import LocalArchive, S3Archive, S3RawReplies
 
 FREE_CALLS_A_DAY = 25
 DEFAULT_RANDOM_COMPANIES = FREE_CALLS_A_DAY // len(DATASET_IDS_BY_FUNCTION)
@@ -44,7 +44,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     parser = _argument_parser()
     args = parser.parse_args(argv)
-    _check_arguments(parser, args)
+    if args.output:
+        _check_output(parser, args.output, args.ticker or [])
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
@@ -70,17 +71,23 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 def _argument_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="beacons")
-    parser.add_argument(
+    companies = parser.add_mutually_exclusive_group()
+    companies.add_argument(
         "--random",
         type=_positive_int,
         metavar="COUNT",
         help=f"Fetch this many random companies. Default: {DEFAULT_RANDOM_COMPANIES}, "
         "which takes all the calls that the free plan allows in a day.",
     )
-    parser.add_argument(
+    companies.add_argument(
         "--ticker",
         action="append",
         help="Fetch this company instead of random ones. Repeat for more.",
+    )
+    companies.add_argument(
+        "--publish-only",
+        action="store_true",
+        help="Fetch nothing. Rebuild the Parquet files and the Glue table from the JSON in S3.",
     )
     parser.add_argument(
         "--output",
@@ -88,39 +95,28 @@ def _argument_parser() -> argparse.ArgumentParser:
         help="Write the statements of one --ticker as Parquet to this new local folder, "
         "laid out as in S3. Nothing is written to S3 or Glue.",
     )
-    parser.add_argument(
-        "--publish-only",
-        action="store_true",
-        help="Fetch nothing. Rebuild the Parquet files and the Glue table from the JSON in S3.",
-    )
     return parser
 
 
 def _positive_int(text: str) -> int:
-    value = int(text)
-    if value < 1:
-        raise argparse.ArgumentTypeError("must be at least 1")
-    return value
+    if not text.isdecimal() or int(text) == 0:
+        raise argparse.ArgumentTypeError(f"must be a whole number above 0, not {text}")
+    return int(text)
 
 
-def _check_arguments(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
-    if args.publish_only and (args.random or args.ticker or args.output):
-        parser.error("--publish-only takes no other option. It publishes all companies.")
-    if args.random and args.ticker:
-        parser.error("Use either --random or --ticker.")
-    if args.output:
-        if len(args.ticker or []) != 1:
-            parser.error("--output needs exactly one --ticker.")
-        if args.output.exists() or not args.output.parent.is_dir():
-            parser.error(f"--output must be a new folder in an existing one: {args.output}")
+def _check_output(parser: argparse.ArgumentParser, output: Path, tickers: Sequence[str]) -> None:
+    if len(tickers) != 1:
+        parser.error("--output needs exactly one --ticker.")
+    if output.exists() or not output.parent.is_dir():
+        parser.error(f"--output must be a new folder in an existing one: {output}")
 
 
 def _alphavantage(session: Session) -> AlphaVantageClient:
     return AlphaVantageClient(get_alphavantage_api_key(session))
 
 
-def _raw_replies(config: Config, session: Session) -> S3JsonStore:
-    return S3JsonStore(config.bucket, RAW_PREFIX, session.client("s3"))
+def _raw_replies(config: Config, session: Session) -> S3RawReplies:
+    return S3RawReplies(config.bucket, RAW_PREFIX, session.client("s3"))
 
 
 def _download(
@@ -134,7 +130,7 @@ def _download(
         companies,
         functions,
         source=_alphavantage(session),
-        writer=_raw_replies(config, session),
+        replies=_raw_replies(config, session),
     )
     return result.is_complete
 

@@ -4,23 +4,16 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
-from typing import Any, Protocol
+from typing import Protocol
 
 from beacons.alphavantage import AlphaVantageFunction
 from beacons.companies import Company
 from beacons.datasets import Dataset
 from beacons.release import Archive, Snapshot, write_release
 from beacons.statements import Row, parse_statements
+from beacons.storage import RawReplies
 
 logger = logging.getLogger(__name__)
-
-
-class RawReplies(Protocol):
-    """The stored replies, one file per company in the folder of each endpoint."""
-
-    def file_names(self, folder: str) -> set[str]: ...
-
-    def read_json(self, key_parts: tuple[str, ...]) -> Any: ...
 
 
 class Table(Protocol):
@@ -48,23 +41,20 @@ def publish_statements(
     # Read before the replies, so that a run with older replies can not replace a newer table.
     replaced_version = table.current_version()
 
-    files = {f"{company.ticker}.json": company for company in companies}
-    stored_files = replies.file_names(function.value)
-    if unknown_files := stored_files - files.keys():
+    stored_tickers = replies.tickers(function)
+    if unlisted_tickers := stored_tickers - {company.ticker for company in companies}:
         logger.warning(
-            "Left out, not in protocol/companies.yaml: %s", ", ".join(sorted(unknown_files))
+            "Left out, not in protocol/companies.yaml: %s", ", ".join(sorted(unlisted_tickers))
         )
 
     rows: list[Row] = []
-    published_tickers: list[str] = []
     unusable_tickers: list[str] = []
-    for file_name, company in files.items():
-        if file_name not in stored_files:
-            continue
-        payload = replies.read_json((function.value, file_name))
-        company_rows = parse_statements(dataset, company, payload)
+    stored_companies = [company for company in companies if company.ticker in stored_tickers]
+    for company in stored_companies:
+        company_rows = parse_statements(dataset, company, replies.read(function, company.ticker))
         rows.extend(company_rows)
-        (published_tickers if company_rows else unusable_tickers).append(company.ticker)
+        if not company_rows:
+            unusable_tickers.append(company.ticker)
 
     if unusable_tickers:
         logger.error("Left out, no usable statements: %s", ", ".join(unusable_tickers))
@@ -76,7 +66,7 @@ def publish_statements(
     logger.info(
         "Published %d rows of %d companies to %s.%s.",
         len(rows),
-        len(published_tickers),
+        len(stored_companies) - len(unusable_tickers),
         dataset.database,
         dataset.table,
     )

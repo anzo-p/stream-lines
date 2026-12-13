@@ -33,31 +33,35 @@ class FakeSource:
         return {"function": function.value, "symbol": symbol}
 
 
-class FakeWriter:
+class FakeReplies:
     def __init__(self) -> None:
-        self.calls: list[tuple[tuple[str, ...], dict[str, Any]]] = []
+        self.stored: dict[tuple[AlphaVantageFunction, str], Any] = {}
 
-    def write_json(self, key_parts: tuple[str, ...], payload: Mapping[str, Any]) -> str:
-        self.calls.append((key_parts, dict(payload)))
-        return "/".join(key_parts)
+    def write(
+        self, function: AlphaVantageFunction, ticker: str, payload: Mapping[str, Any]
+    ) -> None:
+        self.stored[function, ticker] = payload
+
+    def read(self, function: AlphaVantageFunction, ticker: str) -> Any:
+        return self.stored[function, ticker]
+
+    def tickers(self, function: AlphaVantageFunction) -> set[str]:
+        return {ticker for stored_function, ticker in self.stored if stored_function == function}
 
 
-def test_ingest_fetches_and_writes_each_configured_payload() -> None:
+def test_ingest_stores_the_reply_of_each_endpoint() -> None:
     source = FakeSource()
-    writer = FakeWriter()
+    replies = FakeReplies()
 
     result = ingest_alphavantage_fundamentals(
-        [IBM], ALL_FUNCTIONS, source=source, writer=writer, sleep=ignore_delay
+        [IBM], ALL_FUNCTIONS, source=source, replies=replies, sleep=ignore_delay
     )
 
     assert source.calls == [(function, "IBM") for function in AlphaVantageFunction]
-    assert writer.calls == [
-        ((function.value, "IBM.json"), {"function": function.value, "symbol": "IBM"})
+    assert replies.stored == {
+        (function, "IBM"): {"function": function.value, "symbol": "IBM"}
         for function in AlphaVantageFunction
-    ]
-    assert tuple(stored_object.key for stored_object in result.stored_objects) == tuple(
-        f"{function.value}/IBM.json" for function in AlphaVantageFunction
-    )
+    }
     assert result.is_complete
 
 
@@ -68,7 +72,7 @@ def test_ingest_waits_between_requests() -> None:
         [IBM],
         ALL_FUNCTIONS,
         source=FakeSource(),
-        writer=FakeWriter(),
+        replies=FakeReplies(),
         request_delay_seconds=3,
         sleep=delays.append,
     )
@@ -90,47 +94,47 @@ class EmptySession:
 
 
 def test_ingest_does_not_write_empty_payload() -> None:
-    writer = FakeWriter()
+    replies = FakeReplies()
 
     result = ingest_alphavantage_fundamentals(
         [IBM],
         ALL_FUNCTIONS,
         source=AlphaVantageClient("key", session=EmptySession()),
-        writer=writer,
+        replies=replies,
         sleep=ignore_delay,
     )
 
-    assert writer.calls == []
+    assert replies.stored == {}
     assert result.failed_tickers == ("IBM",)
 
 
 def test_ingest_fetches_by_symbol_and_stores_by_ticker() -> None:
     source = FakeSource()
+    replies = FakeReplies()
 
-    stored_objects = ingest_alphavantage_fundamentals(
-        [BERKSHIRE], ALL_FUNCTIONS, source=source, writer=FakeWriter(), sleep=ignore_delay
-    ).stored_objects
+    ingest_alphavantage_fundamentals(
+        [BERKSHIRE], ALL_FUNCTIONS, source=source, replies=replies, sleep=ignore_delay
+    )
 
     assert {symbol for _, symbol in source.calls} == {"BRK-B"}
-    assert {stored_object.ticker for stored_object in stored_objects} == {"BRK.B"}
-    assert all(stored_object.key.endswith("/BRK.B.json") for stored_object in stored_objects)
+    assert {ticker for _, ticker in replies.stored} == {"BRK.B"}
 
 
 def test_ingest_logs_a_bad_ticker_and_continues(caplog: pytest.LogCaptureFixture) -> None:
     source = FakeSource({"BRK-B": AlphaVantageError("no such symbol")})
+    replies = FakeReplies()
     delays: list[float] = []
 
     result = ingest_alphavantage_fundamentals(
         [BERKSHIRE, IBM],
         ALL_FUNCTIONS,
         source=source,
-        writer=FakeWriter(),
+        replies=replies,
         request_delay_seconds=3,
         sleep=delays.append,
     )
 
-    assert {stored_object.ticker for stored_object in result.stored_objects} == {"IBM"}
-    assert len(result.stored_objects) == len(AlphaVantageFunction)
+    assert set(replies.stored) == {(function, "IBM") for function in AlphaVantageFunction}
     assert result.failed_tickers == ("BRK.B",)
     assert not result.stopped_early
     assert not result.is_complete
@@ -141,12 +145,13 @@ def test_ingest_logs_a_bad_ticker_and_continues(caplog: pytest.LogCaptureFixture
 
 def test_ingest_stops_when_all_calls_are_refused(caplog: pytest.LogCaptureFixture) -> None:
     source = FakeSource({"BRK-B": AlphaVantageRefusedError("limit reached")})
+    replies = FakeReplies()
 
     result = ingest_alphavantage_fundamentals(
-        [IBM, BERKSHIRE, IBM], ALL_FUNCTIONS, source=source, writer=FakeWriter(), sleep=ignore_delay
+        [IBM, BERKSHIRE, IBM], ALL_FUNCTIONS, source=source, replies=replies, sleep=ignore_delay
     )
 
-    assert len(result.stored_objects) == len(AlphaVantageFunction)
+    assert set(replies.stored) == {(function, "IBM") for function in AlphaVantageFunction}
     assert len(source.calls) == len(AlphaVantageFunction) + 1
     assert result.stopped_early
     assert not result.is_complete
@@ -160,7 +165,7 @@ def test_ingest_fetches_only_the_given_functions() -> None:
         [IBM, BERKSHIRE],
         [AlphaVantageFunction.INCOME_STATEMENT],
         source=source,
-        writer=FakeWriter(),
+        replies=FakeReplies(),
         sleep=ignore_delay,
     )
 

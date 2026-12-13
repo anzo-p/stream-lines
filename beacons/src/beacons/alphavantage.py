@@ -105,26 +105,6 @@ class AlphaVantageClient:
             raise AlphaVantageError(f"{function.value} returned no data for {normalized_symbol}.")
         return payload
 
-    def fetch_income_statement(self, symbol: str) -> dict[str, Any]:
-        """Fetch the income statement endpoint for a symbol."""
-
-        return self.fetch(AlphaVantageFunction.INCOME_STATEMENT, symbol)
-
-    def fetch_balance_sheet(self, symbol: str) -> dict[str, Any]:
-        """Fetch the balance sheet endpoint for a symbol."""
-
-        return self.fetch(AlphaVantageFunction.BALANCE_SHEET, symbol)
-
-    def fetch_cash_flow(self, symbol: str) -> dict[str, Any]:
-        """Fetch the cash flow endpoint for a symbol."""
-
-        return self.fetch(AlphaVantageFunction.CASH_FLOW, symbol)
-
-    def fetch_shares_outstanding(self, symbol: str) -> dict[str, Any]:
-        """Fetch the shares outstanding endpoint for a symbol."""
-
-        return self.fetch(AlphaVantageFunction.SHARES_OUTSTANDING, symbol)
-
     def _raise_for_api_error(self, request: str, payload: Mapping[str, Any]) -> None:
         for error_key in ("Error Message", "Note", "Information"):
             value = payload.get(error_key)

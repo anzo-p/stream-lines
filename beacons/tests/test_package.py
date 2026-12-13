@@ -75,6 +75,7 @@ def test_main_publishes_after_downloading(
         ["--publish-only", "--random", "1"],
         ["--publish-only", "--output", "new-folder"],
         ["--random", "1", "--ticker", "IBM"],
+        ["--random", "25", "--ticker", "IBM"],
         ["--random", "0"],
         ["--random", "many"],
         ["--config", "config.yaml"],

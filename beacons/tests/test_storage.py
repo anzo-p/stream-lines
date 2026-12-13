@@ -9,7 +9,10 @@ from botocore.response import StreamingBody
 from botocore.stub import Stubber
 from mypy_boto3_s3 import S3Client
 
-from beacons.storage import LocalArchive, S3Archive, S3JsonStore
+from beacons.alphavantage import AlphaVantageFunction
+from beacons.storage import LocalArchive, S3Archive, S3RawReplies
+
+INCOME_STATEMENT = AlphaVantageFunction.INCOME_STATEMENT
 
 
 @pytest.fixture
@@ -28,58 +31,60 @@ def s3(client: S3Client) -> Iterator[Stubber]:
         stubber.assert_no_pending_responses()
 
 
-def test_store_writes_compact_json_under_prefix(client: S3Client, s3: Stubber) -> None:
+def test_replies_are_written_as_compact_json(client: S3Client, s3: Stubber) -> None:
     s3.add_response(
         "put_object",
         {},
         {
             "Bucket": "market-data",
-            "Key": "alphavantage/INCOME_STATEMENT/IBM.json",
-            "Body": b'{"reports":[],"symbol":"IBM"}',
+            "Key": "alphavantage/INCOME_STATEMENT/BRK.B.json",
+            "Body": b'{"reports":[],"symbol":"BRK-B"}',
             "ContentType": "application/json",
         },
     )
-    store = S3JsonStore("market-data", "/alphavantage/", client)
+    replies = S3RawReplies("market-data", "alphavantage", client)
 
-    key = store.write_json(("INCOME_STATEMENT", "IBM.json"), {"symbol": "IBM", "reports": []})
-
-    assert key == "alphavantage/INCOME_STATEMENT/IBM.json"
+    replies.write(INCOME_STATEMENT, "BRK.B", {"symbol": "BRK-B", "reports": []})
 
 
-def test_store_reads_json(client: S3Client, s3: Stubber) -> None:
-    content = b'{"symbol":"IBM"}'
+def test_replies_are_read_from_where_they_are_written(client: S3Client, s3: Stubber) -> None:
+    content = b'{"symbol":"BRK-B"}'
     s3.add_response(
         "get_object",
         {"Body": StreamingBody(io.BytesIO(content), len(content))},
-        {"Bucket": "market-data", "Key": "alphavantage/INCOME_STATEMENT/IBM.json"},
+        {"Bucket": "market-data", "Key": "alphavantage/INCOME_STATEMENT/BRK.B.json"},
     )
-    store = S3JsonStore("market-data", "alphavantage", client)
+    replies = S3RawReplies("market-data", "alphavantage", client)
 
-    assert store.read_json(("INCOME_STATEMENT", "IBM.json")) == {"symbol": "IBM"}
+    assert replies.read(INCOME_STATEMENT, "BRK.B") == {"symbol": "BRK-B"}
 
 
-def test_store_lists_all_pages_of_a_folder(client: S3Client, s3: Stubber) -> None:
+def test_tickers_are_listed_from_all_pages(client: S3Client, s3: Stubber) -> None:
     folder = "alphavantage/INCOME_STATEMENT/"
     request = {"Bucket": "market-data", "Prefix": folder}
     s3.add_response(
         "list_objects_v2",
-        {"IsTruncated": True, "NextContinuationToken": "2", "Contents": [{"Key": f"{folder}A"}]},
+        {
+            "IsTruncated": True,
+            "NextContinuationToken": "2",
+            "Contents": [{"Key": folder}, {"Key": f"{folder}BRK.B.json"}],
+        },
         request,
     )
     s3.add_response(
         "list_objects_v2",
-        {"IsTruncated": False, "Contents": [{"Key": f"{folder}B"}]},
+        {"IsTruncated": False, "Contents": [{"Key": f"{folder}IBM.json"}]},
         {**request, "ContinuationToken": "2"},
     )
-    store = S3JsonStore("market-data", "alphavantage", client)
+    replies = S3RawReplies("market-data", "alphavantage", client)
 
-    assert store.file_names("INCOME_STATEMENT") == {"A", "B"}
+    assert replies.tickers(INCOME_STATEMENT) == {"BRK.B", "IBM"}
 
 
-def test_store_lists_an_empty_folder(client: S3Client, s3: Stubber) -> None:
+def test_there_are_no_tickers_before_the_first_reply(client: S3Client, s3: Stubber) -> None:
     s3.add_response("list_objects_v2", {"IsTruncated": False})
 
-    assert S3JsonStore("market-data", "", client).file_names("INCOME_STATEMENT") == set()
+    assert S3RawReplies("market-data", "alphavantage", client).tickers(INCOME_STATEMENT) == set()
 
 
 def test_s3_archive_writes_only_new_files(client: S3Client, s3: Stubber) -> None:
