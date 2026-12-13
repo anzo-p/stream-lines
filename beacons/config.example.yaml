@@ -1,0 +1,15 @@
+aws:
+  region: eu-north-1
+  secret_id: alphavantage/api-key
+  s3_bucket: your-bucket-name
+  s3_prefix: alphavantage
+  glue_database: market_data
+
+alphavantage:
+  base_url: https://www.alphavantage.co/query
+  request_delay_seconds: 15
+
+tickers:
+  - IBM
+  - MSFT
+  - AAPL

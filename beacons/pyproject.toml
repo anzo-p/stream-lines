@@ -1,0 +1,62 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "beacons"
+version = "0.1.0"
+description = "Python 3.11 application skeleton."
+readme = "README.md"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+  "boto3",
+  "PyYAML",
+  "requests",
+]
+
+[project.optional-dependencies]
+dev = [
+  "boto3-stubs[s3,secretsmanager]",
+  "mypy",
+  "pytest",
+  "ruff",
+  "types-PyYAML",
+  "types-requests",
+]
+
+[project.scripts]
+beacons = "beacons.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+addopts = ["--strict-config", "--strict-markers"]
+testpaths = ["tests"]
+
+[tool.mypy]
+exclude = ["(^venv/|^\\.venv/)", "build/", "dist/"]
+files = ["src", "tests"]
+strict = true
+
+[tool.ruff]
+exclude = [
+  "**/__pycache__",
+  "**/*.egg-info",
+  ".venv",
+  "venv",
+  ".git",
+  ".mypy_cache",
+  ".pytest_cache",
+  ".ruff_cache",
+  "build",
+  "dist",
+]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.ruff.format]
+quote-style = "double"
