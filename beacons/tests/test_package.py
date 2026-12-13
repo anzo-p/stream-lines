@@ -4,27 +4,24 @@ from typing import Any
 
 import pyarrow.parquet as pq
 import pytest
+from boto3.session import Session
 
 from beacons import __version__
 from beacons.__main__ import main
 from beacons.alphavantage import AlphaVantageClient, AlphaVantageError, AlphaVantageFunction
 from beacons.companies import Company, load_companies
-from beacons.config import AppConfig
+from beacons.config import Config
 from beacons.datasets import Dataset
-
-EXAMPLE_CONFIG = Path(__file__).resolve().parents[1] / "config.example.yaml"
 
 
 def test_version_is_defined() -> None:
     assert __version__
 
 
-def test_main_exits_successfully() -> None:
-    assert main() == 0
-
-
-def test_main_accepts_argv() -> None:
-    assert main([]) == 0
+@pytest.fixture(autouse=True)
+def environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AWS_REGION", "eu-north-1")
+    monkeypatch.setenv("S3_DATA_BUCKET", "test-bucket")
 
 
 @pytest.mark.parametrize(
@@ -36,11 +33,13 @@ def test_main_publishes_after_downloading(
 ) -> None:
     steps: list[tuple[str, int]] = []
 
-    def download(config: AppConfig, companies: Sequence[Company]) -> bool:
+    def download(config: Config, session: Session, companies: Sequence[Company]) -> bool:
         steps.append(("download", len(companies)))
         return is_downloaded
 
-    def publish(config: AppConfig, dataset: Dataset, companies: Sequence[Company]) -> bool:
+    def publish(
+        config: Config, session: Session, dataset: Dataset, companies: Sequence[Company]
+    ) -> bool:
         steps.append(("publish", len(companies)))
         return is_published
 
@@ -48,18 +47,43 @@ def test_main_publishes_after_downloading(
     monkeypatch.setattr("beacons.__main__._publish", publish)
     all_companies = len(load_companies())
 
-    assert main(["--config", str(EXAMPLE_CONFIG)]) == exit_code
-    assert steps == [("download", 6), ("publish", all_companies)]
+    assert main([]) == exit_code
+    assert steps == [("download", 25), ("publish", all_companies)]
 
     steps.clear()
-    assert main(["--config", str(EXAMPLE_CONFIG), "--publish-only"]) == (0 if is_published else 1)
+    assert main(["--random", "1"]) == exit_code
+    assert steps == [("download", 1), ("publish", all_companies)]
+
+    steps.clear()
+    assert main(["--publish-only"]) == (0 if is_published else 1)
     assert steps == [("publish", all_companies)]
 
 
-@pytest.mark.parametrize("option", [["--ticker", "IBM"], ["--output", "new-folder"]])
-def test_publish_only_takes_no_other_option(option: list[str]) -> None:
+@pytest.mark.parametrize(
+    "options",
+    [
+        ["--publish-only", "--ticker", "IBM"],
+        ["--publish-only", "--random", "1"],
+        ["--publish-only", "--output", "new-folder"],
+        ["--random", "1", "--ticker", "IBM"],
+        ["--random", "0"],
+        ["--random", "many"],
+        ["--config", "config.yaml"],
+    ],
+)
+def test_wrong_options_are_rejected(options: list[str]) -> None:
     with pytest.raises(SystemExit):
-        main(["--config", str(EXAMPLE_CONFIG), "--publish-only", *option])
+        main(options)
+
+
+def test_missing_setting_is_reported(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("S3_DATA_BUCKET")
+
+    with pytest.raises(SystemExit):
+        main([])
+    assert "Set S3_DATA_BUCKET in the environment." in capsys.readouterr().err
 
 
 INCOME_STATEMENTS = {
@@ -82,7 +106,7 @@ def fetched(monkeypatch: pytest.MonkeyPatch) -> list[tuple[AlphaVantageFunction,
         return INCOME_STATEMENTS
 
     monkeypatch.setattr("beacons.__main__.get_alphavantage_api_key", lambda *_: "key")
-    monkeypatch.setattr("beacons.__main__.boto3", None)
+    monkeypatch.setattr("beacons.__main__.Session", lambda **_: None)
     monkeypatch.setattr(AlphaVantageClient, "fetch", fetch)
     return requests
 
@@ -92,7 +116,7 @@ def test_output_writes_income_statements_to_a_local_folder(
 ) -> None:
     output = tmp_path / "berkshire"
 
-    args = ["--config", str(EXAMPLE_CONFIG), "--ticker", "BRK.B", "--output", str(output)]
+    args = ["--ticker", "BRK.B", "--output", str(output)]
     assert main(args) == 0
 
     assert fetched == [(AlphaVantageFunction.INCOME_STATEMENT, "BRK-B")]
@@ -110,7 +134,7 @@ def test_output_needs_one_ticker(
     output = tmp_path / "new"
 
     with pytest.raises(SystemExit):
-        main(["--config", str(EXAMPLE_CONFIG), *tickers, "--output", str(output)])
+        main([*tickers, "--output", str(output)])
     assert fetched == []
 
 
@@ -122,7 +146,7 @@ def test_output_is_checked_before_fetching(
 
     for output in (existing, tmp_path / "no-such-folder" / "new"):
         with pytest.raises(SystemExit):
-            main(["--config", str(EXAMPLE_CONFIG), "--ticker", "IBM", "--output", str(output)])
+            main(["--ticker", "IBM", "--output", str(output)])
     assert fetched == []
     assert list(existing.iterdir()) == []
 
@@ -136,6 +160,6 @@ def test_output_is_not_written_when_the_request_fails(
     monkeypatch.setattr(AlphaVantageClient, "fetch", fail)
     output = tmp_path / "new"
 
-    args = ["--config", str(EXAMPLE_CONFIG), "--ticker", "IBM", "--output", str(output)]
+    args = ["--ticker", "IBM", "--output", str(output)]
     assert main(args) == 1
     assert not output.exists()

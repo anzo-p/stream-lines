@@ -7,7 +7,7 @@ import logging
 from collections.abc import Sequence
 from pathlib import Path
 
-import boto3
+from boto3.session import Session
 
 from beacons.alphavantage import AlphaVantageClient, AlphaVantageError, AlphaVantageFunction
 from beacons.companies import (
@@ -16,7 +16,7 @@ from beacons.companies import (
     pick_random_companies,
     select_companies,
 )
-from beacons.config import AppConfig, ConfigError, load_config
+from beacons.config import Config, ConfigError, load_config
 from beacons.datasets import Dataset, DatasetError, load_dataset
 from beacons.glue import GlueTable, GlueTableError
 from beacons.ingest import ingest_alphavantage_fundamentals
@@ -28,6 +28,15 @@ from beacons.storage import LocalArchive, S3Archive, S3JsonStore
 
 INCOME_STATEMENTS = "company-income-statements"
 
+# The endpoints that have a table. The others are not fetched, to save calls.
+FETCHED_FUNCTIONS = (AlphaVantageFunction.INCOME_STATEMENT,)
+
+# The free plan of Alpha Vantage allows 25 calls a day.
+DEFAULT_RANDOM_COMPANIES = 25
+
+RAW_PREFIX = "alphavantage"
+PARQUET_PREFIX = "parquet"
+
 logger = logging.getLogger(__name__)
 
 
@@ -36,40 +45,43 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     parser = _argument_parser()
     args = parser.parse_args(argv)
-    if args.config is None:
-        return 0
     _check_arguments(parser, args)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
     try:
-        config = load_config(args.config)
+        config = load_config()
         dataset = load_dataset(INCOME_STATEMENTS)
         companies = load_companies()
         if args.ticker:
             selected = select_companies(companies, args.ticker)
         else:
-            selected = pick_random_companies(
-                companies, config.alphavantage.random_companies_per_run
-            )
+            selected = pick_random_companies(companies, args.random or DEFAULT_RANDOM_COMPANIES)
     except (ConfigError, DatasetError) as error:
         parser.error(str(error))
 
+    session = Session(region_name=config.region)
     if args.output:
-        return 0 if _export(config, dataset, selected[0], args.output) else 1
+        return 0 if _export(session, dataset, selected[0], args.output) else 1
 
-    is_downloaded = args.publish_only or _download(config, selected)
-    is_published = _publish(config, dataset, companies)
+    is_downloaded = args.publish_only or _download(config, session, selected)
+    is_published = _publish(config, session, dataset, companies)
     return 0 if is_downloaded and is_published else 1
 
 
 def _argument_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="beacons")
-    parser.add_argument("--config", help="Path to the ingestion YAML configuration file.")
+    parser.add_argument(
+        "--random",
+        type=_positive_int,
+        metavar="COUNT",
+        help="Fetch this many random companies, with one call each. "
+        f"Default: {DEFAULT_RANDOM_COMPANIES}.",
+    )
     parser.add_argument(
         "--ticker",
         action="append",
-        help="Fetch only this company. Repeat for more. Default: random companies.",
+        help="Fetch this company instead of random ones. Repeat for more.",
     )
     parser.add_argument(
         "--output",
@@ -85,9 +97,18 @@ def _argument_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _positive_int(text: str) -> int:
+    value = int(text)
+    if value < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return value
+
+
 def _check_arguments(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
-    if args.publish_only and (args.output or args.ticker):
-        parser.error("--publish-only publishes all companies, without --ticker or --output.")
+    if args.publish_only and (args.random or args.ticker or args.output):
+        parser.error("--publish-only takes no other option. It publishes all companies.")
+    if args.random and args.ticker:
+        parser.error("Use either --random or --ticker.")
     if args.output:
         if len(args.ticker or []) != 1:
             parser.error("--output needs exactly one --ticker.")
@@ -95,35 +116,35 @@ def _check_arguments(parser: argparse.ArgumentParser, args: argparse.Namespace) 
             parser.error(f"--output must be a new folder in an existing one: {args.output}")
 
 
-def _alphavantage(config: AppConfig) -> AlphaVantageClient:
-    api_key = get_alphavantage_api_key(config.aws.region)
-    return AlphaVantageClient(api_key, base_url=config.alphavantage.base_url)
+def _alphavantage(session: Session) -> AlphaVantageClient:
+    return AlphaVantageClient(get_alphavantage_api_key(session))
 
 
-def _raw_replies(config: AppConfig) -> S3JsonStore:
-    client = boto3.session.Session(region_name=config.aws.region).client("s3")
-    return S3JsonStore(config.aws.s3_bucket, config.aws.s3_prefix, client)
+def _raw_replies(config: Config, session: Session) -> S3JsonStore:
+    return S3JsonStore(config.bucket, RAW_PREFIX, session.client("s3"))
 
 
-def _download(config: AppConfig, companies: Sequence[Company]) -> bool:
+def _download(config: Config, session: Session, companies: Sequence[Company]) -> bool:
     logger.info("Fetching %s.", ", ".join(company.ticker for company in companies))
     result = ingest_alphavantage_fundamentals(
-        config, companies, source=_alphavantage(config), writer=_raw_replies(config)
+        companies,
+        FETCHED_FUNCTIONS,
+        source=_alphavantage(session),
+        writer=_raw_replies(config, session),
     )
     return result.is_complete
 
 
-def _publish(config: AppConfig, dataset: Dataset, companies: Sequence[Company]) -> bool:
-    session = boto3.session.Session(region_name=config.aws.region)
-    archive = S3Archive(
-        config.aws.s3_bucket, config.aws.parquet_prefix, dataset.table, session.client("s3")
-    )
+def _publish(
+    config: Config, session: Session, dataset: Dataset, companies: Sequence[Company]
+) -> bool:
+    archive = S3Archive(config.bucket, PARQUET_PREFIX, dataset.table, session.client("s3"))
     try:
         return publish_statements(
             dataset,
             AlphaVantageFunction.INCOME_STATEMENT,
             companies,
-            replies=_raw_replies(config),
+            replies=_raw_replies(config, session),
             archive=archive,
             table=GlueTable(dataset, archive, session.client("glue")),
         )
@@ -132,10 +153,10 @@ def _publish(config: AppConfig, dataset: Dataset, companies: Sequence[Company]) 
         return False
 
 
-def _export(config: AppConfig, dataset: Dataset, company: Company, output: Path) -> bool:
+def _export(session: Session, dataset: Dataset, company: Company, output: Path) -> bool:
     logger.info("Fetching %s.", company.ticker)
     try:
-        payload = _alphavantage(config).fetch(
+        payload = _alphavantage(session).fetch(
             AlphaVantageFunction.INCOME_STATEMENT, company.alphavantage_symbol
         )
     except AlphaVantageError as error:

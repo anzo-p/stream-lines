@@ -15,9 +15,10 @@ from beacons.alphavantage import (
     AlphaVantageRefusedError,
 )
 from beacons.companies import Company
-from beacons.config import AppConfig
 
 logger = logging.getLogger(__name__)
+
+REQUEST_DELAY_SECONDS = 15.0
 
 
 class AlphaVantageSource(Protocol):
@@ -55,26 +56,27 @@ class IngestResult:
 
 
 def ingest_alphavantage_fundamentals(
-    config: AppConfig,
     companies: Sequence[Company],
+    functions: Sequence[AlphaVantageFunction],
     *,
     source: AlphaVantageSource,
     writer: JsonWriter,
+    request_delay_seconds: float = REQUEST_DELAY_SECONDS,
     sleep: Callable[[float], None] = time.sleep,
 ) -> IngestResult:
-    """Fetch Alpha Vantage fundamentals of each company and store each raw payload.
+    """Fetch the given Alpha Vantage endpoints for each company and store each raw payload.
 
     A failed request is logged and skipped. The run stops once Alpha Vantage refuses all calls.
     """
 
-    requests = tuple(product(companies, AlphaVantageFunction))
+    requests = tuple(product(companies, functions))
     stored_objects: list[IngestedObject] = []
     failed_tickers: list[str] = []
     stopped_early = False
 
     for index, (company, function) in enumerate(requests):
-        if index > 0 and config.alphavantage.request_delay_seconds > 0:
-            sleep(config.alphavantage.request_delay_seconds)
+        if index > 0:
+            sleep(request_delay_seconds)
 
         try:
             payload = source.fetch(function, company.alphavantage_symbol)

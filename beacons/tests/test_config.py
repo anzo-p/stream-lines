@@ -1,63 +1,14 @@
-from pathlib import Path
-
 import pytest
 
-from beacons.config import ConfigError, load_config
+from beacons.config import Config, ConfigError, load_config
 
 
-def test_load_config_parses_yaml(tmp_path: Path) -> None:
-    config_path = tmp_path / "config.yaml"
-    config_path.write_text(
-        """
-aws:
-  region: eu-north-1
-  s3_bucket: market-data
-  s3_prefix: /alphavantage/
-alphavantage:
-  request_delay_seconds: 12
-""",
-        encoding="utf-8",
-    )
+def test_settings_are_read_from_the_environment() -> None:
+    environment = {"AWS_REGION": "eu-north-1", "S3_DATA_BUCKET": " my-bucket ", "OTHER": "x"}
 
-    config = load_config(config_path)
-
-    assert config.aws.region == "eu-north-1"
-    assert config.aws.s3_prefix == "alphavantage"
-    assert config.aws.parquet_prefix == "parquet"
-    assert config.alphavantage.base_url == "https://www.alphavantage.co/query"
-    assert config.alphavantage.request_delay_seconds == 12
-    assert config.alphavantage.random_companies_per_run == 6
+    assert load_config(environment) == Config(region="eu-north-1", bucket="my-bucket")
 
 
-def test_load_config_rejects_missing_bucket(tmp_path: Path) -> None:
-    config_path = tmp_path / "config.yaml"
-    config_path.write_text(
-        """
-aws:
-  region: eu-north-1
-  s3_prefix: alphavantage
-""",
-        encoding="utf-8",
-    )
-
-    with pytest.raises(ConfigError, match="s3_bucket"):
-        load_config(config_path)
-
-
-@pytest.mark.parametrize("value", ["0", "-1", "2.5", "true", "six"])
-def test_load_config_rejects_invalid_company_count(tmp_path: Path, value: str) -> None:
-    config_path = tmp_path / "config.yaml"
-    config_path.write_text(
-        f"""
-aws:
-  region: eu-north-1
-  s3_bucket: market-data
-  s3_prefix: alphavantage
-alphavantage:
-  random_companies_per_run: {value}
-""",
-        encoding="utf-8",
-    )
-
-    with pytest.raises(ConfigError, match="random_companies_per_run"):
-        load_config(config_path)
+def test_every_missing_setting_is_named() -> None:
+    with pytest.raises(ConfigError, match="Set AWS_REGION and S3_DATA_BUCKET"):
+        load_config({"AWS_REGION": " "})

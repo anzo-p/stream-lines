@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-import boto3
+from boto3.session import Session
 
 ALPHAVANTAGE_SECRET = "prod/alphaVantage/api"
 ALPHAVANTAGE_API_KEY_FIELD = "alpha-vantage.authentication.api-key"
@@ -14,10 +14,10 @@ class SecretError(RuntimeError):
     """Raised when a secret cannot be resolved into an API key."""
 
 
-def get_alphavantage_api_key(region: str) -> str:
+def get_alphavantage_api_key(session: Session) -> str:
     """Fetch the Alpha Vantage API key from AWS Secrets Manager."""
 
-    client = boto3.session.Session(region_name=region).client("secretsmanager")
+    client = session.client("secretsmanager")
     return parse_api_key(client.get_secret_value(SecretId=ALPHAVANTAGE_SECRET)["SecretString"])
 
 

@@ -10,22 +10,15 @@ from beacons.alphavantage import (
     AlphaVantageRefusedError,
 )
 from beacons.companies import Company
-from beacons.config import AlphaVantageConfig, AppConfig, AwsConfig
 from beacons.ingest import ingest_alphavantage_fundamentals
 
 IBM = Company(name="IBM", ticker="IBM", alphavantage_symbol="IBM")
 BERKSHIRE = Company(name="Berkshire", ticker="BRK.B", alphavantage_symbol="BRK-B")
+ALL_FUNCTIONS = tuple(AlphaVantageFunction)
 
 
-def config_with_delay(request_delay_seconds: float) -> AppConfig:
-    return AppConfig(
-        aws=AwsConfig(
-            region="eu-north-1",
-            s3_bucket="bucket",
-            s3_prefix="alphavantage",
-        ),
-        alphavantage=AlphaVantageConfig(request_delay_seconds=request_delay_seconds),
-    )
+def ignore_delay(_: float) -> None:
+    """Replaces the wait between requests."""
 
 
 class FakeSource:
@@ -50,11 +43,12 @@ class FakeWriter:
 
 
 def test_ingest_fetches_and_writes_each_configured_payload() -> None:
-    config = config_with_delay(0)
     source = FakeSource()
     writer = FakeWriter()
 
-    result = ingest_alphavantage_fundamentals(config, [IBM], source=source, writer=writer)
+    result = ingest_alphavantage_fundamentals(
+        [IBM], ALL_FUNCTIONS, source=source, writer=writer, sleep=ignore_delay
+    )
 
     assert source.calls == [(function, "IBM") for function in AlphaVantageFunction]
     assert writer.calls == [
@@ -68,14 +62,14 @@ def test_ingest_fetches_and_writes_each_configured_payload() -> None:
 
 
 def test_ingest_waits_between_requests() -> None:
-    config = config_with_delay(3)
     delays: list[float] = []
 
     ingest_alphavantage_fundamentals(
-        config,
         [IBM],
+        ALL_FUNCTIONS,
         source=FakeSource(),
         writer=FakeWriter(),
+        request_delay_seconds=3,
         sleep=delays.append,
     )
 
@@ -96,14 +90,14 @@ class EmptySession:
 
 
 def test_ingest_does_not_write_empty_payload() -> None:
-    config = config_with_delay(0)
     writer = FakeWriter()
 
     result = ingest_alphavantage_fundamentals(
-        config,
         [IBM],
+        ALL_FUNCTIONS,
         source=AlphaVantageClient("key", session=EmptySession()),
         writer=writer,
+        sleep=ignore_delay,
     )
 
     assert writer.calls == []
@@ -111,11 +105,10 @@ def test_ingest_does_not_write_empty_payload() -> None:
 
 
 def test_ingest_fetches_by_symbol_and_stores_by_ticker() -> None:
-    config = config_with_delay(0)
     source = FakeSource()
 
     stored_objects = ingest_alphavantage_fundamentals(
-        config, [BERKSHIRE], source=source, writer=FakeWriter()
+        [BERKSHIRE], ALL_FUNCTIONS, source=source, writer=FakeWriter(), sleep=ignore_delay
     ).stored_objects
 
     assert {symbol for _, symbol in source.calls} == {"BRK-B"}
@@ -128,10 +121,11 @@ def test_ingest_logs_a_bad_ticker_and_continues(caplog: pytest.LogCaptureFixture
     delays: list[float] = []
 
     result = ingest_alphavantage_fundamentals(
-        config_with_delay(3),
         [BERKSHIRE, IBM],
+        ALL_FUNCTIONS,
         source=source,
         writer=FakeWriter(),
+        request_delay_seconds=3,
         sleep=delays.append,
     )
 
@@ -149,7 +143,7 @@ def test_ingest_stops_when_all_calls_are_refused(caplog: pytest.LogCaptureFixtur
     source = FakeSource({"BRK-B": AlphaVantageRefusedError("limit reached")})
 
     result = ingest_alphavantage_fundamentals(
-        config_with_delay(0), [IBM, BERKSHIRE, IBM], source=source, writer=FakeWriter()
+        [IBM, BERKSHIRE, IBM], ALL_FUNCTIONS, source=source, writer=FakeWriter(), sleep=ignore_delay
     )
 
     assert len(result.stored_objects) == len(AlphaVantageFunction)
@@ -157,3 +151,20 @@ def test_ingest_stops_when_all_calls_are_refused(caplog: pytest.LogCaptureFixtur
     assert result.stopped_early
     assert not result.is_complete
     assert "Stopping at BRK.B: limit reached" in caplog.messages
+
+
+def test_ingest_fetches_only_the_given_functions() -> None:
+    source = FakeSource()
+
+    ingest_alphavantage_fundamentals(
+        [IBM, BERKSHIRE],
+        [AlphaVantageFunction.INCOME_STATEMENT],
+        source=source,
+        writer=FakeWriter(),
+        sleep=ignore_delay,
+    )
+
+    assert source.calls == [
+        (AlphaVantageFunction.INCOME_STATEMENT, "IBM"),
+        (AlphaVantageFunction.INCOME_STATEMENT, "BRK-B"),
+    ]
