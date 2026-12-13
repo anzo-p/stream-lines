@@ -1,0 +1,182 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stream-lines:fundamentals:cash-flow:v1",
+  "title": "Company Cash Flow Statement",
+  "description": "The cash one company received and spent during one fiscal year or one fiscal quarter, as provided by Alpha Vantage, which maps the line items of each company to common names. Amounts are in single units of reportedCurrency, not in thousands or millions. A quarterly row covers its own three months, not the fiscal year so far. An annual row and the row of that year's last quarter have the same fiscalDateEnding, so always filter by fiscalPeriodType and never add annual and quarterly rows together. An annual amount can differ from the sum of its quarters. Signs depend on the field: operatingCashflow, cashflowFromInvestment, cashflowFromFinancing and proceedsFromRepurchaseOfEquity are negative when cash goes out, but capitalExpenditures and dividendPayout are positive. A null amount means that the provider gave no value, not that the amount is zero, and an amount of 0 can also mean that it was not reported. To compare with the income statement or the balance sheet, join on ticker, fiscalPeriodType and fiscalDateEnding. Cash can arrive or leave in another period than the one in which the income statement counts it, so one quarter can stand out without the business having changed. Which items matter most differs a lot between sectors. Single amounts from the provider can be wrong or missing, and the latest quarter can be incomplete while it is new. Never draw a conclusion from one amount, or from the latest quarter alone. Compare it with earlier periods and with related amounts first. The publication date is not included. Statements are usually published weeks after fiscalDateEnding, so do not treat the amounts as known to the market on that date.",
+  "type": "object",
+  "properties": {
+    "ticker": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Ticker of the company's first listed security, such as GOOGL for Alphabet. The cash flows are of the whole company, not only this security."
+    },
+    "company": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Company name, spelled as in the price datasets. Match on it to reach every security of the company, such as both GOOGL and GOOG."
+    },
+    "fiscalPeriodType": {
+      "type": "string",
+      "enum": ["annual", "quarterly"],
+      "description": "Whether the row covers a fiscal year (annual) or a single fiscal quarter of three months (quarterly)."
+    },
+    "fiscalDateEnding": {
+      "type": "string",
+      "format": "date",
+      "description": "Last day of the fiscal year or quarter. Fiscal years do not always end in December. This is not the date the statement was published."
+    },
+    "reportedCurrency": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "description": "Currency of every amount in the row, normally an ISO 4217 code such as USD. Null when the provider gave none, so do not assume USD."
+    },
+    "operatingCashflow": {
+      "type": "number",
+      "description": "Cash from running the business. Negative when more was paid than received. For a bank it swings widely with its trading and lending, so a negative amount is not a sign of trouble."
+    },
+    "cashflowFromInvestment": {
+      "type": ["number", "null"],
+      "description": "Cash from buying and selling long-term assets, investments and businesses. Usually negative, because a company spends more on them than it gets from selling them."
+    },
+    "cashflowFromFinancing": {
+      "type": ["number", "null"],
+      "description": "Cash from lenders and shareholders: borrowing and issuing shares, less repaying debt, dividends and buying back shares. For a bank it includes customer deposits."
+    },
+    "changeInCashAndCashEquivalents": {
+      "type": ["number", "null"],
+      "description": "How much cash grew or shrank. Often null. When null, add operatingCashflow, cashflowFromInvestment and cashflowFromFinancing, which leaves out only changeInExchangeRate."
+    },
+    "changeInExchangeRate": {
+      "type": ["number", "null"],
+      "description": "Effect of exchange rates on the cash held in other currencies. Often null."
+    },
+    "capitalExpenditures": {
+      "type": ["number", "null"],
+      "description": "Cash spent on property, equipment and similar, as a positive amount. Subtract it from operatingCashflow to get free cash flow. Not meaningful for a bank, where it can be 0 or include lending."
+    },
+    "depreciationDepletionAndAmortization": {
+      "type": ["number", "null"],
+      "description": "Cost of using up assets over time. It lowers net income but takes no cash, so operatingCashflow adds it back."
+    },
+    "stockBasedCompensation": {
+      "type": ["number", "null"],
+      "description": "Pay given to employees as shares. It lowers net income but takes no cash, so operatingCashflow adds it back."
+    },
+    "changeInReceivables": {
+      "type": ["number", "null"],
+      "description": "Effect on cash of a change in what customers owe. Positive when customers owe less than before. Often null."
+    },
+    "changeInInventory": {
+      "type": ["number", "null"],
+      "description": "Effect on cash of a change in inventory. Positive when inventory shrank, negative when it grew. Not meaningful for a bank."
+    },
+    "changeInOperatingAssets": {
+      "type": ["number", "null"],
+      "description": "Effect on cash of a change in the assets used to run the business. Often null."
+    },
+    "changeInOperatingLiabilities": {
+      "type": ["number", "null"],
+      "description": "Effect on cash of a change in what the business owes in its daily operations. Often null."
+    },
+    "proceedsFromOperatingActivities": {
+      "type": ["number", "null"],
+      "description": "Cash received from running the business. Often null. Use operatingCashflow."
+    },
+    "paymentsForOperatingActivities": {
+      "type": ["number", "null"],
+      "description": "Cash paid to run the business. Often null. Use operatingCashflow."
+    },
+    "dividendPayout": {
+      "type": ["number", "null"],
+      "description": "Dividends paid to shareholders, as a positive amount."
+    },
+    "dividendPayoutCommonStock": {
+      "type": ["number", "null"],
+      "description": "Dividends paid on common stock. It can include dividends on preferred stock and equal dividendPayout, so never add the two."
+    },
+    "dividendPayoutPreferredStock": {
+      "type": ["number", "null"],
+      "description": "Dividends paid on preferred stock. Often null. A null does not mean that there were none."
+    },
+    "proceedsFromRepurchaseOfEquity": {
+      "type": ["number", "null"],
+      "description": "Despite its name, normally the cash spent on buying back shares, as a negative amount. It can be reduced by shares issued in the same period."
+    },
+    "paymentsForRepurchaseOfCommonStock": {
+      "type": ["number", "null"],
+      "description": "Cash spent on buying back common stock. Often null. When null, use proceedsFromRepurchaseOfEquity."
+    },
+    "paymentsForRepurchaseOfEquity": {
+      "type": ["number", "null"],
+      "description": "Cash spent on buying back shares of any kind. Often null. When null, use proceedsFromRepurchaseOfEquity."
+    },
+    "paymentsForRepurchaseOfPreferredStock": {
+      "type": ["number", "null"],
+      "description": "Cash spent on buying back preferred stock. Often null."
+    },
+    "proceedsFromIssuanceOfCommonStock": {
+      "type": ["number", "null"],
+      "description": "Cash received for new common stock. Often null."
+    },
+    "proceedsFromIssuanceOfPreferredStock": {
+      "type": ["number", "null"],
+      "description": "Cash received for new preferred stock. Often null."
+    },
+    "proceedsFromSaleOfTreasuryStock": {
+      "type": ["number", "null"],
+      "description": "Cash received for selling the company's own shares that it had bought back. Often null."
+    },
+    "proceedsFromIssuanceOfLongTermDebtAndCapitalSecuritiesNet": {
+      "type": ["number", "null"],
+      "description": "Cash received from new long-term debt and similar securities. Often null."
+    },
+    "proceedsFromRepaymentsOfShortTermDebt": {
+      "type": ["number", "null"],
+      "description": "Cash from new short-term debt less repayments of it. Often null."
+    },
+    "netIncome": {
+      "type": ["number", "null"],
+      "description": "Profit after tax, the starting point of operatingCashflow. It can differ from netIncome in the income statement, so use that one to judge profit."
+    },
+    "profitLoss": {
+      "type": ["number", "null"],
+      "description": "Profit after tax, including the share of minority owners in subsidiaries. Often null. When null, use netIncome."
+    }
+  },
+  "required": [
+    "ticker",
+    "company",
+    "fiscalPeriodType",
+    "fiscalDateEnding",
+    "reportedCurrency",
+    "operatingCashflow",
+    "cashflowFromInvestment",
+    "cashflowFromFinancing",
+    "changeInCashAndCashEquivalents",
+    "changeInExchangeRate",
+    "capitalExpenditures",
+    "depreciationDepletionAndAmortization",
+    "stockBasedCompensation",
+    "changeInReceivables",
+    "changeInInventory",
+    "changeInOperatingAssets",
+    "changeInOperatingLiabilities",
+    "proceedsFromOperatingActivities",
+    "paymentsForOperatingActivities",
+    "dividendPayout",
+    "dividendPayoutCommonStock",
+    "dividendPayoutPreferredStock",
+    "proceedsFromRepurchaseOfEquity",
+    "paymentsForRepurchaseOfCommonStock",
+    "paymentsForRepurchaseOfEquity",
+    "paymentsForRepurchaseOfPreferredStock",
+    "proceedsFromIssuanceOfCommonStock",
+    "proceedsFromIssuanceOfPreferredStock",
+    "proceedsFromSaleOfTreasuryStock",
+    "proceedsFromIssuanceOfLongTermDebtAndCapitalSecuritiesNet",
+    "proceedsFromRepaymentsOfShortTermDebt",
+    "netIncome",
+    "profitLoss"
+  ],
+  "additionalProperties": false
+}

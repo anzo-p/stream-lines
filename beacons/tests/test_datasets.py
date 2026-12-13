@@ -28,6 +28,39 @@ def test_income_statements_are_described_for_parquet_and_glue() -> None:
     ]
 
 
+def test_balance_sheets_are_described_for_parquet_and_glue() -> None:
+    dataset = load_dataset("company-balance-sheets")
+
+    assert dataset.database == "stream_lines_market_data"
+    assert dataset.table == "company_balance_sheets"
+    assert dataset.key == ("ticker", "fiscalPeriodType", "fiscalDateEnding")
+    assert dataset.partition_property == "fiscalDateEnding"
+    assert [column.property for column in dataset.columns if not column.nullable] == [
+        "ticker",
+        "company",
+        "fiscalPeriodType",
+        "fiscalDateEnding",
+        "totalAssets",
+        "totalShareholderEquity",
+    ]
+
+
+def test_cash_flows_are_described_for_parquet_and_glue() -> None:
+    dataset = load_dataset("company-cash-flows")
+
+    assert dataset.database == "stream_lines_market_data"
+    assert dataset.table == "company_cash_flows"
+    assert dataset.key == ("ticker", "fiscalPeriodType", "fiscalDateEnding")
+    assert dataset.partition_property == "fiscalDateEnding"
+    assert [column.property for column in dataset.columns if not column.nullable] == [
+        "ticker",
+        "company",
+        "fiscalPeriodType",
+        "fiscalDateEnding",
+        "operatingCashflow",
+    ]
+
+
 def change_column(entry: dict[str, Any], schema: dict[str, Any]) -> None:
     entry[ATHENA_SECTION]["columns"][-1]["nullable"] = False
 

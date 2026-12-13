@@ -5,7 +5,6 @@ import pytest
 from beacons.companies import (
     Company,
     load_companies,
-    pick_random_companies,
     select_companies,
 )
 from beacons.config import ConfigError
@@ -62,18 +61,3 @@ def test_select_companies_ignores_case_and_repeats() -> None:
 def test_select_companies_rejects_unknown_tickers() -> None:
     with pytest.raises(ConfigError, match="NOPE"):
         select_companies(load_companies(), ["IBM", "NOPE"])
-
-
-def test_pick_random_companies_picks_different_ones() -> None:
-    companies = load_companies()
-
-    picked = pick_random_companies(companies, 6)
-
-    assert len(set(picked)) == 6
-    assert set(picked) <= set(companies)
-
-
-def test_pick_random_companies_picks_at_most_all() -> None:
-    companies = load_companies()
-
-    assert set(pick_random_companies(companies, len(companies) + 1)) == set(companies)

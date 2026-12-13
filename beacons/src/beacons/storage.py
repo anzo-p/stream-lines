@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -24,7 +25,7 @@ class RawReplies(Protocol):
 
     def read(self, function: AlphaVantageFunction, ticker: str) -> Any: ...
 
-    def tickers(self, function: AlphaVantageFunction) -> set[str]: ...
+    def stored_at(self, function: AlphaVantageFunction) -> dict[str, datetime]: ...
 
 
 class S3RawReplies:
@@ -53,15 +54,15 @@ class S3RawReplies:
         key = self._folder(function) + ticker + JSON_SUFFIX
         return json.loads(self._client.get_object(Bucket=self._bucket, Key=key)["Body"].read())
 
-    def tickers(self, function: AlphaVantageFunction) -> set[str]:
-        """The companies that have a stored reply."""
+    def stored_at(self, function: AlphaVantageFunction) -> dict[str, datetime]:
+        """When the stored reply of each company was written, by ticker."""
 
         folder = self._folder(function)
         pages = self._client.get_paginator("list_objects_v2").paginate(
             Bucket=self._bucket, Prefix=folder
         )
         return {
-            stored["Key"].removeprefix(folder).removesuffix(JSON_SUFFIX)
+            stored["Key"].removeprefix(folder).removesuffix(JSON_SUFFIX): stored["LastModified"]
             for page in pages
             for stored in page.get("Contents", [])
             if stored["Key"].endswith(JSON_SUFFIX)

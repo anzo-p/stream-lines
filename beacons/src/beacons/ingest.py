@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import logging
+import random
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from itertools import product
+from typing import NamedTuple
 
 from beacons.alphavantage import (
     AlphaVantageClient,
@@ -21,6 +24,16 @@ logger = logging.getLogger(__name__)
 
 REQUEST_DELAY_SECONDS = 15.0
 
+# Sorts a statement that was never fetched before all others.
+NEVER = datetime.min.replace(tzinfo=UTC)
+
+
+class StatementRequest(NamedTuple):
+    """One statement of one company, which takes one call."""
+
+    company: Company
+    function: AlphaVantageFunction
+
 
 @dataclass(frozen=True)
 class IngestResult:
@@ -34,21 +47,50 @@ class IngestResult:
         return not self.failed_tickers and not self.stopped_early
 
 
-def ingest_alphavantage_fundamentals(
+def request_all(
+    companies: Iterable[Company], functions: Iterable[AlphaVantageFunction]
+) -> list[StatementRequest]:
+    """Request every statement, keeping those of one company together."""
+
+    return [StatementRequest(*pair) for pair in product(companies, functions)]
+
+
+def request_most_needed(
     companies: Sequence[Company],
     functions: Sequence[AlphaVantageFunction],
+    replies: RawReplies,
+    count: int,
+) -> list[StatementRequest]:
+    """Request the statements that were never fetched, then those fetched longest ago.
+
+    The companies that miss statements come in random order, so that none always waits for others.
+    """
+
+    stored_at = {function: replies.stored_at(function) for function in functions}
+
+    def last_fetched(request: StatementRequest) -> datetime:
+        return stored_at[request.function].get(request.company.ticker, NEVER)
+
+    shuffled = random.sample(companies, k=len(companies))
+    requests = sorted(request_all(shuffled, functions), key=last_fetched)
+    missing_count = sum(last_fetched(request) == NEVER for request in requests)
+    logger.info("%d of %d statements were never fetched.", missing_count, len(requests))
+    return requests[:count]
+
+
+def ingest_alphavantage_fundamentals(
+    requests: Sequence[StatementRequest],
     *,
     source: AlphaVantageClient,
     replies: RawReplies,
     request_delay_seconds: float = REQUEST_DELAY_SECONDS,
     sleep: Callable[[float], None] = time.sleep,
 ) -> IngestResult:
-    """Fetch the given Alpha Vantage endpoints for each company and store each raw payload.
+    """Fetch the requested statements in order and store each raw payload.
 
     A failed request is logged and skipped. The run stops once Alpha Vantage refuses all calls.
     """
 
-    requests = tuple(product(companies, functions))
     stored_count = 0
     failed_tickers: list[str] = []
     stopped_early = False

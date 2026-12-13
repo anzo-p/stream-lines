@@ -1,4 +1,5 @@
 from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,7 @@ from beacons.alphavantage import AlphaVantageClient, AlphaVantageError, AlphaVan
 from beacons.companies import Company, load_companies
 from beacons.config import Config
 from beacons.datasets import Dataset, DatasetError
+from beacons.ingest import StatementRequest
 
 
 def test_version_is_defined() -> None:
@@ -24,24 +26,23 @@ def environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("S3_DATA_BUCKET", "test-bucket")
 
 
-@pytest.mark.parametrize(
-    ("is_downloaded", "is_published", "exit_code"),
-    [(True, True, 0), (False, True, 1), (True, False, 1)],
-)
-def test_main_publishes_after_downloading(
-    monkeypatch: pytest.MonkeyPatch, is_downloaded: bool, is_published: bool, exit_code: int
-) -> None:
+class FakeStoredReplies:
+    """Only Verizon is stored, and only its income statement."""
+
+    def stored_at(self, function: AlphaVantageFunction) -> dict[str, datetime]:
+        is_stored = function is AlphaVantageFunction.INCOME_STATEMENT
+        return {"VZ": datetime(2026, 12, 13, tzinfo=UTC)} if is_stored else {}
+
+
+@pytest.fixture
+def runs(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, int]]:
+    """Records each download with its number of calls, and each publication with its companies."""
+
     steps: list[tuple[str, int]] = []
 
-    def download(
-        config: Config,
-        session: Session,
-        functions: Sequence[AlphaVantageFunction],
-        companies: Sequence[Company],
-    ) -> bool:
-        assert functions == (AlphaVantageFunction.INCOME_STATEMENT,)
-        steps.append(("download", len(companies)))
-        return is_downloaded
+    def download(_: Session, requests: Sequence[StatementRequest], replies: Any) -> bool:
+        steps.append(("download", len(requests)))
+        return True
 
     def publish(
         config: Config,
@@ -49,35 +50,62 @@ def test_main_publishes_after_downloading(
         datasets: Mapping[AlphaVantageFunction, Dataset],
         companies: Sequence[Company],
     ) -> bool:
+        assert tuple(datasets) == (
+            AlphaVantageFunction.INCOME_STATEMENT,
+            AlphaVantageFunction.BALANCE_SHEET,
+            AlphaVantageFunction.CASH_FLOW,
+        )
         steps.append(("publish", len(companies)))
-        return is_published
+        return True
 
+    monkeypatch.setattr("beacons.__main__._raw_replies", lambda *_: FakeStoredReplies())
     monkeypatch.setattr("beacons.__main__._download", download)
     monkeypatch.setattr("beacons.__main__._publish", publish)
-    all_companies = len(load_companies())
+    return steps
 
-    assert main([]) == exit_code
-    assert steps == [("download", 25), ("publish", all_companies)]
 
-    steps.clear()
-    assert main(["--random", "1"]) == exit_code
-    assert steps == [("download", 1), ("publish", all_companies)]
+@pytest.mark.parametrize(
+    ("options", "calls"),
+    [
+        ([], 25),
+        (["--calls", "7"], 7),
+        (["--calls", "1000"], 3 * len(load_companies())),
+        (["--ticker", "IBM"], 3),
+        (["--ticker", "IBM", "--ticker", "VZ"], 6),
+    ],
+)
+def test_main_publishes_after_downloading(
+    runs: list[tuple[str, int]], options: list[str], calls: int
+) -> None:
+    assert main(options) == 0
+    assert runs == [("download", calls), ("publish", len(load_companies()))]
 
-    steps.clear()
-    assert main(["--publish-only"]) == (0 if is_published else 1)
-    assert steps == [("publish", all_companies)]
+
+def test_publish_only_downloads_nothing(runs: list[tuple[str, int]]) -> None:
+    assert main(["--publish-only"]) == 0
+    assert runs == [("publish", len(load_companies()))]
+
+
+@pytest.mark.parametrize("failing", ["_download", "_publish"])
+def test_exit_code_is_1_if_a_step_is_incomplete(
+    runs: list[tuple[str, int]], monkeypatch: pytest.MonkeyPatch, failing: str
+) -> None:
+    monkeypatch.setattr(f"beacons.__main__.{failing}", lambda *_: False)
+
+    assert main([]) == 1
+    assert len(runs) == 1
 
 
 @pytest.mark.parametrize(
     "options",
     [
         ["--publish-only", "--ticker", "IBM"],
-        ["--publish-only", "--random", "1"],
+        ["--publish-only", "--calls", "1"],
         ["--publish-only", "--output", "new-folder"],
-        ["--random", "1", "--ticker", "IBM"],
-        ["--random", "25", "--ticker", "IBM"],
-        ["--random", "0"],
-        ["--random", "many"],
+        ["--calls", "1", "--ticker", "IBM"],
+        ["--calls", "25", "--ticker", "IBM"],
+        ["--calls", "0"],
+        ["--calls", "many"],
         ["--config", "config.yaml"],
     ],
 )
@@ -111,24 +139,23 @@ def test_missing_setting_is_reported(
     assert "Set S3_DATA_BUCKET in the environment." in capsys.readouterr().err
 
 
-INCOME_STATEMENTS = {
-    "symbol": "BRK-B",
-    "annualReports": [
-        {"fiscalDateEnding": "2025-12-31", "totalRevenue": "371000000000", "netIncome": "89000000"}
-    ],
-    "quarterlyReports": [],
+AMOUNTS = {
+    AlphaVantageFunction.INCOME_STATEMENT: {"totalRevenue": "371000000000", "netIncome": "89"},
+    AlphaVantageFunction.BALANCE_SHEET: {"totalAssets": "1200", "totalShareholderEquity": "700"},
+    AlphaVantageFunction.CASH_FLOW: {"operatingCashflow": "-30"},
 }
 
 
 @pytest.fixture
 def fetched(monkeypatch: pytest.MonkeyPatch) -> list[tuple[AlphaVantageFunction, str]]:
-    """Answers each request with INCOME_STATEMENTS and records it. S3 is out of reach."""
+    """Answers each request with one annual report and records it. S3 is out of reach."""
 
     requests: list[tuple[AlphaVantageFunction, str]] = []
 
     def fetch(_: AlphaVantageClient, function: AlphaVantageFunction, symbol: str) -> Any:
         requests.append((function, symbol))
-        return INCOME_STATEMENTS
+        report = {"fiscalDateEnding": "2025-12-31", **AMOUNTS[function]}
+        return {"symbol": symbol, "annualReports": [report], "quarterlyReports": []}
 
     monkeypatch.setattr("beacons.__main__.get_alphavantage_api_key", lambda *_: "key")
     monkeypatch.setattr("beacons.__main__.Session", lambda **_: None)
@@ -136,7 +163,7 @@ def fetched(monkeypatch: pytest.MonkeyPatch) -> list[tuple[AlphaVantageFunction,
     return requests
 
 
-def test_output_writes_income_statements_to_a_local_folder(
+def test_output_writes_each_table_to_a_local_folder(
     tmp_path: Path, fetched: list[tuple[AlphaVantageFunction, str]]
 ) -> None:
     output = tmp_path / "berkshire"
@@ -144,12 +171,15 @@ def test_output_writes_income_statements_to_a_local_folder(
     args = ["--ticker", "BRK.B", "--output", str(output)]
     assert main(args) == 0
 
-    assert fetched == [(AlphaVantageFunction.INCOME_STATEMENT, "BRK-B")]
-    (parquet,) = output.glob(
-        "company_income_statements/releases/*/partition_start=2025-01-01/*.parquet"
-    )
-    (row,) = pq.ParquetFile(parquet).read().to_pylist()
-    assert (row["ticker"], row["total_revenue"]) == ("BRK.B", 371000000000.0)
+    assert fetched == [(function, "BRK-B") for function in AMOUNTS]
+    for table, column, amount in (
+        ("company_income_statements", "total_revenue", 371000000000.0),
+        ("company_balance_sheets", "total_assets", 1200.0),
+        ("company_cash_flows", "operating_cashflow", -30.0),
+    ):
+        (parquet,) = output.glob(f"{table}/releases/*/partition_start=2025-01-01/*.parquet")
+        (row,) = pq.ParquetFile(parquet).read().to_pylist()
+        assert (row["ticker"], row[column]) == ("BRK.B", amount)
 
 
 @pytest.mark.parametrize("tickers", [[], ["--ticker", "IBM", "--ticker", "MSFT"]])

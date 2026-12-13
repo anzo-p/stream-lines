@@ -28,6 +28,8 @@ Row = dict[str, Value]
 
 DATASET_IDS_BY_FUNCTION = {
     AlphaVantageFunction.INCOME_STATEMENT: "company-income-statements",
+    AlphaVantageFunction.BALANCE_SHEET: "company-balance-sheets",
+    AlphaVantageFunction.CASH_FLOW: "company-cash-flows",
 }
 
 PERIOD_TYPE = "fiscalPeriodType"

@@ -1,5 +1,6 @@
 import io
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 
 import boto3
@@ -59,7 +60,8 @@ def test_replies_are_read_from_where_they_are_written(client: S3Client, s3: Stub
     assert replies.read(INCOME_STATEMENT, "BRK.B") == {"symbol": "BRK-B"}
 
 
-def test_tickers_are_listed_from_all_pages(client: S3Client, s3: Stubber) -> None:
+def test_stored_replies_are_listed_from_all_pages(client: S3Client, s3: Stubber) -> None:
+    first, second = (datetime(2026, 12, day, tzinfo=UTC) for day in (1, 2))
     folder = "alphavantage/INCOME_STATEMENT/"
     request = {"Bucket": "market-data", "Prefix": folder}
     s3.add_response(
@@ -67,24 +69,30 @@ def test_tickers_are_listed_from_all_pages(client: S3Client, s3: Stubber) -> Non
         {
             "IsTruncated": True,
             "NextContinuationToken": "2",
-            "Contents": [{"Key": folder}, {"Key": f"{folder}BRK.B.json"}],
+            "Contents": [
+                {"Key": folder, "LastModified": first},
+                {"Key": f"{folder}BRK.B.json", "LastModified": first},
+            ],
         },
         request,
     )
     s3.add_response(
         "list_objects_v2",
-        {"IsTruncated": False, "Contents": [{"Key": f"{folder}IBM.json"}]},
+        {
+            "IsTruncated": False,
+            "Contents": [{"Key": f"{folder}IBM.json", "LastModified": second}],
+        },
         {**request, "ContinuationToken": "2"},
     )
     replies = S3RawReplies("market-data", "alphavantage", client)
 
-    assert replies.tickers(INCOME_STATEMENT) == {"BRK.B", "IBM"}
+    assert replies.stored_at(INCOME_STATEMENT) == {"BRK.B": first, "IBM": second}
 
 
-def test_there_are_no_tickers_before_the_first_reply(client: S3Client, s3: Stubber) -> None:
+def test_nothing_is_stored_before_the_first_reply(client: S3Client, s3: Stubber) -> None:
     s3.add_response("list_objects_v2", {"IsTruncated": False})
 
-    assert S3RawReplies("market-data", "alphavantage", client).tickers(INCOME_STATEMENT) == set()
+    assert S3RawReplies("market-data", "alphavantage", client).stored_at(INCOME_STATEMENT) == {}
 
 
 def test_s3_archive_writes_only_new_files(client: S3Client, s3: Stubber) -> None:

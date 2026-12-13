@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import random
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -46,12 +45,6 @@ def select_companies(companies: Sequence[Company], tickers: Iterable[str]) -> tu
     if unknown:
         raise ConfigError(f"Not the first ticker of any shared company: {', '.join(unknown)}.")
     return tuple(by_ticker[ticker] for ticker in dict.fromkeys(wanted))
-
-
-def pick_random_companies(companies: Sequence[Company], count: int) -> tuple[Company, ...]:
-    """Pick up to count different companies at random."""
-
-    return tuple(random.sample(companies, min(count, len(companies))))
 
 
 def _parse_company(raw_company: Any) -> Company:

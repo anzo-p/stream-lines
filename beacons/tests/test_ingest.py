@@ -1,4 +1,5 @@
 from collections.abc import Mapping
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -11,7 +12,12 @@ from beacons.alphavantage import (
     AlphaVantageRefusedError,
 )
 from beacons.companies import Company
-from beacons.ingest import ingest_alphavantage_fundamentals
+from beacons.ingest import (
+    StatementRequest,
+    ingest_alphavantage_fundamentals,
+    request_all,
+    request_most_needed,
+)
 
 IBM = Company(name="IBM", ticker="IBM", alphavantage_symbol="IBM")
 BERKSHIRE = Company(name="Berkshire", ticker="BRK.B", alphavantage_symbol="BRK-B")
@@ -38,6 +44,7 @@ class FakeSource(AlphaVantageClient):
 class FakeReplies:
     def __init__(self) -> None:
         self.stored: dict[tuple[AlphaVantageFunction, str], Any] = {}
+        self.written: dict[tuple[AlphaVantageFunction, str], datetime] = {}
 
     def write(
         self, function: AlphaVantageFunction, ticker: str, payload: Mapping[str, Any]
@@ -47,8 +54,12 @@ class FakeReplies:
     def read(self, function: AlphaVantageFunction, ticker: str) -> Any:
         return self.stored[function, ticker]
 
-    def tickers(self, function: AlphaVantageFunction) -> set[str]:
-        return {ticker for stored_function, ticker in self.stored if stored_function == function}
+    def stored_at(self, function: AlphaVantageFunction) -> dict[str, datetime]:
+        return {
+            ticker: self.written.get((stored_function, ticker), datetime.now(UTC))
+            for stored_function, ticker in self.stored
+            if stored_function == function
+        }
 
 
 def test_ingest_stores_the_reply_of_each_endpoint() -> None:
@@ -56,7 +67,7 @@ def test_ingest_stores_the_reply_of_each_endpoint() -> None:
     replies = FakeReplies()
 
     result = ingest_alphavantage_fundamentals(
-        [IBM], ALL_FUNCTIONS, source=source, replies=replies, sleep=ignore_delay
+        request_all([IBM], ALL_FUNCTIONS), source=source, replies=replies, sleep=ignore_delay
     )
 
     assert source.calls == [(function, "IBM") for function in AlphaVantageFunction]
@@ -71,8 +82,7 @@ def test_ingest_waits_between_requests() -> None:
     delays: list[float] = []
 
     ingest_alphavantage_fundamentals(
-        [IBM],
-        ALL_FUNCTIONS,
+        request_all([IBM], ALL_FUNCTIONS),
         source=FakeSource(),
         replies=FakeReplies(),
         request_delay_seconds=3,
@@ -86,8 +96,7 @@ def test_ingest_does_not_write_empty_payload() -> None:
     replies = FakeReplies()
 
     result = ingest_alphavantage_fundamentals(
-        [IBM],
-        ALL_FUNCTIONS,
+        request_all([IBM], ALL_FUNCTIONS),
         source=AlphaVantageClient("key", session=FakeHttp({}).session),
         replies=replies,
         sleep=ignore_delay,
@@ -102,7 +111,7 @@ def test_ingest_fetches_by_symbol_and_stores_by_ticker() -> None:
     replies = FakeReplies()
 
     ingest_alphavantage_fundamentals(
-        [BERKSHIRE], ALL_FUNCTIONS, source=source, replies=replies, sleep=ignore_delay
+        request_all([BERKSHIRE], ALL_FUNCTIONS), source=source, replies=replies, sleep=ignore_delay
     )
 
     assert {symbol for _, symbol in source.calls} == {"BRK-B"}
@@ -115,8 +124,7 @@ def test_ingest_logs_a_bad_ticker_and_continues(caplog: pytest.LogCaptureFixture
     delays: list[float] = []
 
     result = ingest_alphavantage_fundamentals(
-        [BERKSHIRE, IBM],
-        ALL_FUNCTIONS,
+        request_all([BERKSHIRE, IBM], ALL_FUNCTIONS),
         source=source,
         replies=replies,
         request_delay_seconds=3,
@@ -137,7 +145,10 @@ def test_ingest_stops_when_all_calls_are_refused(caplog: pytest.LogCaptureFixtur
     replies = FakeReplies()
 
     result = ingest_alphavantage_fundamentals(
-        [IBM, BERKSHIRE, IBM], ALL_FUNCTIONS, source=source, replies=replies, sleep=ignore_delay
+        request_all([IBM, BERKSHIRE, IBM], ALL_FUNCTIONS),
+        source=source,
+        replies=replies,
+        sleep=ignore_delay,
     )
 
     assert set(replies.stored) == {(function, "IBM") for function in AlphaVantageFunction}
@@ -147,18 +158,61 @@ def test_ingest_stops_when_all_calls_are_refused(caplog: pytest.LogCaptureFixtur
     assert "Stopping at BRK.B: limit reached" in caplog.messages
 
 
-def test_ingest_fetches_only_the_given_functions() -> None:
-    source = FakeSource()
+INCOME_STATEMENT = AlphaVantageFunction.INCOME_STATEMENT
+BALANCE_SHEET = AlphaVantageFunction.BALANCE_SHEET
+FUNCTIONS = (INCOME_STATEMENT, BALANCE_SHEET)
 
-    ingest_alphavantage_fundamentals(
-        [IBM, BERKSHIRE],
-        [AlphaVantageFunction.INCOME_STATEMENT],
-        source=source,
-        replies=FakeReplies(),
-        sleep=ignore_delay,
+
+def replies_from(days: Mapping[tuple[AlphaVantageFunction, str], int]) -> FakeReplies:
+    """Replies that were stored on the given days of December."""
+
+    replies = FakeReplies()
+    for (function, ticker), day in days.items():
+        replies.write(function, ticker, {})
+        replies.written[function, ticker] = datetime(2026, 12, day, tzinfo=UTC)
+    return replies
+
+
+def test_statements_never_fetched_come_first_then_the_oldest(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO")
+    replies = replies_from(
+        {(INCOME_STATEMENT, "IBM"): 12, (BALANCE_SHEET, "IBM"): 11, (INCOME_STATEMENT, "BRK.B"): 3}
     )
 
-    assert source.calls == [
-        (AlphaVantageFunction.INCOME_STATEMENT, "IBM"),
-        (AlphaVantageFunction.INCOME_STATEMENT, "BRK-B"),
+    requests = request_most_needed([IBM, BERKSHIRE], FUNCTIONS, replies, 4)
+
+    assert requests == [
+        StatementRequest(BERKSHIRE, BALANCE_SHEET),
+        StatementRequest(BERKSHIRE, INCOME_STATEMENT),
+        StatementRequest(IBM, BALANCE_SHEET),
+        StatementRequest(IBM, INCOME_STATEMENT),
+    ]
+    assert "1 of 4 statements were never fetched." in caplog.messages
+
+
+def test_companies_with_missing_statements_come_in_random_order() -> None:
+    companies = [Company(name=f"C{n}", ticker=f"C{n}", alphavantage_symbol="C") for n in range(50)]
+
+    runs = [request_most_needed(companies, FUNCTIONS, FakeReplies(), 100) for _ in range(2)]
+
+    for requests in runs:
+        order = [request.company for request in requests[::2]]
+        assert requests == request_all(order, FUNCTIONS)
+        assert order != companies
+        assert set(order) == set(companies)
+    assert runs[0] != runs[1]
+
+
+def test_refused_statements_are_still_needed_in_the_next_run() -> None:
+    replies = FakeReplies()
+    requests = request_all([IBM, BERKSHIRE], FUNCTIONS)
+
+    refusing = FakeSource({"BRK-B": AlphaVantageRefusedError("limit reached")})
+    ingest_alphavantage_fundamentals(requests, source=refusing, replies=replies, sleep=ignore_delay)
+
+    assert request_most_needed([IBM, BERKSHIRE], FUNCTIONS, replies, 2) == [
+        StatementRequest(BERKSHIRE, INCOME_STATEMENT),
+        StatementRequest(BERKSHIRE, BALANCE_SHEET),
     ]

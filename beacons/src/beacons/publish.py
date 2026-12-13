@@ -41,7 +41,7 @@ def publish_statements(
     # Read before the replies, so that a run with older replies can not replace a newer table.
     replaced_version = table.current_version()
 
-    stored_tickers = replies.tickers(function)
+    stored_tickers = replies.stored_at(function).keys()
     if unlisted_tickers := stored_tickers - {company.ticker for company in companies}:
         logger.warning(
             "Left out, not in protocol/companies.yaml: %s", ", ".join(sorted(unlisted_tickers))

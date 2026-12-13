@@ -67,8 +67,10 @@ def parse(annual: Any, quarterly: Any = ()) -> list[Row]:
     return parse_statements(DATASET, IBM, {"symbol": "IBM", **reports})
 
 
-def assert_conforms_to_shared_schema(row: Row) -> None:
-    schema_path = JSON_SCHEMA_DIRECTORY / "income-statement.v1.schema.json"
+def assert_conforms_to_shared_schema(
+    row: Row, schema_name: str = "income-statement.v1.schema.json"
+) -> None:
+    schema_path = JSON_SCHEMA_DIRECTORY / schema_name
     schema = json.loads(schema_path.read_text(encoding="utf-8"))
     validator = Draft202012Validator(schema, format_checker=Draft202012Validator.FORMAT_CHECKER)
     as_json = json.loads(json.dumps(row, default=date.isoformat))
@@ -201,3 +203,103 @@ def test_every_dataset_owned_by_beacons_has_an_endpoint() -> None:
 
     assert set(DATASET_IDS_BY_FUNCTION.values()) == owned
     assert set(load_statement_datasets()) == set(DATASET_IDS_BY_FUNCTION)
+
+
+def test_balance_sheet_is_parsed() -> None:
+    """The balance sheet of IBM for 2025, as Alpha Vantage returns it."""
+
+    report = {
+        "fiscalDateEnding": "2025-12-31",
+        "reportedCurrency": "USD",
+        "totalAssets": "151880000000",
+        "totalCurrentAssets": "35860000000",
+        "cashAndCashEquivalentsAtCarryingValue": "13641000000",
+        "cashAndShortTermInvestments": "13641000000",
+        "inventory": "1220000000",
+        "currentNetReceivables": "17639000000",
+        "totalNonCurrentAssets": "116020000000",
+        "propertyPlantEquipment": "9028000000",
+        "accumulatedDepreciationAmortizationPPE": "None",
+        "intangibleAssets": "11391000000",
+        "intangibleAssetsExcludingGoodwill": "11391000000",
+        "goodwill": "67717000000",
+        "investments": "None",
+        "longTermInvestments": "None",
+        "shortTermInvestments": "830000000",
+        "otherCurrentAssets": "2530000000",
+        "otherNonCurrentAssets": "None",
+        "totalLiabilities": "119140000000",
+        "totalCurrentLiabilities": "38658000000",
+        "currentAccountsPayable": "4756000000",
+        "deferredRevenue": "None",
+        "currentDebt": "None",
+        "shortTermDebt": "7224000000",
+        "totalNonCurrentLiabilities": "80482000000",
+        "capitalLeaseObligations": "3347000000",
+        "longTermDebt": "54836000000",
+        "currentLongTermDebt": "6424000000",
+        "longTermDebtNoncurrent": "None",
+        "shortLongTermDebtTotal": "67154000000",
+        "otherCurrentLiabilities": "10577000000",
+        "otherNonCurrentLiabilities": "1068000000",
+        "totalShareholderEquity": "32648000000",
+        "treasuryStock": "None",
+        "retainedEarnings": "155648000000",
+        "commonStock": "63318000000",
+        "commonStockSharesOutstanding": "948700000",
+    }
+    dataset = load_dataset("company-balance-sheets")
+
+    (row,) = parse_statements(dataset, IBM, {"annualReports": [report], "quarterlyReports": []})
+
+    assert_conforms_to_shared_schema(row, "balance-sheet.v1.schema.json")
+    assert row["fiscalDateEnding"] == date(2025, 12, 31)
+    assert row["totalAssets"] == 151880000000.0
+    assert row["totalShareholderEquity"] == 32648000000.0
+    assert row["deferredRevenue"] is None
+
+
+def test_cash_flow_is_parsed() -> None:
+    """The cash flow statement of IBM for 2025, as Alpha Vantage returns it."""
+
+    report = {
+        "fiscalDateEnding": "2025-12-31",
+        "reportedCurrency": "USD",
+        "operatingCashflow": "13193000000",
+        "paymentsForOperatingActivities": "None",
+        "proceedsFromOperatingActivities": "None",
+        "changeInOperatingLiabilities": "None",
+        "changeInOperatingAssets": "None",
+        "depreciationDepletionAndAmortization": "5021000000",
+        "capitalExpenditures": "1091000000",
+        "changeInReceivables": "None",
+        "changeInInventory": "70000000",
+        "profitLoss": "None",
+        "cashflowFromInvestment": "-10302000000",
+        "cashflowFromFinancing": "-3829000000",
+        "proceedsFromRepaymentsOfShortTermDebt": "None",
+        "paymentsForRepurchaseOfCommonStock": "None",
+        "paymentsForRepurchaseOfEquity": "None",
+        "paymentsForRepurchaseOfPreferredStock": "None",
+        "dividendPayout": "6255000000",
+        "dividendPayoutCommonStock": "6255000000",
+        "dividendPayoutPreferredStock": "None",
+        "proceedsFromIssuanceOfCommonStock": "None",
+        "proceedsFromIssuanceOfLongTermDebtAndCapitalSecuritiesNet": "None",
+        "proceedsFromIssuanceOfPreferredStock": "None",
+        "proceedsFromRepurchaseOfEquity": "-1018000000",
+        "proceedsFromSaleOfTreasuryStock": "None",
+        "stockBasedCompensation": "1715000000",
+        "changeInCashAndCashEquivalents": "None",
+        "changeInExchangeRate": "None",
+        "netIncome": "10571000000",
+    }
+    dataset = load_dataset("company-cash-flows")
+
+    (row,) = parse_statements(dataset, IBM, {"annualReports": [report], "quarterlyReports": []})
+
+    assert_conforms_to_shared_schema(row, "cash-flow.v1.schema.json")
+    assert row["fiscalDateEnding"] == date(2025, 12, 31)
+    assert row["operatingCashflow"] == 13193000000.0
+    assert row["cashflowFromInvestment"] == -10302000000.0
+    assert row["profitLoss"] is None

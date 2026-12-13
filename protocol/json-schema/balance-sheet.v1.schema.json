@@ -1,0 +1,222 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stream-lines:fundamentals:balance-sheet:v1",
+  "title": "Company Balance Sheet",
+  "description": "What one company owned and owed at the end of one fiscal year or one fiscal quarter, as provided by Alpha Vantage, which maps the line items of each company to common names. Amounts are in single units of reportedCurrency, not in thousands or millions. A balance sheet describes one day, not a period, so never add rows of different dates together. An annual row and the row of that year's last quarter describe the same day, so always filter by fiscalPeriodType. They are usually equal but can differ in some amounts. A null amount means that the provider gave no value, not that the amount is zero. Parts do not always add up to their total, so use the totals as given. Banks do not divide their balance sheet into current and non-current, so for a bank use only totalAssets, totalLiabilities, totalShareholderEquity and single items such as cash and goodwill. To compare with the income statement or the cash flow statement, join on ticker, fiscalPeriodType and fiscalDateEnding. Single amounts from the provider can be wrong or missing, and the latest quarter can be incomplete while it is new. Never draw a conclusion from one amount, or from the latest quarter alone. Compare it with earlier periods and with related amounts first. The publication date is not included. Balance sheets are usually published weeks after fiscalDateEnding, so do not treat the amounts as known to the market on that date.",
+  "type": "object",
+  "properties": {
+    "ticker": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Ticker of the company's first listed security, such as GOOGL for Alphabet. The balance sheet covers the whole company, not only this security."
+    },
+    "company": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Company name, spelled as in the price datasets. Match on it to reach every security of the company, such as both GOOGL and GOOG."
+    },
+    "fiscalPeriodType": {
+      "type": "string",
+      "enum": ["annual", "quarterly"],
+      "description": "Whether the row is the balance sheet at the end of a fiscal year (annual) or of a fiscal quarter (quarterly)."
+    },
+    "fiscalDateEnding": {
+      "type": "string",
+      "format": "date",
+      "description": "The day the balance sheet describes, the last of the fiscal year or quarter. Fiscal years do not always end in December. This is not the date it was published."
+    },
+    "reportedCurrency": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "description": "Currency of every amount in the row, normally an ISO 4217 code such as USD. Null when the provider gave none, so do not assume USD."
+    },
+    "totalAssets": {
+      "type": "number",
+      "description": "Everything the company owns. For the most part equal to totalLiabilities plus totalShareholderEquity."
+    },
+    "totalCurrentAssets": {
+      "type": ["number", "null"],
+      "description": "Assets expected to turn into cash within a year. Banks do not report this, so do not use it for a bank."
+    },
+    "cashAndCashEquivalentsAtCarryingValue": {
+      "type": ["number", "null"],
+      "description": "Cash, and investments that are as good as cash. For a bank it includes its deposits with other banks."
+    },
+    "cashAndShortTermInvestments": {
+      "type": ["number", "null"],
+      "description": "Despite its name it can leave out shortTermInvestments and equal cashAndCashEquivalentsAtCarryingValue. To get both, add shortTermInvestments to cashAndCashEquivalentsAtCarryingValue."
+    },
+    "shortTermInvestments": {
+      "type": ["number", "null"],
+      "description": "Investments expected to be sold or to mature within a year."
+    },
+    "currentNetReceivables": {
+      "type": ["number", "null"],
+      "description": "Money owed to the company and due within a year, less what it does not expect to be paid."
+    },
+    "inventory": {
+      "type": ["number", "null"],
+      "description": "Goods held for sale, and the materials to make them. Not meaningful for a bank. A negative amount is an error from the provider."
+    },
+    "otherCurrentAssets": {
+      "type": ["number", "null"],
+      "description": "Current assets that are not in the other fields."
+    },
+    "totalNonCurrentAssets": {
+      "type": ["number", "null"],
+      "description": "Assets expected to be held for more than a year. Banks do not report this, so do not use it for a bank."
+    },
+    "propertyPlantEquipment": {
+      "type": ["number", "null"],
+      "description": "Land, buildings and equipment, less accumulated depreciation."
+    },
+    "accumulatedDepreciationAmortizationPPE": {
+      "type": ["number", "null"],
+      "description": "Depreciation already deducted in propertyPlantEquipment, as a negative amount."
+    },
+    "goodwill": {
+      "type": ["number", "null"],
+      "description": "What was paid for acquired companies above the value of their identifiable assets. Not part of intangibleAssets."
+    },
+    "intangibleAssets": {
+      "type": ["number", "null"],
+      "description": "Assets such as patents, software and customer relationships. Usually leaves out goodwill and equals intangibleAssetsExcludingGoodwill, so never add the two."
+    },
+    "intangibleAssetsExcludingGoodwill": {
+      "type": ["number", "null"],
+      "description": "Intangible assets without goodwill."
+    },
+    "investments": {
+      "type": ["number", "null"],
+      "description": "Investments in total. Often null. When null, use shortTermInvestments and longTermInvestments."
+    },
+    "longTermInvestments": {
+      "type": ["number", "null"],
+      "description": "Investments expected to be held for more than a year."
+    },
+    "otherNonCurrentAssets": {
+      "type": ["number", "null"],
+      "description": "Non-current assets that are not in the other fields. Often null."
+    },
+    "totalLiabilities": {
+      "type": ["number", "null"],
+      "description": "Everything the company owes. For a bank this is mostly the deposits of its customers."
+    },
+    "totalCurrentLiabilities": {
+      "type": ["number", "null"],
+      "description": "Liabilities due within a year. Banks do not report this, and what is counted changes from year to year, so do not use it for a bank."
+    },
+    "currentAccountsPayable": {
+      "type": ["number", "null"],
+      "description": "Money owed to suppliers and due within a year."
+    },
+    "deferredRevenue": {
+      "type": ["number", "null"],
+      "description": "Payments received for goods and services not yet delivered. Often null, even when the company has some."
+    },
+    "currentDebt": {
+      "type": ["number", "null"],
+      "description": "Debt due within a year. Often null. When null, use shortTermDebt."
+    },
+    "shortTermDebt": {
+      "type": ["number", "null"],
+      "description": "Debt due within a year, normally including currentLongTermDebt, so never add the two."
+    },
+    "currentLongTermDebt": {
+      "type": ["number", "null"],
+      "description": "The part of long-term debt that is due within a year."
+    },
+    "otherCurrentLiabilities": {
+      "type": ["number", "null"],
+      "description": "Current liabilities that are not in the other fields. For a bank it can be negative or exceed totalCurrentLiabilities, so do not use it."
+    },
+    "totalNonCurrentLiabilities": {
+      "type": ["number", "null"],
+      "description": "Liabilities due after more than a year. Banks do not report this, so do not use it for a bank."
+    },
+    "longTermDebt": {
+      "type": ["number", "null"],
+      "description": "Debt due after more than a year. For a bank, some periods also include the part due within a year."
+    },
+    "longTermDebtNoncurrent": {
+      "type": ["number", "null"],
+      "description": "Debt due after more than a year. Often null. When null, use longTermDebt."
+    },
+    "capitalLeaseObligations": {
+      "type": ["number", "null"],
+      "description": "What is owed for leased assets, such as buildings. Null for many periods, also when the company has leases."
+    },
+    "shortLongTermDebtTotal": {
+      "type": ["number", "null"],
+      "description": "Short-term and long-term debt together. Some periods include capitalLeaseObligations and others do not, so a change can come from what is counted."
+    },
+    "otherNonCurrentLiabilities": {
+      "type": ["number", "null"],
+      "description": "Non-current liabilities that are not in the other fields."
+    },
+    "totalShareholderEquity": {
+      "type": "number",
+      "description": "What is left for the shareholders: assets less liabilities, normally without the share of minority owners in subsidiaries. Negative when the company owes more than it owns."
+    },
+    "commonStock": {
+      "type": ["number", "null"],
+      "description": "What shareholders paid for their shares. Some companies count only the small nominal value of the shares, so do not compare companies by it."
+    },
+    "retainedEarnings": {
+      "type": ["number", "null"],
+      "description": "Profits kept in the company since it started, after dividends. Negative when losses and dividends have exceeded profits."
+    },
+    "treasuryStock": {
+      "type": ["number", "null"],
+      "description": "Cost of the company's own shares that it has bought back, as a negative amount. Null for recent periods of some companies that still hold such shares."
+    },
+    "commonStockSharesOutstanding": {
+      "type": ["number", "null"],
+      "description": "A number of shares, not an amount of money. It matches the average over the year or quarter including potential shares (diluted), not the shares that existed on fiscalDateEnding."
+    }
+  },
+  "required": [
+    "ticker",
+    "company",
+    "fiscalPeriodType",
+    "fiscalDateEnding",
+    "reportedCurrency",
+    "totalAssets",
+    "totalCurrentAssets",
+    "cashAndCashEquivalentsAtCarryingValue",
+    "cashAndShortTermInvestments",
+    "shortTermInvestments",
+    "currentNetReceivables",
+    "inventory",
+    "otherCurrentAssets",
+    "totalNonCurrentAssets",
+    "propertyPlantEquipment",
+    "accumulatedDepreciationAmortizationPPE",
+    "goodwill",
+    "intangibleAssets",
+    "intangibleAssetsExcludingGoodwill",
+    "investments",
+    "longTermInvestments",
+    "otherNonCurrentAssets",
+    "totalLiabilities",
+    "totalCurrentLiabilities",
+    "currentAccountsPayable",
+    "deferredRevenue",
+    "currentDebt",
+    "shortTermDebt",
+    "currentLongTermDebt",
+    "otherCurrentLiabilities",
+    "totalNonCurrentLiabilities",
+    "longTermDebt",
+    "longTermDebtNoncurrent",
+    "capitalLeaseObligations",
+    "shortLongTermDebtTotal",
+    "otherNonCurrentLiabilities",
+    "totalShareholderEquity",
+    "commonStock",
+    "retainedEarnings",
+    "treasuryStock",
+    "commonStockSharesOutstanding"
+  ],
+  "additionalProperties": false
+}

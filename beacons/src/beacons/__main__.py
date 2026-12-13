@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import logging
 from collections.abc import Mapping, Sequence
+from itertools import groupby
 from pathlib import Path
 
 from boto3.session import Session
@@ -13,25 +14,24 @@ from beacons.alphavantage import AlphaVantageClient, AlphaVantageError, AlphaVan
 from beacons.companies import (
     Company,
     load_companies,
-    pick_random_companies,
     select_companies,
 )
 from beacons.config import Config, ConfigError, load_config
 from beacons.datasets import Dataset, DatasetError
 from beacons.glue import GlueTable, GlueTableError
-from beacons.ingest import ingest_alphavantage_fundamentals
+from beacons.ingest import (
+    StatementRequest,
+    ingest_alphavantage_fundamentals,
+    request_all,
+    request_most_needed,
+)
 from beacons.publish import publish_statements
 from beacons.release import write_release
 from beacons.secrets import get_alphavantage_api_key
-from beacons.statements import (
-    DATASET_IDS_BY_FUNCTION,
-    load_statement_datasets,
-    parse_statements,
-)
+from beacons.statements import load_statement_datasets, parse_statements
 from beacons.storage import LocalArchive, S3Archive, S3RawReplies
 
 FREE_CALLS_A_DAY = 25
-DEFAULT_RANDOM_COMPANIES = FREE_CALLS_A_DAY // len(DATASET_IDS_BY_FUNCTION)
 
 RAW_PREFIX = "alphavantage"
 PARQUET_PREFIX = "parquet"
@@ -53,10 +53,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         config = load_config()
         datasets = load_statement_datasets()
         companies = load_companies()
-        if args.ticker:
-            selected = select_companies(companies, args.ticker)
-        else:
-            selected = pick_random_companies(companies, args.random or DEFAULT_RANDOM_COMPANIES)
+        selected = select_companies(companies, args.ticker or [])
     except (ConfigError, DatasetError) as error:
         parser.error(str(error))
 
@@ -64,7 +61,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.output:
         return 0 if _export(session, datasets, selected[0], args.output) else 1
 
-    is_downloaded = args.publish_only or _download(config, session, tuple(datasets), selected)
+    functions = tuple(datasets)
+    replies = _raw_replies(config, session)
+    if args.publish_only:
+        requests = []
+    elif selected:
+        requests = request_all(selected, functions)
+    else:
+        requests = request_most_needed(
+            companies, functions, replies, args.calls or FREE_CALLS_A_DAY
+        )
+
+    is_downloaded = not requests or _download(session, requests, replies)
     is_published = _publish(config, session, datasets, companies)
     return 0 if is_downloaded and is_published else 1
 
@@ -73,16 +81,16 @@ def _argument_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="beacons")
     companies = parser.add_mutually_exclusive_group()
     companies.add_argument(
-        "--random",
+        "--calls",
         type=_positive_int,
         metavar="COUNT",
-        help=f"Fetch this many random companies. Default: {DEFAULT_RANDOM_COMPANIES}, "
-        "which takes all the calls that the free plan allows in a day.",
+        help="Fetch this many statements: those never fetched first, then the oldest. "
+        f"Default: {FREE_CALLS_A_DAY}, all that the free plan allows in a day.",
     )
     companies.add_argument(
         "--ticker",
         action="append",
-        help="Fetch this company instead of random ones. Repeat for more.",
+        help="Fetch all statements of this company. Repeat for more.",
     )
     companies.add_argument(
         "--publish-only",
@@ -120,19 +128,14 @@ def _raw_replies(config: Config, session: Session) -> S3RawReplies:
 
 
 def _download(
-    config: Config,
-    session: Session,
-    functions: Sequence[AlphaVantageFunction],
-    companies: Sequence[Company],
+    session: Session, requests: Sequence[StatementRequest], replies: S3RawReplies
 ) -> bool:
-    logger.info("Fetching %s.", ", ".join(company.ticker for company in companies))
-    result = ingest_alphavantage_fundamentals(
-        companies,
-        functions,
-        source=_alphavantage(session),
-        replies=_raw_replies(config, session),
-    )
-    return result.is_complete
+    for company, company_requests in groupby(requests, key=lambda request: request.company):
+        statements = ", ".join(request.function.value for request in company_requests)
+        logger.info("To fetch for %s: %s", company.ticker, statements)
+    return ingest_alphavantage_fundamentals(
+        requests, source=_alphavantage(session), replies=replies
+    ).is_complete
 
 
 def _publish(

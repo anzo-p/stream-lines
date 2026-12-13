@@ -1,4 +1,5 @@
 from collections.abc import Mapping
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -37,9 +38,9 @@ class Storage:
         self.steps.append("read table version")
         return self.version
 
-    def tickers(self, function: AlphaVantageFunction) -> set[str]:
+    def stored_at(self, function: AlphaVantageFunction) -> dict[str, datetime]:
         assert function == AlphaVantageFunction.INCOME_STATEMENT
-        return set(self.replies)
+        return dict.fromkeys(self.replies, datetime(2026, 12, 13, tzinfo=UTC))
 
     def read(self, function: AlphaVantageFunction, ticker: str) -> Any:
         self.steps.append("read reply")

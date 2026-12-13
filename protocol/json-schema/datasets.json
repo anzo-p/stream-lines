@@ -436,7 +436,7 @@
         "fiscalPeriodType",
         "fiscalDateEnding"
       ],
-      "coverageSemantics": "A company has rows only for the fiscal periods the provider has, and only after its statements have been fetched. Not every company in the price datasets has been fetched yet, so a company without rows has missing data, not missing statements.",
+      "coverageSemantics": "A company has rows only for the fiscal periods the provider has, and only after its statements have been fetched. The income statements, balance sheets and cash flow statements are fetched separately, so a company or its latest period can be in one of those tables and not in another. A period is left out if the provider gave no totalRevenue or no netIncome for it. Not every company in the price datasets has been fetched yet, so a company without rows has missing data, not missing statements.",
       "athenaPendingTugSupport": {
         "catalog": "AwsDataCatalog",
         "catalogService": "AWS Glue",
@@ -649,6 +649,592 @@
           {
             "property": "comprehensiveIncomeNetOfTax",
             "name": "comprehensive_income_net_of_tax",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          }
+        ],
+        "partitionKeys": [
+          {
+            "name": "partition_start",
+            "property": "fiscalDateEnding",
+            "glueType": "string",
+            "format": "yyyy-MM-dd",
+            "description": "First day of the calendar year of fiscal_date_ending, supplied by the catalog projection."
+          }
+        ]
+      }
+    },
+    "company-balance-sheets": {
+      "schema": "balance-sheet.v1.schema.json",
+      "grain": "One balance sheet per company, fiscal period type and fiscal period.",
+      "key": [
+        "ticker",
+        "fiscalPeriodType",
+        "fiscalDateEnding"
+      ],
+      "coverageSemantics": "A company has rows only for the fiscal periods the provider has, and only after its balance sheets have been fetched. The income statements, balance sheets and cash flow statements are fetched separately, so a company or its latest period can be in one of those tables and not in another. A period is left out if the provider gave no totalAssets or no totalShareholderEquity for it. Not every company in the price datasets has been fetched yet, so a company without rows has missing data, not missing balance sheets.",
+      "athenaPendingTugSupport": {
+        "catalog": "AwsDataCatalog",
+        "catalogService": "AWS Glue",
+        "database": "stream_lines_market_data",
+        "table": "company_balance_sheets",
+        "owner": "beacons",
+        "partitionPeriod": "P1Y",
+        "description": "Athena reads the snapshot selected by the Glue table. For a partitioned snapshot, Glue resolves each partition to an S3 manifest listing the Parquet files.",
+        "storage": {
+          "service": "Amazon S3",
+          "format": "parquet"
+        },
+        "columns": [
+          {
+            "property": "ticker",
+            "name": "ticker",
+            "arrowType": "utf8",
+            "glueType": "string",
+            "nullable": false
+          },
+          {
+            "property": "company",
+            "name": "company",
+            "arrowType": "utf8",
+            "glueType": "string",
+            "nullable": false
+          },
+          {
+            "property": "fiscalPeriodType",
+            "name": "fiscal_period_type",
+            "arrowType": "utf8",
+            "glueType": "string",
+            "nullable": false
+          },
+          {
+            "property": "fiscalDateEnding",
+            "name": "fiscal_date_ending",
+            "arrowType": "date32",
+            "glueType": "date",
+            "nullable": false
+          },
+          {
+            "property": "reportedCurrency",
+            "name": "reported_currency",
+            "arrowType": "utf8",
+            "glueType": "string",
+            "nullable": true
+          },
+          {
+            "property": "totalAssets",
+            "name": "total_assets",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": false
+          },
+          {
+            "property": "totalCurrentAssets",
+            "name": "total_current_assets",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "cashAndCashEquivalentsAtCarryingValue",
+            "name": "cash_and_cash_equivalents_at_carrying_value",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "cashAndShortTermInvestments",
+            "name": "cash_and_short_term_investments",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "shortTermInvestments",
+            "name": "short_term_investments",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "currentNetReceivables",
+            "name": "current_net_receivables",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "inventory",
+            "name": "inventory",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "otherCurrentAssets",
+            "name": "other_current_assets",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "totalNonCurrentAssets",
+            "name": "total_non_current_assets",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "propertyPlantEquipment",
+            "name": "property_plant_equipment",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "accumulatedDepreciationAmortizationPPE",
+            "name": "accumulated_depreciation_amortization_ppe",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "goodwill",
+            "name": "goodwill",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "intangibleAssets",
+            "name": "intangible_assets",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "intangibleAssetsExcludingGoodwill",
+            "name": "intangible_assets_excluding_goodwill",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "investments",
+            "name": "investments",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "longTermInvestments",
+            "name": "long_term_investments",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "otherNonCurrentAssets",
+            "name": "other_non_current_assets",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "totalLiabilities",
+            "name": "total_liabilities",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "totalCurrentLiabilities",
+            "name": "total_current_liabilities",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "currentAccountsPayable",
+            "name": "current_accounts_payable",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "deferredRevenue",
+            "name": "deferred_revenue",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "currentDebt",
+            "name": "current_debt",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "shortTermDebt",
+            "name": "short_term_debt",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "currentLongTermDebt",
+            "name": "current_long_term_debt",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "otherCurrentLiabilities",
+            "name": "other_current_liabilities",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "totalNonCurrentLiabilities",
+            "name": "total_non_current_liabilities",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "longTermDebt",
+            "name": "long_term_debt",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "longTermDebtNoncurrent",
+            "name": "long_term_debt_noncurrent",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "capitalLeaseObligations",
+            "name": "capital_lease_obligations",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "shortLongTermDebtTotal",
+            "name": "short_long_term_debt_total",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "otherNonCurrentLiabilities",
+            "name": "other_non_current_liabilities",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "totalShareholderEquity",
+            "name": "total_shareholder_equity",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": false
+          },
+          {
+            "property": "commonStock",
+            "name": "common_stock",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "retainedEarnings",
+            "name": "retained_earnings",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "treasuryStock",
+            "name": "treasury_stock",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "commonStockSharesOutstanding",
+            "name": "common_stock_shares_outstanding",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          }
+        ],
+        "partitionKeys": [
+          {
+            "name": "partition_start",
+            "property": "fiscalDateEnding",
+            "glueType": "string",
+            "format": "yyyy-MM-dd",
+            "description": "First day of the calendar year of fiscal_date_ending, supplied by the catalog projection."
+          }
+        ]
+      }
+    },
+    "company-cash-flows": {
+      "schema": "cash-flow.v1.schema.json",
+      "grain": "One cash flow statement per company, fiscal period type and fiscal period.",
+      "key": [
+        "ticker",
+        "fiscalPeriodType",
+        "fiscalDateEnding"
+      ],
+      "coverageSemantics": "A company has rows only for the fiscal periods the provider has, and only after its cash flow statements have been fetched. The income statements, balance sheets and cash flow statements are fetched separately, so a company or its latest period can be in one of those tables and not in another. A period is left out if the provider gave no operatingCashflow for it. Not every company in the price datasets has been fetched yet, so a company without rows has missing data, not missing statements.",
+      "athenaPendingTugSupport": {
+        "catalog": "AwsDataCatalog",
+        "catalogService": "AWS Glue",
+        "database": "stream_lines_market_data",
+        "table": "company_cash_flows",
+        "owner": "beacons",
+        "partitionPeriod": "P1Y",
+        "description": "Athena reads the snapshot selected by the Glue table. For a partitioned snapshot, Glue resolves each partition to an S3 manifest listing the Parquet files.",
+        "storage": {
+          "service": "Amazon S3",
+          "format": "parquet"
+        },
+        "columns": [
+          {
+            "property": "ticker",
+            "name": "ticker",
+            "arrowType": "utf8",
+            "glueType": "string",
+            "nullable": false
+          },
+          {
+            "property": "company",
+            "name": "company",
+            "arrowType": "utf8",
+            "glueType": "string",
+            "nullable": false
+          },
+          {
+            "property": "fiscalPeriodType",
+            "name": "fiscal_period_type",
+            "arrowType": "utf8",
+            "glueType": "string",
+            "nullable": false
+          },
+          {
+            "property": "fiscalDateEnding",
+            "name": "fiscal_date_ending",
+            "arrowType": "date32",
+            "glueType": "date",
+            "nullable": false
+          },
+          {
+            "property": "reportedCurrency",
+            "name": "reported_currency",
+            "arrowType": "utf8",
+            "glueType": "string",
+            "nullable": true
+          },
+          {
+            "property": "operatingCashflow",
+            "name": "operating_cashflow",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": false
+          },
+          {
+            "property": "cashflowFromInvestment",
+            "name": "cashflow_from_investment",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "cashflowFromFinancing",
+            "name": "cashflow_from_financing",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "changeInCashAndCashEquivalents",
+            "name": "change_in_cash_and_cash_equivalents",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "changeInExchangeRate",
+            "name": "change_in_exchange_rate",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "capitalExpenditures",
+            "name": "capital_expenditures",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "depreciationDepletionAndAmortization",
+            "name": "depreciation_depletion_and_amortization",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "stockBasedCompensation",
+            "name": "stock_based_compensation",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "changeInReceivables",
+            "name": "change_in_receivables",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "changeInInventory",
+            "name": "change_in_inventory",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "changeInOperatingAssets",
+            "name": "change_in_operating_assets",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "changeInOperatingLiabilities",
+            "name": "change_in_operating_liabilities",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "proceedsFromOperatingActivities",
+            "name": "proceeds_from_operating_activities",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "paymentsForOperatingActivities",
+            "name": "payments_for_operating_activities",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "dividendPayout",
+            "name": "dividend_payout",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "dividendPayoutCommonStock",
+            "name": "dividend_payout_common_stock",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "dividendPayoutPreferredStock",
+            "name": "dividend_payout_preferred_stock",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "proceedsFromRepurchaseOfEquity",
+            "name": "proceeds_from_repurchase_of_equity",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "paymentsForRepurchaseOfCommonStock",
+            "name": "payments_for_repurchase_of_common_stock",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "paymentsForRepurchaseOfEquity",
+            "name": "payments_for_repurchase_of_equity",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "paymentsForRepurchaseOfPreferredStock",
+            "name": "payments_for_repurchase_of_preferred_stock",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "proceedsFromIssuanceOfCommonStock",
+            "name": "proceeds_from_issuance_of_common_stock",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "proceedsFromIssuanceOfPreferredStock",
+            "name": "proceeds_from_issuance_of_preferred_stock",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "proceedsFromSaleOfTreasuryStock",
+            "name": "proceeds_from_sale_of_treasury_stock",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "proceedsFromIssuanceOfLongTermDebtAndCapitalSecuritiesNet",
+            "name": "proceeds_from_issuance_of_long_term_debt_and_capital_securities_net",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "proceedsFromRepaymentsOfShortTermDebt",
+            "name": "proceeds_from_repayments_of_short_term_debt",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "netIncome",
+            "name": "net_income",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "profitLoss",
+            "name": "profit_loss",
             "arrowType": "float64",
             "glueType": "double",
             "nullable": true
