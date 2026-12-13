@@ -30,7 +30,7 @@ fun buildGetHistoricalBarsUri(
     timeframe: String,
     start: OffsetDateTime,
     end: OffsetDateTime? = null,
-    adjustment: String? = "all",
+    adjustment: String? = "split,spin-off",
     limit: Int? = null,
     pageToken: String? = null
 ): URI {
