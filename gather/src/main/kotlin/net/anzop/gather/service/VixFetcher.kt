@@ -56,7 +56,7 @@ class VixFetcher(
         return runCatching {
             fetch { fredWebClient.getRequest<VixResponse>(uri) }
         }.onFailure { ex ->
-            logger.warn("Failed to fetch VIX data for uri: $uri: ${ex.message}")
+            logger.warn("Failed to fetch VIX data from ${uri.host}${uri.path}: ${ex.message}")
         }.getOrElse { _ ->
             null
         }

@@ -36,7 +36,7 @@ object WebFluxExtensions {
                         ex is TimeoutException || ex.cause is TimeoutException
                     }
                     .doBeforeRetry { retrySignal ->
-                        logger.warn("Request to $url failed with ${retrySignal.failure().message}. " +
+                        logger.warn("Request to ${url.host}${url.path} failed with ${retrySignal.failure().message}. " +
                                 "Retrying... (attempt ${retrySignal.totalRetries() + 1})")
                     }
             )
