@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "beacons"
 version = "0.1.0"
-description = "Python 3.11 application skeleton."
+description = "Publishes company fundamentals from Alpha Vantage as Athena tables"
 readme = "README.md"
 requires-python = ">=3.11,<3.12"
 dependencies = [
