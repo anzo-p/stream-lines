@@ -178,8 +178,6 @@ source-data:
         company-name: "Berkshire Hathaway, Inc."
         stock-series: B
         start-date: 2010-02-16
-      fundamentals:
-        ticker: BRK-B
 
     - market-data:
         ticker: BSX
@@ -225,8 +223,6 @@ source-data:
         ticker: CEG
         company-name: "Constellation Energy Corporation"
         start-date: 2022-02-02
-      fundamentals:
-        skip: true
 
     - market-data:
         ticker: CI
@@ -392,8 +388,6 @@ source-data:
         ticker: FISV
         company-name: "Fiserv, Inc."
         start-date: 2023-06-07
-      fundamentals:
-        skip: true
 
     - market-data:
         ticker: FTNT
@@ -414,8 +408,6 @@ source-data:
         ticker: GEV
         company-name: "GE Vernova Inc."
         start-date: 2024-04-03
-      fundamentals:
-        skip: true
 
     - market-data:
         ticker: GILD
@@ -432,8 +424,6 @@ source-data:
         company-name: "Alphabet, Inc."
         stock-series : C
         start-date: 2014-04-03
-      fundamentals:
-        skip: true
 
     - market-data:
         ticker: GOOGL
@@ -475,8 +465,6 @@ source-data:
         ticker: ICE
         company-name: "Intercontinental Exchange, Inc."
         start-date: 2007-09-26
-      fundamentals:
-        skip: true
 
     - market-data:
         ticker: INTC

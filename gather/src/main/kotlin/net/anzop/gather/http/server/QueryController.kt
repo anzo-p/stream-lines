@@ -22,7 +22,7 @@ class QueryController(
     private val tradingVolumesRepository: TradingVolumesRepository,
 ) {
     @GetMapping("/market-data/total-trading-volumes")
-    fun fetchFinancials(): ResponseEntity<Map<String, Map<String, BigDecimal>>> {
+    fun getTotalTradingVolumes(): ResponseEntity<Map<String, Map<String, BigDecimal>>> {
         val ym = YearMonth.now().minusMonths(1)
         val key = "%04d-%02d".format(ym.year, ym.monthValue)
         val tradingVolumes = tradingVolumesRepository.getTradingVolumes(key)

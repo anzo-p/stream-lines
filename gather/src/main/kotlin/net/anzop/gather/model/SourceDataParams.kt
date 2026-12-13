@@ -2,11 +2,6 @@ package net.anzop.gather.model
 
 import java.time.LocalDate
 
-data class FundamentalsParams(
-    val ticker: String? = null,
-    val skip: Boolean = false,
-)
-
 data class MarketDataParams(
     val ticker: String,
     val companyName: String,
@@ -16,7 +11,6 @@ data class MarketDataParams(
 )
 
 data class SourceDataParams(
-    val fundamentals: FundamentalsParams? = null,
     val marketData: MarketDataParams,
 ) {
     init {

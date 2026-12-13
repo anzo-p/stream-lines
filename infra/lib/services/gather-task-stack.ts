@@ -62,7 +62,6 @@ export class GatherTaskStack extends cdk.NestedStack {
 
     [
       { id: 'AlpacaSecret', name: 'prod/alpaca/api' },
-      { id: 'DatajockeySecret', name: 'prod/datajockey/api' },
       { id: 'FredSecret', name: 'prod/fred/api' },
       { id: 'GatherSharedSecret', name: 'prod/internal/shared-secret' },
       { id: 'InfluxHistoricalReadWrite', name: 'prod/influxdb/market-data-historical/read-write' }

@@ -7,22 +7,6 @@ A small exercise in Kotlin, Spring Boot, InfluxDB, DynamoDB in awssdk, and Webcl
 
 [Fred](https://fred.stlouisfed.org/) provides a large collection of economical indicators. For now it is used as a source for VIX - the Volatility Index by Chicago Board Options Exchange.
 
-## Financials from DataJockey (appears that the services was discontinued)
-
-Acquires [financials, both annual and quarterly](https://datajockey.io) for the same companies that we obtain market data for. This allows to make all sorts of analytics to compare price development against actual business results. The analytics is planned to be calculated in a separate service running Apache Flink.
-
-A DataJockey free tier account allows 10 rest api requests per minute. However, as this data is expected to be static and to update only quarterly, we need not run through all the tickers frequently. Instead we fetch a small subset of the companies taken as a shuffle with uniform probability.
-
-<p align="center">
-  <img src="doc/images/stirling_approx.png" width="180" height="50" alt="Stirling approximation">
-</p>
-
-According to Stirling approximation it should take about one month (~20 banking days) with hourly samples of 7 companies to shuffle through 200 tickers. There will be duplicate attempts for companies, and rightly should be as they publish new results every quarter. However, no state is required to manage the companies already fetched for.
-
-### Fetch financials immediately for one company
-
-A rest api server provides an admin endpoint to fetch the financials for any company by its trading ticker symbol.
-
 ## Historical prices from Alpaca
 
 Acquires [historical bar data from Alpaca](https://docs.alpaca.markets/reference/stockbars-1) for the [n most valuable companies in the S&P 500 index](src/main/resources/source-data-params.yml).

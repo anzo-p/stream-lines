@@ -16,11 +16,6 @@ fred:
   max_calls_per_minute: 5
   vix_url: "https://api.stlouisfed.org/fred/series/observations"
 
-datajockey:
-  financials_url: "https://api.datajockey.io/v0/company/financials"
-  max_calls_per_minute: 5
-  company_count_per_run: 7
-
 influxdb:
   bucket: ${INFLUXDB_BUCKET_MARKET_DATA_HISTORICAL}
   organization: ${INFLUXDB_ORG}
@@ -31,7 +26,6 @@ spring:
     import:
       - "source-data-params.yml"
       - aws-secretsmanager:prod/alpaca/api
-      - aws-secretsmanager:prod/datajockey/api
       - aws-secretsmanager:prod/fred/api
       - aws-secretsmanager:prod/internal/shared-secret
       - aws-secretsmanager:prod/influxdb/market-data-historical/read-write

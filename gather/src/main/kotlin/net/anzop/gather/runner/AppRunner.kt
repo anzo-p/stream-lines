@@ -8,9 +8,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import net.anzop.gather.config.AlpacaProps
-import net.anzop.gather.config.SourceDataConfig
 import net.anzop.gather.service.BarDataFetcher
-import net.anzop.gather.service.FinancialsFetcher
 import net.anzop.gather.service.IndexProcessor
 import net.anzop.gather.service.VixFetcher
 import org.slf4j.LoggerFactory
@@ -21,7 +19,6 @@ import kotlin.time.Duration.Companion.minutes
 class AppRunner(
     private val alpacaProps: AlpacaProps,
     private val barDataFetcher: BarDataFetcher,
-    private val financialsFetcher: FinancialsFetcher,
     private val indexProcessor: IndexProcessor,
     private val vixFetcher: VixFetcher,
 ) {
@@ -93,15 +90,9 @@ class AppRunner(
         withTimeout(timeoutMinutes) {
             withContext(Dispatchers.IO) {
                 when (command) {
-                    is FetchFinancials ->
-                        SourceDataConfig
-                            .resolve(command.ticker)
-                            ?.let { financialsFetcher.run(it) }
-
                     is FetchMarketDataAndProcessIndex -> {
                         if (barDataFetcher.run()) {
                             indexProcessor.run()
-                            //financialsFetcher.run()
                             vixFetcher.run()
                         } else {
                             logger.warn("BarDataFetcher exited without completion, skipping further processing.")
