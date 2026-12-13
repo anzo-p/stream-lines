@@ -51,10 +51,10 @@ internal class ExtensionsTest {
         assertThat(pastThanksGiving.getPreviousBankDay()).isEqualTo(priorWednesday)
 
 
-        val christmasDay = LocalDate.of(2029, 12, 26)
-        val priorFriday = LocalDate.of(2029, 12, 21)
+        val pastChristmasDay = LocalDate.of(2029, 12, 26)
+        val christmasEve = LocalDate.of(2029, 12, 24)
 
-        assertThat(christmasDay.getPreviousBankDay()).isEqualTo(priorFriday)
+        assertThat(pastChristmasDay.getPreviousBankDay()).isEqualTo(christmasEve)
     }
 
     @Test

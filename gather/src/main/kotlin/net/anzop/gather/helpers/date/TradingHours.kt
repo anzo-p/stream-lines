@@ -9,14 +9,18 @@ import java.time.ZonedDateTime
 data class TradingHours(
     val zoneId: ZoneId,
     val open: LocalTime,
-    val close: LocalTime
+    val close: LocalTime,
+    val earlyClose: LocalTime = close,
 ) {
+    fun closeOn(date: LocalDate): LocalTime =
+        if (date.isEarlyClose()) earlyClose else close
+
     fun isOpenAt(instant: Instant): Boolean {
         val localDate = instant.toLocalDate(zoneId)
         val localTime = ZonedDateTime.ofInstant(instant, zoneId).toLocalTime()
 
         val tradingHours = (localTime.equals(open) || localTime.isAfter(open)) &&
-                localTime.isBefore(close)
+                localTime.isBefore(closeOn(localDate))
 
         return !localDate.isWeekend() && !localDate.isHoliday() && tradingHours
     }
@@ -25,7 +29,7 @@ data class TradingHours(
         if (!date.isWeekend() && !date.isHoliday()) {
             Pair(
                 date.atTime(open).atZone(zoneId).toInstant(),
-                date.atTime(close).atZone(zoneId).toInstant()
+                date.atTime(closeOn(date)).atZone(zoneId).toInstant()
             )
         } else {
             null
@@ -38,5 +42,6 @@ data class TradingHours(
 val nyseTradingHours = TradingHours(
     zoneId = ZoneId.of("America/New_York"),
     open = LocalTime.of(9, 30),
-    close = LocalTime.of(16, 0)
+    close = LocalTime.of(16, 0),
+    earlyClose = LocalTime.of(13, 0),
 )

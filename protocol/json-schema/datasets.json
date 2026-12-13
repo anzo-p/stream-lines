@@ -9,7 +9,7 @@
         "marketTimestamp",
         "ticker"
       ],
-      "sessionSemantics": "The session date is the America/New_York date of marketTimestamp, which is assumed as the timezone for New York Stock Exchange (NYSE). Regular-hours windows start from 09:30 to 15:30 New York time, 13 per full session, and always fall on the session's UTC date. Extended-hours windows start from 04:00 to 19:30 New York time; in winter (EST) those from 19:00 fall on the next UTC date.",
+      "sessionSemantics": "The session date is the America/New_York date of marketTimestamp, which is assumed as the timezone for New York Stock Exchange (NYSE). Regular-hours windows start from 09:30 to 15:30 New York time, 13 per full session, or to 12:30 on early-close days, when the session closes at 13:00, and always fall on the session's UTC date. Extended-hours windows start from 04:00 to 19:30 New York time; in winter (EST) those from 19:00 fall on the next UTC date.",
       "coverageSemantics": "A window has a row only if the security traded in it. Weekends, market holidays and windows without trades have no rows, rather than zero values.",
       "influx": {
         "measurement": "securities-semi-hourly-bars-raw",
@@ -132,7 +132,7 @@
         "marketTimestamp",
         "ticker"
       ],
-      "sessionSemantics": "The index date is the New York session date. Its row covers the regular session, 09:30 to 16:00 New York time.",
+      "sessionSemantics": "The index date is the New York session date. Its row covers the regular session, 09:30 to 16:00 New York time, or to 13:00 on early-close days.",
       "coverageSemantics": "One row per security and session date on which it traded in regular hours. Weekends, market holidays and days without trades have no rows.",
       "derivedFrom": {
         "securities-semi-hourly-prices": {
@@ -286,7 +286,7 @@
         "marketTimestamp",
         "ticker"
       ],
-      "sessionSemantics": "The index date is the New York session date. Its row covers the regular session, 09:30 to 16:00 New York time.",
+      "sessionSemantics": "The index date is the New York session date. Its row covers the regular session, 09:30 to 16:00 New York time, or to 13:00 on early-close days.",
       "coverageSemantics": "One row per session date on which any member traded in regular hours. Weekends and market holidays have no rows.",
       "derivedFrom": {
         "securities-daily-change-regular-hours": {

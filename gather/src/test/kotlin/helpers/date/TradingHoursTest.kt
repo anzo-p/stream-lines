@@ -6,6 +6,7 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import net.anzop.gather.helpers.date.TradingHours
+import net.anzop.gather.helpers.date.nyseTradingHours
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 
@@ -174,5 +175,26 @@ internal class TradingHoursTest {
 
         assertThat(tradingHours.from(weekend)).isNull()
         assertThat(tradingHours.from(holiday)).isNull()
+    }
+
+    @Test
+    fun `nyseTradingHours should close at 13 New York time on early-close days`() {
+        val pastThanksgivingDay = LocalDate.of(2025, 11, 28)
+
+        assertThat(nyseTradingHours.from(pastThanksgivingDay)).isEqualTo(
+            Instant.parse("2025-11-28T14:30:00Z") to Instant.parse("2025-11-28T18:00:00Z")
+        )
+        assertThat(nyseTradingHours.isOpenAt(Instant.parse("2025-11-28T17:30:00Z"))).isTrue()
+        assertThat(nyseTradingHours.isOpenAt(Instant.parse("2025-11-28T18:00:00Z"))).isFalse()
+    }
+
+    @Test
+    fun `nyseTradingHours should close at 16 New York time on full sessions`() {
+        val thanksgivingDayEve = LocalDate.of(2025, 11, 26)
+
+        assertThat(nyseTradingHours.from(thanksgivingDayEve)).isEqualTo(
+            Instant.parse("2025-11-26T14:30:00Z") to Instant.parse("2025-11-26T21:00:00Z")
+        )
+        assertThat(nyseTradingHours.isOpenAt(Instant.parse("2025-11-26T18:00:00Z"))).isTrue()
     }
 }
