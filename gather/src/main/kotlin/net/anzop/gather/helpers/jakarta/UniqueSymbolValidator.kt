@@ -2,16 +2,16 @@ package net.anzop.gather.helpers.jakarta
 
 import jakarta.validation.ConstraintValidator
 import jakarta.validation.ConstraintValidatorContext
-import net.anzop.gather.config.SourceDataConfig
+import net.anzop.gather.config.CompaniesConfig
 
-class UniqueSymbolValidator : ConstraintValidator<UniqueSymbols, SourceDataConfig> {
-    override fun isValid(config: SourceDataConfig, context: ConstraintValidatorContext): Boolean {
+class UniqueSymbolValidator : ConstraintValidator<UniqueSymbols, CompaniesConfig> {
+    override fun isValid(config: CompaniesConfig, context: ConstraintValidatorContext): Boolean {
         val symbols = mutableSetOf<String>()
         val duplicates = mutableSetOf<String>()
 
-        config.params.forEach {
-            if (!symbols.add(it.marketData.ticker)) {
-                duplicates.add(it.marketData.ticker)
+        config.companies.flatMap { it.securities }.forEach {
+            if (!symbols.add(it.ticker)) {
+                duplicates.add(it.ticker)
             }
         }
 

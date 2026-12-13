@@ -7,6 +7,7 @@ on:
     paths:
       - "gather/**"
       - "protocol/json-schema/**"
+      - "protocol/companies.yaml"
       - ".github/workflows/ci-gather.yaml"
   pull_request:
     branches:
@@ -14,6 +15,7 @@ on:
     paths:
       - "gather/**"
       - "protocol/json-schema/**"
+      - "protocol/companies.yaml"
       - ".github/workflows/ci-gather.yaml"
   workflow_dispatch:
 
@@ -38,7 +40,7 @@ jobs:
           if [[ "$REF_CREATED" == "true" ]]; then
             echo "gather-changed=true" >> "$GITHUB_OUTPUT"
           else
-            changed_files=$(git diff --name-only "$BEFORE" "$AFTER" -- gather/ protocol/json-schema/)
+            changed_files=$(git diff --name-only "$BEFORE" "$AFTER" -- gather/ protocol/json-schema/ protocol/companies.yaml)
             if [[ -n "$changed_files" ]]; then
               echo "gather-changed=true" >> "$GITHUB_OUTPUT"
             else

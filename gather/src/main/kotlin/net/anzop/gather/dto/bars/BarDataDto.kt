@@ -8,7 +8,8 @@ import kotlinx.serialization.Serializable
 import net.anzop.gather.dto.serdes.OffsetDateTimeSerializer
 import net.anzop.gather.helpers.date.nyseTradingHours
 import net.anzop.gather.helpers.jakarta.validate
-import net.anzop.gather.model.SourceDataParams
+import net.anzop.gather.model.Company
+import net.anzop.gather.model.Security
 import net.anzop.gather.model.marketData.BarData
 import org.springframework.validation.annotation.Validated
 
@@ -46,14 +47,14 @@ data class BarDataDto(
     val volumeWeightedAvgPrice: Double,
 
 ) {
-    fun toModel(params: SourceDataParams): BarData {
+    fun toModel(company: Company, security: Security): BarData {
         validate(this)
 
         val utcTime = marketTimestamp.toInstant()
 
         return BarData(
-            ticker = params.marketData.ticker,
-            company = params.marketData.companyName,
+            ticker = security.ticker,
+            company = company.name,
             marketTimestamp = utcTime,
             regularTradingHours = nyseTradingHours.isOpenAt(utcTime),
             openingPrice = openingPrice,

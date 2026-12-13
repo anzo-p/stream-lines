@@ -23,8 +23,10 @@ influxdb:
 
 spring:
   config:
+    # The build copies companies.yaml here from ../protocol
+    # noinspection SpringBootApplicationYaml
     import:
-      - "source-data-params.yml"
+      - "classpath:protocol/companies.yaml"
       - aws-secretsmanager:prod/alpaca/api
       - aws-secretsmanager:prod/fred/api
       - aws-secretsmanager:prod/internal/shared-secret

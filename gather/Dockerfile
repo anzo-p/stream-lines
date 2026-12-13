@@ -7,6 +7,7 @@ COPY gather/build.gradle.kts gather/settings.gradle.kts gather/gradle.properties
 COPY gather/gradle ./gradle
 COPY gather/gradlew ./
 COPY gather/src ./src
+COPY protocol/companies.yaml /app/protocol/companies.yaml
 COPY protocol/json-schema /app/protocol/json-schema
 
 RUN ./gradlew bootJar --no-daemon

@@ -47,13 +47,20 @@ dependencies {
 }
 
 // The shared dataset registry and schemas drive how gather reads and writes InfluxDB.
+val protocolCompanies = rootProject.file("../protocol/companies.yaml")
 val protocolSchemas = rootProject.file("../protocol/json-schema")
 
 tasks.processResources {
     doFirst {
+        check(protocolCompanies.isFile) {
+            "Missing $protocolCompanies. Build gather from the repository root."
+        }
         check(protocolSchemas.resolve("datasets.json").isFile) {
             "Missing $protocolSchemas. Build gather from the repository root."
         }
+    }
+    from(protocolCompanies) {
+        into("protocol")
     }
     from(protocolSchemas) {
         include("*.json")

@@ -2,20 +2,24 @@ package net.anzop.gather.helpers.jakarta
 
 import jakarta.validation.ConstraintValidator
 import jakarta.validation.ConstraintValidatorContext
-import net.anzop.gather.config.SourceDataConfig
+import net.anzop.gather.config.CompaniesConfig
 
-class UniqueCompanyValidator : ConstraintValidator<UniqueCompany, SourceDataConfig> {
-    override fun isValid(config: SourceDataConfig, context: ConstraintValidatorContext): Boolean {
+class UniqueCompanyValidator : ConstraintValidator<UniqueCompany, CompaniesConfig> {
+    override fun isValid(config: CompaniesConfig, context: ConstraintValidatorContext): Boolean {
         val companySeries = mutableMapOf<String, MutableSet<String?>>()
         val duplicates = mutableSetOf<String>()
 
-        config.params.forEach { settings ->
-            val (_, companyName, stockSeries) = settings.marketData
-            val series = companySeries.getOrPut(companyName) { mutableSetOf() }
-            if (series.isNotEmpty() && stockSeries == null) {
-                duplicates.add("$companyName (Series: null)")
-            } else if (!series.add(stockSeries)) {
-                duplicates.add("$companyName (Series: ${series})")
+        config.companies.forEach { company ->
+            if (company.name in companySeries) {
+                duplicates.add(company.name)
+            }
+            val series = companySeries.getOrPut(company.name) { mutableSetOf() }
+            company.securities.forEach { security ->
+                if (series.isNotEmpty() && security.series == null) {
+                    duplicates.add("${company.name} (Series: null)")
+                } else if (!series.add(security.series)) {
+                    duplicates.add("${company.name} (Series: ${series})")
+                }
             }
         }
 

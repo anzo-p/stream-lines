@@ -9,7 +9,7 @@ A small exercise in Kotlin, Spring Boot, InfluxDB, DynamoDB in awssdk, and Webcl
 
 ## Historical prices from Alpaca
 
-Acquires [historical bar data from Alpaca](https://docs.alpaca.markets/reference/stockbars-1) for the [n most valuable companies in the S&P 500 index](src/main/resources/source-data-params.yml).
+Acquires [historical bar data from Alpaca](https://docs.alpaca.markets/reference/stockbars-1) for the [n most valuable companies in the S&P 500 index](../protocol/companies.yaml).
 
 ## Calculate a synthetix index to mimic the S&P 500
 

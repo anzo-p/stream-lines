@@ -1,0 +1,1013 @@
+# A list of TOP ~200 S&P500 member company details for Beacons and Gather
+# Companies can be added but otherwise we are missing a process of editing the list 
+# see inspiration from fja05680/sp500: https://github.com/fja05680/sp500/tree/master
+companies:
+  - name: "Apple, Inc."
+    securities:
+      - ticker: AAPL
+        sp500-since: 1996-01-02
+
+  - name: "AbbVie, Inc."
+    securities:
+      - ticker: ABBV
+        sp500-since: 2013-01-02
+
+  - name: "Airbnb, Inc."
+    securities:
+      - ticker: ABNB
+        sp500-since: 2023-09-18
+
+  - name: "Abbott Laboratories"
+    securities:
+      - ticker: ABT
+        sp500-since: 1996-01-02
+
+  - name: "Accenture Plc"
+    securities:
+      - ticker: ACN
+        sp500-since: 2011-07-06
+
+  - name: "Adobe, Inc."
+    securities:
+      - ticker: ADBE
+        sp500-since: 1997-05-06
+
+  - name: "Analog Devices, Inc."
+    securities:
+      - ticker: ADI
+        sp500-since: 1999-10-12
+
+  - name: "Automatic Data Processing, Inc."
+    securities:
+      - ticker: ADP
+        sp500-since: 1996-01-02
+
+  - name: "Autodesk, Inc."
+    securities:
+      - ticker: ADSK
+        sp500-since: 1996-01-02
+
+  - name: "American Electric Power Company, Inc."
+    securities:
+      - ticker: AEP
+        sp500-since: 1996-01-02
+
+  - name: "Aflac Incorporated"
+    securities:
+      - ticker: AFL
+        sp500-since: 1999-05-28
+
+  - name: "American International Group, Inc."
+    securities:
+      - ticker: AIG
+        sp500-since: 1996-01-02
+
+  - name: "Arthur J. Gallagher & Co."
+    securities:
+      - ticker: AJG
+        sp500-since: 2016-05-31
+
+  - name: "The Allstate Corporation"
+    securities:
+      - ticker: ALL
+        sp500-since: 1996-01-02
+
+  - name: "Applied Materials, Inc."
+    securities:
+      - ticker: AMAT
+        sp500-since: 1996-01-02
+
+  - name: "Advanced Micro Devices, Inc."
+    securities:
+      - ticker: AMD
+        sp500-since: 2017-03-20
+
+  - name: "Amgen, Inc."
+    securities:
+      - ticker: AMGN
+        sp500-since: 1996-01-02
+
+  - name: "Ameriprise Financial, Inc."
+    securities:
+      - ticker: AMP
+        sp500-since: 2005-10-03
+
+  - name: "American Tower Corporation"
+    securities:
+      - ticker: AMT
+        sp500-since: 2007-11-19
+
+  - name: "Amazon.com, Inc."
+    securities:
+      - ticker: AMZN
+        sp500-since: 2005-11-21
+
+  - name: "Arista Networks, Inc."
+    securities:
+      - ticker: ANET
+        sp500-since: 2018-08-28
+
+  - name: "Aon Plc"
+    securities:
+      - ticker: AON
+        sp500-since: 1996-04-23
+
+  - name: "Amphenol Corporation"
+    securities:
+      - ticker: APH
+        sp500-since: 2008-09-30
+
+  - name: "Air Products and Chemicals, Inc."
+    securities:
+      - ticker: APD
+        sp500-since: 1996-01-02
+
+  - name: "Broadcom, Inc."
+    securities:
+      - ticker: AVGO
+        sp500-since: 2014-05-08
+
+  - name: "American Express Company"
+    securities:
+      - ticker: AXP
+        sp500-since: 1996-01-02
+
+  - name: "AutoZone, Inc."
+    securities:
+      - ticker: AZO
+        sp500-since: 1997-01-02
+
+  - name: "The Boeing Company"
+    securities:
+      - ticker: BA
+        sp500-since: 1996-01-02
+
+  - name: "Bank of America Corporation"
+    securities:
+      - ticker: BAC
+        sp500-since: 1996-01-02
+
+  - name: "Becton, Dickinson and Company"
+    securities:
+      - ticker: BDX
+        sp500-since: 1996-01-02
+
+  - name: "Booking Holdings, Inc."
+    securities:
+      - ticker: BKNG
+        sp500-since: 2009-11-06
+
+  - name: "BlackRock, Inc."
+    securities:
+      - ticker: BLK
+        sp500-since: 2011-04-04
+
+  - name: "Bristol-Myers Squibb Company"
+    securities:
+      - ticker: BMY
+        sp500-since: 1996-01-02
+
+  - name: "The Bank of New York Mellon Corporation"
+    securities:
+      - ticker: BNY
+        sp500-since: 1996-01-02
+
+  - name: "Berkshire Hathaway, Inc."
+    securities:
+      - ticker: BRK.B
+        series: B
+        sp500-since: 2010-02-16
+        alphavantage:
+          symbol: BRK-B
+
+  - name: "Boston Scientific Corporation"
+    securities:
+      - ticker: BSX
+        sp500-since: 1996-01-02
+
+  - name: "Blackstone, Inc."
+    securities:
+      - ticker: BX
+        sp500-since: 2023-09-18
+
+  - name: "Citigroup, Inc."
+    securities:
+      - ticker: C
+        sp500-since: 1996-01-02
+
+  - name: "Carrier Global Corporation"
+    securities:
+      - ticker: CARR
+        sp500-since: 2020-04-03
+
+  - name: "Caterpillar, Inc."
+    securities:
+      - ticker: CAT
+        sp500-since: 1996-01-02
+
+  - name: "Chubb Limited"
+    securities:
+      - ticker: CB
+        sp500-since: 1996-01-02
+
+  - name: "Crown Castle Inc."
+    securities:
+      - ticker: CCI
+        sp500-since: 1996-01-02
+
+  - name: "Cadence Design Systems, Inc."
+    securities:
+      - ticker: CDNS
+        sp500-since: 2017-09-18
+
+  - name: "Constellation Energy Corporation"
+    securities:
+      - ticker: CEG
+        sp500-since: 2022-02-02
+
+  - name: "The Cigna Group"
+    securities:
+      - ticker: CI
+        sp500-since: 1996-01-02
+
+  - name: "Comcast Corporation"
+    securities:
+      - ticker: CMCSA
+        sp500-since: 1996-01-02
+
+  - name: "Colgate-Palmolive Company"
+    securities:
+      - ticker: CL
+        sp500-since: 1996-01-02
+
+  - name: "CME Group, Inc."
+    securities:
+      - ticker: CME
+        sp500-since: 2006-08-11
+
+  - name: "Chipotle Mexican Grill, Inc."
+    securities:
+      - ticker: CMG
+        sp500-since: 2011-04-28
+
+  - name: "Capital One Financial Corporation"
+    securities:
+      - ticker: COF
+        sp500-since: 1998-07-01
+
+  - name: "ConocoPhillips"
+    securities:
+      - ticker: COP
+        sp500-since: 1996-01-02
+
+  - name: "Costco Wholesale Corporation"
+    securities:
+      - ticker: COST
+        sp500-since: 1996-01-02
+
+  - name: "Copart, Inc."
+    securities:
+      - ticker: CPRT
+        sp500-since: 2018-07-02
+
+  - name: "Salesforce.com, Inc."
+    securities:
+      - ticker: CRM
+        sp500-since: 2008-09-15
+
+  - name: "CrowdStrike Holdings, Inc."
+    securities:
+      - ticker: CRWD
+        sp500-since: 2024-06-24
+
+  - name: "Cisco Systems, Inc."
+    securities:
+      - ticker: CSCO
+        sp500-since: 1996-01-02
+
+  - name: "CSX Corporation"
+    securities:
+      - ticker: CSX
+        sp500-since: 1996-01-02
+
+  - name: "Cintas Corporation"
+    securities:
+      - ticker: CTAS
+        sp500-since: 2001-03-01
+
+  - name: "CVS Health Corporation"
+    securities:
+      - ticker: CVS
+        sp500-since: 1996-01-02
+
+  - name: "Chevron Corporation"
+    securities:
+      - ticker: CVX
+        sp500-since: 1996-01-02
+
+  - name: "Dominion Energy, Inc."
+    securities:
+      - ticker: D
+        sp500-since: 1996-01-02
+
+  - name: "Deere & Company"
+    securities:
+      - ticker: DE
+        sp500-since: 1996-01-02
+
+  - name: "D.R. Horton, Inc."
+    securities:
+      - ticker: DHI
+        sp500-since: 2005-07-05
+
+  - name: "Danaher Corporation"
+    securities:
+      - ticker: DHR
+        sp500-since: 1998-11-18
+
+  - name: "The Walt Disney Company"
+    securities:
+      - ticker: DIS
+        sp500-since: 1996-01-02
+
+  - name: "Digital Realty Trust, Inc."
+    securities:
+      - ticker: DLR
+        sp500-since: 2016-05-18
+
+  - name: "Duke Energy Corporation"
+    securities:
+      - ticker: DUK
+        sp500-since: 1996-01-02
+
+  - name: "Ecolab, Inc."
+    securities:
+      - ticker: ECL
+        sp500-since: 1996-01-02
+
+  - name: "Elevance Health, Inc."
+    securities:
+      - ticker: ELV
+        sp500-since: 2022-06-28
+
+  - name: "Emerson Electric Co."
+    securities:
+      - ticker: EMR
+        sp500-since: 1996-01-02
+
+  - name: "EOG Resources, Inc."
+    securities:
+      - ticker: EOG
+        sp500-since: 2000-11-02
+
+  - name: "Equinix, Inc."
+    securities:
+      - ticker: EQIX
+        sp500-since: 2015-03-23
+
+  - name: "Eaton Corporation Plc"
+    securities:
+      - ticker: ETN
+        sp500-since: 1996-01-02
+
+  - name: "Freeport-McMoran, Inc."
+    securities:
+      - ticker: FCX
+        sp500-since: 1996-01-02
+
+  - name: "FedEx Corporation"
+    securities:
+      - ticker: FDX
+        sp500-since: 1996-01-02
+
+  - name: "Fidelity National Information Services, Inc."
+    securities:
+      - ticker: FIS
+        sp500-since: 2006-11-10
+
+  - name: "Fiserv, Inc."
+    securities:
+      - ticker: FISV
+        sp500-since: 2023-06-07
+
+  - name: "Fortinet, Inc."
+    securities:
+      - ticker: FTNT
+        sp500-since: 2018-10-11
+
+  - name: "General Dynamics Corporation"
+    securities:
+      - ticker: GD
+        sp500-since: 1996-01-02
+
+  - name: "GE Aerospace"
+    securities:
+      - ticker: GE
+        sp500-since: 1996-01-02
+
+  - name: "GE Vernova Inc."
+    securities:
+      - ticker: GEV
+        sp500-since: 2024-04-03
+
+  - name: "Gilead Sciences, Inc."
+    securities:
+      - ticker: GILD
+        sp500-since: 2004-07-01
+
+  - name: "General Motors Company"
+    securities:
+      - ticker: GM
+        sp500-since: 2013-06-07
+
+  - name: "Alphabet, Inc."
+    securities:
+      - ticker: GOOGL
+        series: A
+        sp500-since: 2006-04-03
+      - ticker: GOOG
+        series: C
+        sp500-since: 2014-04-03
+
+  - name: "The Goldman Sachs Group, Inc."
+    securities:
+      - ticker: GS
+        sp500-since: 2002-07-22
+
+  - name: "HCA Healthcare, Inc."
+    securities:
+      - ticker: HCA
+        sp500-since: 2015-01-27
+
+  - name: "The Home Depot, Inc."
+    securities:
+      - ticker: HD
+        sp500-since: 1996-01-02
+
+  - name: "Hilton Worldwide Holdings, Inc."
+    securities:
+      - ticker: HLT
+        sp500-since: 2017-06-19
+
+  - name: "Honeywell International, Inc."
+    securities:
+      - ticker: HON
+        sp500-since: 1996-01-02
+
+  - name: "International Business Machines Corporation"
+    securities:
+      - ticker: IBM
+        sp500-since: 1996-01-02
+
+  - name: "Intercontinental Exchange, Inc."
+    securities:
+      - ticker: ICE
+        sp500-since: 2007-09-26
+
+  - name: "Intel Corporation"
+    securities:
+      - ticker: INTC
+        sp500-since: 1996-01-02
+
+  - name: "Intuit, Inc."
+    securities:
+      - ticker: INTU
+        sp500-since: 2000-12-11
+
+  - name: "IQVIA Holdings, Inc."
+    securities:
+      - ticker: IQV
+        sp500-since: 2017-08-29
+
+  - name: "Intuitive Surgical, Inc."
+    securities:
+      - ticker: ISRG
+        sp500-since: 2008-06-02
+
+  - name: "Illinois Tool Works, Inc."
+    securities:
+      - ticker: ITW
+        sp500-since: 1996-01-02
+
+  - name: "Johnson Controls International Plc"
+    securities:
+      - ticker: JCI
+        sp500-since: 1996-01-02
+
+  - name: "Johnson & Johnson"
+    securities:
+      - ticker: JNJ
+        sp500-since: 1996-01-02
+
+  - name: "JPMorgan Chase & Co."
+    securities:
+      - ticker: JPM
+        sp500-since: 1996-01-02
+
+  - name: "KLA Corporation"
+    securities:
+      - ticker: KLAC
+        sp500-since: 1997-09-15
+
+  - name: "KKR & Co., Inc."
+    securities:
+      - ticker: KKR
+        sp500-since: 2024-06-24
+
+  - name: "Kimberly-Clark Corporation"
+    securities:
+      - ticker: KMB
+        sp500-since: 1996-01-02
+
+  - name: "The Coca-Cola Company"
+    securities:
+      - ticker: KO
+        sp500-since: 1996-01-02
+
+  - name: "Lennar Corporation"
+    securities:
+      - ticker: LEN
+        sp500-since: 2005-10-04
+
+  - name: "Linde Plc"
+    securities:
+      - ticker: LIN
+        sp500-since: 2018-11-06
+
+  - name: "Eli Lilly & Co"
+    securities:
+      - ticker: LLY
+        sp500-since: 1996-01-02
+
+  - name: "Lockheed Martin Corporation"
+    securities:
+      - ticker: LMT
+        sp500-since: 1996-01-02
+
+  - name: "Lowe's Companies, Inc."
+    securities:
+      - ticker: LOW
+        sp500-since: 1996-01-02
+
+  - name: "Lam Research Corporation"
+    securities:
+      - ticker: LRCX
+        sp500-since: 2012-06-05
+
+  - name: "Mastercard, Inc."
+    securities:
+      - ticker: MA
+        sp500-since: 2008-07-18
+
+  - name: "Marriott International, Inc."
+    securities:
+      - ticker: MAR
+        series: A
+        sp500-since: 1998-05-21
+
+  - name: "McDonald's Corporation"
+    securities:
+      - ticker: MCD
+        sp500-since: 1996-01-02
+
+  - name: "McKesson Corporation"
+    securities:
+      - ticker: MCK
+        sp500-since: 1999-01-13
+
+  - name: "Moody's Corporation"
+    securities:
+      - ticker: MCO
+        sp500-since: 1996-01-02
+
+  - name: "Mondelez International, Inc."
+    securities:
+      - ticker: MDLZ
+        series: A
+        sp500-since: 2007-04-02
+
+  - name: "Medtronic Plc"
+    securities:
+      - ticker: MDT
+        sp500-since: 1996-01-02
+
+  - name: "MetLife, Inc."
+    securities:
+      - ticker: MET
+        sp500-since: 2000-12-11
+
+  - name: "Meta Platforms, Inc."
+    securities:
+      - ticker: META
+        series: A
+        sp500-since: 2022-06-09
+
+  - name: "3M Company"
+    securities:
+      - ticker: MMM
+        sp500-since: 1996-01-02
+
+  - name: "Altria Group, Inc."
+    securities:
+      - ticker: MO
+        sp500-since: 1996-01-02
+
+  - name: "Marathon Petroleum Corporation"
+    securities:
+      - ticker: MPC
+        sp500-since: 2011-07-01
+
+  - name: "Monolithic Power Systems, Inc."
+    securities:
+      - ticker: MPWR
+        sp500-since: 2021-02-12
+
+  - name: "Merck & Co., Inc."
+    securities:
+      - ticker: MRK
+        sp500-since: 1996-01-02
+
+  - name: "Marsh & McLennan Companies, Inc."
+    securities:
+      - ticker: MRSH
+        sp500-since: 1996-01-02
+
+  - name: "Morgan Stanley"
+    securities:
+      - ticker: MS
+        sp500-since: 1996-01-02
+
+  - name: "MSCI Inc."
+    securities:
+      - ticker: MSCI
+        sp500-since: 2018-04-04
+
+  - name: "Motorola Solutions, Inc."
+    securities:
+      - ticker: MSI
+        sp500-since: 1996-01-02
+
+  - name: "Microsoft Corporation"
+    securities:
+      - ticker: MSFT
+        sp500-since: 1996-01-02
+
+  - name: "Micron Technology, Inc."
+    securities:
+      - ticker: MU
+        sp500-since: 1996-01-02
+
+  - name: "NextEra Energy, Inc."
+    securities:
+      - ticker: NEE
+        sp500-since: 1996-01-02
+
+  - name: "Newmont Corporation"
+    securities:
+      - ticker: NEM
+        sp500-since: 1996-01-02
+
+  - name: "Netflix, Inc."
+    securities:
+      - ticker: NFLX
+        sp500-since: 2010-12-20
+
+  - name: "NIKE, Inc."
+    securities:
+      - ticker: NKE
+        sp500-since: 1996-01-02
+
+  - name: "Northrop Grumman Corporation"
+    securities:
+      - ticker: NOC
+        sp500-since: 1996-01-02
+
+  - name: "ServiceNow, Inc."
+    securities:
+      - ticker: NOW
+        sp500-since: 2019-11-21
+
+  - name: "Norfolk Southern Corporation"
+    securities:
+      - ticker: NSC
+        sp500-since: 1996-01-02
+
+  - name: "NVIDIA Corporation"
+    securities:
+      - ticker: NVDA
+        sp500-since: 2001-11-30
+
+  - name: "NXP Semiconductors N.V."
+    securities:
+      - ticker: NXPI
+        sp500-since: 2021-03-22
+
+  - name: "Realty Income Corporation"
+    securities:
+      - ticker: O
+        sp500-since: 2015-04-07
+
+  - name: "ONEOK, Inc."
+    securities:
+      - ticker: OKE
+        sp500-since: 2010-03-15
+
+  - name: "Oracle Corporation"
+    securities:
+      - ticker: ORCL
+        sp500-since: 1996-01-02
+
+  - name: "O'Reilly Automotive, Inc."
+    securities:
+      - ticker: ORLY
+        sp500-since: 2009-03-27
+
+  - name: "Palo Alto Networks, Inc."
+    securities:
+      - ticker: PANW
+        sp500-since: 2023-06-20
+
+  - name: "PACCAR, Inc."
+    securities:
+      - ticker: PCAR
+        sp500-since: 1996-01-02
+
+  - name: "PepsiCo, Inc."
+    securities:
+      - ticker: PEP
+        sp500-since: 1996-01-02
+
+  - name: "Pfizer, Inc."
+    securities:
+      - ticker: PFE
+        sp500-since: 1996-01-02
+
+  - name: "Prologis, Inc."
+    securities:
+      - ticker: PLD
+        sp500-since: 2003-07-17
+
+  - name: "Palantir Technologies, Inc."
+    securities:
+      - ticker: PLTR
+        sp500-since: 2024-09-23
+
+  - name: "The Procter & Gamble Company"
+    securities:
+      - ticker: PG
+        sp500-since: 1996-01-02
+
+  - name: "Progressive Corporation"
+    securities:
+      - ticker: PGR
+        sp500-since: 1997-08-04
+
+  - name: "Parker-Hannifin Corporation"
+    securities:
+      - ticker: PH
+        sp500-since: 1996-01-02
+
+  - name: "Philip Morris International, Inc."
+    securities:
+      - ticker: PM
+        sp500-since: 2008-03-31
+
+  - name: "PNC Financial Services Group"
+    securities:
+      - ticker: PNC
+        sp500-since: 1996-01-02
+
+  - name: "Public Storage"
+    securities:
+      - ticker: PSA
+        sp500-since: 2005-08-19
+
+  - name: "Phillips 66"
+    securities:
+      - ticker: PSX
+        sp500-since: 2012-05-01
+
+  - name: "PayPal Holdings, Inc."
+    securities:
+      - ticker: PYPL
+        sp500-since: 2015-07-20
+
+  - name: "QUALCOMM, Inc."
+    securities:
+      - ticker: QCOM
+        sp500-since: 1999-07-22
+
+  - name: "Regeneron Pharmaceuticals, Inc."
+    securities:
+      - ticker: REGN
+        sp500-since: 2013-05-01
+
+  - name: "Roper Technologies, Inc."
+    securities:
+      - ticker: ROP
+        sp500-since: 2009-12-23
+
+  - name: "Ross Stores, Inc."
+    securities:
+      - ticker: ROST
+        sp500-since: 2009-12-21
+
+  - name: "RTX Corporation"
+    securities:
+      - ticker: RTX
+        sp500-since: 2020-04-03
+
+  - name: "Starbucks Corporation"
+    securities:
+      - ticker: SBUX
+        sp500-since: 2000-06-08
+
+  - name: "The Charles Schwab Corporation"
+    securities:
+      - ticker: SCHW
+        sp500-since: 1997-06-02
+
+  - name: "The Sherwin-Williams Company"
+    securities:
+      - ticker: SHW
+        sp500-since: 1996-01-02
+
+  - name: "Schlumberger Limited"
+    securities:
+      - ticker: SLB
+        sp500-since: 1996-01-02
+
+  - name: "Synopsys, Inc."
+    securities:
+      - ticker: SNPS
+        sp500-since: 2017-03-16
+
+  - name: "The Southern Company"
+    securities:
+      - ticker: SO
+        sp500-since: 1996-01-02
+
+  - name: "Simon Property Group, Inc."
+    securities:
+      - ticker: SPG
+        sp500-since: 2002-06-26
+
+  - name: "S&P Global, Inc."
+    securities:
+      - ticker: SPGI
+        sp500-since: 1996-01-02
+
+  - name: "Sempra"
+    securities:
+      - ticker: SRE
+        sp500-since: 1998-06-29
+
+  - name: "Stryker Corporation"
+    securities:
+      - ticker: SYK
+        sp500-since: 2000-12-12
+
+  - name: "AT&T, Inc."
+    securities:
+      - ticker: T
+        sp500-since: 1996-01-02
+
+  - name: "TransDigm Group, Inc."
+    securities:
+      - ticker: TDG
+        sp500-since: 2016-06-03
+
+  - name: "TE Connectivity Ltd."
+    securities:
+      - ticker: TEL
+        sp500-since: 2011-10-17
+
+  - name: "Truist Financial Corporation"
+    securities:
+      - ticker: TFC
+        sp500-since: 2019-12-09
+
+  - name: "Target Corporation"
+    securities:
+      - ticker: TGT
+        sp500-since: 1996-01-02
+
+  - name: "The TJX Companies, Inc."
+    securities:
+      - ticker: TJX
+        sp500-since: 1996-01-02
+
+  - name: "Thermo Fisher Scientific, Inc."
+    securities:
+      - ticker: TMO
+        sp500-since: 1997-01-02
+
+  - name: "T-Mobile US, Inc."
+    securities:
+      - ticker: TMUS
+        sp500-since: 2019-07-15
+
+  - name: "The Travelers Companies, Inc."
+    securities:
+      - ticker: TRV
+        sp500-since: 1996-01-02
+
+  - name: "Tesla, Inc."
+    securities:
+      - ticker: TSLA
+        sp500-since: 2020-12-21
+
+  - name: "Trane Technologies Plc"
+    securities:
+      - ticker: TT
+        sp500-since: 2020-03-03
+
+  - name: "Texas Instruments, Incorporated"
+    securities:
+      - ticker: TXN
+        sp500-since: 1996-01-02
+
+  - name: "Uber Technologies, Inc."
+    securities:
+      - ticker: UBER
+        sp500-since: 2023-10-18
+
+  - name: "Union Pacific Corporation"
+    securities:
+      - ticker: UNP
+        sp500-since: 1996-01-02
+
+  - name: "UnitedHealth Group, Inc."
+    securities:
+      - ticker: UNH
+        sp500-since: 1996-01-02
+
+  - name: "United Parcel Service, Inc."
+    securities:
+      - ticker: UPS
+        sp500-since: 2002-07-22
+
+  - name: "United Rentals, Inc."
+    securities:
+      - ticker: URI
+        sp500-since: 2014-09-22
+
+  - name: "U.S. Bancorp"
+    securities:
+      - ticker: USB
+        sp500-since: 1996-01-02
+
+  - name: "Visa, Inc."
+    securities:
+      - ticker: V
+        sp500-since: 2009-12-21
+
+  - name: "Valero Energy Corporation"
+    securities:
+      - ticker: VLO
+        sp500-since: 2004-04-29
+
+  - name: "Vertex Pharmaceuticals, Inc."
+    securities:
+      - ticker: VRTX
+        sp500-since: 2013-09-23
+
+  - name: "Verizon Communications, Inc."
+    securities:
+      - ticker: VZ
+        sp500-since: 1996-01-02
+
+  - name: "Welltower, Inc."
+    securities:
+      - ticker: WELL
+        sp500-since: 2009-01-30
+
+  - name: "Wells Fargo & Company"
+    securities:
+      - ticker: WFC
+        sp500-since: 1996-01-02
+
+  - name: "Waste Management, Inc."
+    securities:
+      - ticker: WM
+        sp500-since: 1998-07-17
+
+  - name: "Williams Companies, Inc."
+    securities:
+      - ticker: WMB
+        sp500-since: 1996-01-02
+
+  - name: "Walmart, Inc."
+    securities:
+      - ticker: WMT
+        sp500-since: 1996-01-02
+
+  - name: "Exxon Mobil Corporation"
+    securities:
+      - ticker: XOM
+        sp500-since: 1996-01-02
+
+  - name: "Zoetis, Inc."
+    securities:
+      - ticker: ZTS
+        sp500-since: 2013-06-24

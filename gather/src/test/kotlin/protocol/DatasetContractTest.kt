@@ -9,11 +9,10 @@ import com.networknt.schema.JsonSchemaFactory
 import com.networknt.schema.SchemaValidatorsConfig
 import com.networknt.schema.SpecVersion
 import java.time.Instant
-import java.time.LocalDate
 import kotlinx.serialization.json.Json
 import net.anzop.gather.dto.bars.BarDataDto
-import net.anzop.gather.model.MarketDataParams
-import net.anzop.gather.model.SourceDataParams
+import net.anzop.gather.model.Company
+import net.anzop.gather.model.Security
 import net.anzop.gather.model.marketData.BarData
 import net.anzop.gather.model.marketData.Dataset
 import net.anzop.gather.model.marketData.Datasets
@@ -165,19 +164,14 @@ internal class DatasetContractTest {
 
     @Test
     fun alpacaBarConvertsToExpectedBarData() {
-        val params = SourceDataParams(
-            marketData = MarketDataParams(
-                ticker = "NVDA",
-                companyName = "NVIDIA",
-                startDate = LocalDate.of(2026, 1, 2),
-            )
-        )
+        val security = Security(ticker = "NVDA")
+        val company = Company(name = "NVIDIA", securities = listOf(security))
         val dto = Json.decodeFromString<BarDataDto>(
             """
             {"t":"2026-01-02T09:30:00-05:00","o":135.5,"h":138.0,"l":135.0,"c":137.0,"v":1000,"vw":136.5}
             """.trimIndent()
         )
-        assertThat(dto.toModel(params)).isEqualTo(bar)
+        assertThat(dto.toModel(company, security)).isEqualTo(bar)
     }
 
     private fun resource(name: String) =
