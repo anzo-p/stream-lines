@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from enum import StrEnum
-from typing import Any, Protocol
+from typing import Any
 
 import requests
 
@@ -32,26 +32,6 @@ HTTP_STATUSES_REFUSING_ALL_CALLS = (401, 403, 429)
 REPORTS_BY_PERIOD_TYPE = {"annual": "annualReports", "quarterly": "quarterlyReports"}
 
 
-class JsonResponse(Protocol):
-    """HTTP response surface needed by the client."""
-
-    def raise_for_status(self) -> None: ...
-
-    def json(self) -> Any: ...
-
-
-class HttpSession(Protocol):
-    """HTTP session surface needed by the client."""
-
-    def get(
-        self,
-        url: str,
-        *,
-        params: dict[str, str],
-        timeout: float,
-    ) -> JsonResponse: ...
-
-
 class AlphaVantageClient:
     """Small client for Alpha Vantage company fundamentals endpoints."""
 
@@ -61,7 +41,7 @@ class AlphaVantageClient:
         *,
         base_url: str = "https://www.alphavantage.co/query",
         timeout_seconds: float = 30.0,
-        session: HttpSession | None = None,
+        session: requests.Session | None = None,
     ) -> None:
         if not api_key.strip():
             raise ValueError("api_key must be non-empty.")
@@ -69,7 +49,7 @@ class AlphaVantageClient:
         self._api_key = api_key
         self._base_url = base_url
         self._timeout_seconds = timeout_seconds
-        self._session: HttpSession = session or requests.Session()
+        self._session = session or requests.Session()
 
     def fetch(self, function: AlphaVantageFunction, symbol: str) -> dict[str, Any]:
         """Fetch one Alpha Vantage endpoint for one symbol."""

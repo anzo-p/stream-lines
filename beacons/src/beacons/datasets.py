@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
@@ -26,11 +27,20 @@ ANNOTATIONS = {"$schema", "$id", "title", "description"}
 MAX_GLUE_COMMENT_BYTES = 255
 MAX_GLUE_DESCRIPTION_BYTES = 2048
 
-# Arrow type: the Glue type, JSON Schema type and JSON Schema format that hold the same values.
-COLUMN_TYPES = {
-    "utf8": ("string", "string", None),
-    "float64": ("double", "number", None),
-    "date32": ("date", "string", "date"),
+
+class ArrowType(StrEnum):
+    """The column types Beacons writes, under their names in datasets.json and Arrow."""
+
+    TEXT = "utf8"
+    NUMBER = "float64"
+    DATE = "date32"
+
+
+# The Glue type, JSON Schema type and JSON Schema format that hold the same values.
+MATCHING_TYPES = {
+    ArrowType.TEXT: ("string", "string", None),
+    ArrowType.NUMBER: ("double", "number", None),
+    ArrowType.DATE: ("date", "string", "date"),
 }
 
 
@@ -44,7 +54,7 @@ class Column:
 
     property: str
     name: str
-    arrow_type: str
+    arrow_type: ArrowType
     glue_type: str
     nullable: bool
     allowed_values: tuple[str | None, ...] | None
@@ -124,7 +134,7 @@ def _parse_partition_property(
     ):
         raise DatasetError(f"{dataset_id} must be partitioned by {PARTITION_KEY['name']} per year.")
 
-    dates = [c.property for c in columns if c.arrow_type == "date32" and not c.nullable]
+    dates = [c.property for c in columns if c.arrow_type is ArrowType.DATE and not c.nullable]
     if partition_key["property"] not in dates:
         raise DatasetError(f"{dataset_id} must be partitioned by a date that is never null.")
     property_name: str = partition_key["property"]
@@ -134,7 +144,8 @@ def _parse_partition_property(
 def _parse_column(column: dict[str, Any], schema: dict[str, Any]) -> Column:
     property_name = column["property"]
     spec = schema["properties"][property_name]
-    glue_type, json_type, json_format = COLUMN_TYPES[column["arrowType"]]
+    arrow_type = ArrowType(column["arrowType"])
+    glue_type, json_type, json_format = MATCHING_TYPES[arrow_type]
 
     json_types = [json_type, "null"] if column["nullable"] else json_type
     if spec["type"] != json_types or spec.get("format") != json_format:
@@ -152,7 +163,7 @@ def _parse_column(column: dict[str, Any], schema: dict[str, Any]) -> Column:
     return Column(
         property=property_name,
         name=column["name"],
-        arrow_type=column["arrowType"],
+        arrow_type=arrow_type,
         glue_type=glue_type,
         nullable=column["nullable"],
         allowed_values=tuple(spec["enum"]) if "enum" in spec else None,

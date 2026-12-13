@@ -2,6 +2,7 @@ from collections.abc import Mapping
 from typing import Any
 
 import pytest
+from fake_http import FakeHttp
 
 from beacons.alphavantage import (
     AlphaVantageClient,
@@ -21,8 +22,9 @@ def ignore_delay(_: float) -> None:
     """Replaces the wait between requests."""
 
 
-class FakeSource:
+class FakeSource(AlphaVantageClient):
     def __init__(self, errors: Mapping[str, AlphaVantageError] | None = None) -> None:
+        super().__init__("key")
         self.calls: list[tuple[AlphaVantageFunction, str]] = []
         self._errors = errors or {}
 
@@ -80,26 +82,13 @@ def test_ingest_waits_between_requests() -> None:
     assert delays == [3, 3, 3]
 
 
-class EmptyResponse:
-    def raise_for_status(self) -> None:
-        return None
-
-    def json(self) -> Any:
-        return {}
-
-
-class EmptySession:
-    def get(self, url: str, *, params: dict[str, str], timeout: float) -> EmptyResponse:
-        return EmptyResponse()
-
-
 def test_ingest_does_not_write_empty_payload() -> None:
     replies = FakeReplies()
 
     result = ingest_alphavantage_fundamentals(
         [IBM],
         ALL_FUNCTIONS,
-        source=AlphaVantageClient("key", session=EmptySession()),
+        source=AlphaVantageClient("key", session=FakeHttp({}).session),
         replies=replies,
         sleep=ignore_delay,
     )

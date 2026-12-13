@@ -7,9 +7,9 @@ import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from itertools import product
-from typing import Any, Protocol
 
 from beacons.alphavantage import (
+    AlphaVantageClient,
     AlphaVantageError,
     AlphaVantageFunction,
     AlphaVantageRefusedError,
@@ -20,12 +20,6 @@ from beacons.storage import RawReplies
 logger = logging.getLogger(__name__)
 
 REQUEST_DELAY_SECONDS = 15.0
-
-
-class AlphaVantageSource(Protocol):
-    """Alpha Vantage source surface needed by ingestion."""
-
-    def fetch(self, function: AlphaVantageFunction, symbol: str) -> dict[str, Any]: ...
 
 
 @dataclass(frozen=True)
@@ -44,7 +38,7 @@ def ingest_alphavantage_fundamentals(
     companies: Sequence[Company],
     functions: Sequence[AlphaVantageFunction],
     *,
-    source: AlphaVantageSource,
+    source: AlphaVantageClient,
     replies: RawReplies,
     request_delay_seconds: float = REQUEST_DELAY_SECONDS,
     sleep: Callable[[float], None] = time.sleep,

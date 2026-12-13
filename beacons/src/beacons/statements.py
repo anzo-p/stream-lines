@@ -14,6 +14,7 @@ from beacons.alphavantage import REPORTS_BY_PERIOD_TYPE, AlphaVantageFunction
 from beacons.companies import Company
 from beacons.datasets import (
     JSON_SCHEMA_DIRECTORY,
+    ArrowType,
     Column,
     Dataset,
     DatasetError,
@@ -85,7 +86,7 @@ def load_statement_datasets(
 
 
 def _check_own_properties(dataset: Dataset) -> None:
-    text_properties = {c.property for c in dataset.columns if c.arrow_type == "utf8"}
+    text_properties = {c.property for c in dataset.columns if c.arrow_type is ArrowType.TEXT}
     if missing := set(OWN_PROPERTIES) - text_properties:
         raise DatasetError(
             f"{dataset.id} has no text {', '.join(sorted(missing))}, which Beacons writes."
@@ -195,15 +196,15 @@ def _parse_value(column: Column, raw: Any) -> Value:
     if text in ("", "None"):
         return None
 
-    if column.arrow_type == "float64":
-        if not NUMBER.fullmatch(text):
-            raise _Unreadable("not a number")
-        return float(text)
-
-    if column.arrow_type == "date32":
-        try:
-            return date.fromisoformat(text)
-        except ValueError:
-            raise _Unreadable("not a date") from None
-
-    return text
+    match column.arrow_type:
+        case ArrowType.TEXT:
+            return text
+        case ArrowType.NUMBER:
+            if not NUMBER.fullmatch(text):
+                raise _Unreadable("not a number")
+            return float(text)
+        case ArrowType.DATE:
+            try:
+                return date.fromisoformat(text)
+            except ValueError:
+                raise _Unreadable("not a date") from None

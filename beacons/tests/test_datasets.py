@@ -36,6 +36,10 @@ def change_glue_type(entry: dict[str, Any], schema: dict[str, Any]) -> None:
     entry[ATHENA_SECTION]["columns"][-1]["glueType"] = "string"
 
 
+def use_unknown_type(entry: dict[str, Any], schema: dict[str, Any]) -> None:
+    entry[ATHENA_SECTION]["columns"][-1]["arrowType"] = "int64"
+
+
 def remove_column(entry: dict[str, Any], schema: dict[str, Any]) -> None:
     entry[ATHENA_SECTION]["columns"].pop()
 
@@ -93,6 +97,7 @@ def change_owner(entry: dict[str, Any], schema: dict[str, Any]) -> None:
     [
         change_column,
         change_glue_type,
+        use_unknown_type,
         remove_column,
         remove_description,
         make_optional,
