@@ -22,6 +22,13 @@ class AlphaVantageError(RuntimeError):
     """Raised when Alpha Vantage returns an error or unusable response."""
 
 
+class AlphaVantageRefusedError(AlphaVantageError):
+    """Raised when the call limit is reached or the key is rejected, so every call would fail."""
+
+
+HTTP_STATUSES_REFUSING_ALL_CALLS = (401, 403, 429)
+
+
 class JsonResponse(Protocol):
     """HTTP response surface needed by the client."""
 
@@ -67,6 +74,7 @@ class AlphaVantageClient:
         normalized_symbol = symbol.strip().upper()
         if not normalized_symbol:
             raise ValueError("symbol must be non-empty.")
+        request = f"{function.value} request for {normalized_symbol}"
 
         try:
             response = self._session.get(
@@ -79,21 +87,20 @@ class AlphaVantageClient:
                 timeout=self._timeout_seconds,
             )
             response.raise_for_status()
+            payload = response.json()
         except requests.RequestException as error:
-            reason = _describe_without_url(error)
-            raise AlphaVantageError(
-                f"{function.value} request for {normalized_symbol} failed: {reason}"
-            ) from None
-
-        payload = response.json()
+            error_type = (
+                AlphaVantageRefusedError if _refuses_all_calls(error) else AlphaVantageError
+            )
+            raise error_type(f"{request} failed: {_describe_without_url(error)}") from None
 
         if not isinstance(payload, dict):
-            raise AlphaVantageError("Alpha Vantage response must be a JSON object.")
+            raise AlphaVantageError(f"{request} failed: response is not a JSON object.")
 
         if not payload:
             raise AlphaVantageError(f"{function.value} returned no data for {normalized_symbol}.")
 
-        self._raise_for_api_error(payload)
+        self._raise_for_api_error(request, payload)
         return payload
 
     def fetch_income_statement(self, symbol: str) -> dict[str, Any]:
@@ -116,11 +123,22 @@ class AlphaVantageClient:
 
         return self.fetch(AlphaVantageFunction.SHARES_OUTSTANDING, symbol)
 
-    def _raise_for_api_error(self, payload: Mapping[str, Any]) -> None:
+    def _raise_for_api_error(self, request: str, payload: Mapping[str, Any]) -> None:
         for error_key in ("Error Message", "Note", "Information"):
             value = payload.get(error_key)
             if isinstance(value, str) and value.strip():
-                raise AlphaVantageError(value.strip().replace(self._api_key, "<redacted>"))
+                # "Error Message" is about the one request, unless it rejects the key itself.
+                concerns_one_request = error_key == "Error Message" and "apikey" not in value
+                error_type = AlphaVantageError if concerns_one_request else AlphaVantageRefusedError
+                message = value.strip().replace(self._api_key, "<redacted>")
+                raise error_type(f"{request} failed: {message}")
+
+
+def _refuses_all_calls(error: requests.RequestException) -> bool:
+    return (
+        error.response is not None
+        and error.response.status_code in HTTP_STATUSES_REFUSING_ALL_CALLS
+    )
 
 
 def _describe_without_url(error: requests.RequestException) -> str:

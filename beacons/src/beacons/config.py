@@ -26,6 +26,7 @@ class AlphaVantageConfig:
 
     base_url: str = "https://www.alphavantage.co/query"
     request_delay_seconds: float = 15.0
+    random_companies_per_run: int = 6
 
 
 @dataclass(frozen=True)
@@ -76,6 +77,11 @@ def _parse_app_config(raw_config: dict[str, Any]) -> AppConfig:
                 "request_delay_seconds",
                 default=AlphaVantageConfig.request_delay_seconds,
             ),
+            random_companies_per_run=_optional_positive_int(
+                alphavantage,
+                "random_companies_per_run",
+                default=AlphaVantageConfig.random_companies_per_run,
+            ),
         ),
     )
 
@@ -113,3 +119,10 @@ def _optional_float(config: dict[str, Any], key: str, *, default: float) -> floa
     if not isinstance(value, int | float) or value < 0:
         raise ConfigError(f"Invalid non-negative number: {key}.")
     return float(value)
+
+
+def _optional_positive_int(config: dict[str, Any], key: str, *, default: int) -> int:
+    value = config.get(key, default)
+    if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+        raise ConfigError(f"Invalid positive whole number: {key}.")
+    return value

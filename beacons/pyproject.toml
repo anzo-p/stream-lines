@@ -11,16 +11,19 @@ requires-python = ">=3.11,<3.12"
 dependencies = [
   "boto3",
   "PyYAML",
+  "pyarrow",
   "requests",
 ]
 
 [project.optional-dependencies]
 dev = [
   "boto3-stubs[s3,secretsmanager]",
+  "jsonschema",
   "mypy",
   "pytest",
   "ruff",
   "types-PyYAML",
+  "types-jsonschema",
   "types-requests",
 ]
 
@@ -38,6 +41,10 @@ testpaths = ["tests"]
 exclude = ["(^venv/|^\\.venv/)", "build/", "dist/"]
 files = ["src", "tests"]
 strict = true
+
+[[tool.mypy.overrides]]
+module = ["pyarrow", "pyarrow.*"]
+ignore_missing_imports = true
 
 [tool.ruff]
 exclude = [

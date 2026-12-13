@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stream-lines:fundamentals:income-statement:v1",
+  "title": "Company Income Statement",
+  "description": "The income statement of one company for one fiscal year or one fiscal quarter, as provided by Alpha Vantage, which maps the line items of each company to common names. Amounts are in single units of reportedCurrency, not in thousands or millions. An annual row and the row of that year's last quarter have the same fiscalDateEnding, so always filter by fiscalPeriodType and never add annual and quarterly rows together. A null amount means that the provider gave no value, not that the amount is zero. Earlier periods are not consistently restated after a spin-off, so a jump between periods can come from a change in what is counted, and an annual amount can differ from the sum of its quarters. For example, the 2020 annual revenue of IBM includes a business that its 2019 and 2021 annual revenue leave out. The publication date is not included. Statements are usually published weeks after fiscalDateEnding, so do not treat the amounts as known to the market on that date.",
+  "type": "object",
+  "properties": {
+    "ticker": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Ticker of the company's first listed security, such as GOOGL for Alphabet. The statement covers the whole company, not only this security."
+    },
+    "company": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Company name, spelled as in the price datasets. Match on it to reach every security of the company, such as both GOOGL and GOOG."
+    },
+    "fiscalPeriodType": {
+      "type": "string",
+      "enum": ["annual", "quarterly"],
+      "description": "Whether the row covers a fiscal year (annual) or a single fiscal quarter of three months (quarterly)."
+    },
+    "fiscalDateEnding": {
+      "type": "string",
+      "format": "date",
+      "description": "Last day of the fiscal year or quarter. Fiscal years do not always end in December. This is not the date the statement was published."
+    },
+    "reportedCurrency": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "description": "Currency of every amount in the row, normally an ISO 4217 code such as USD. Null when the provider gave none, so do not assume USD."
+    },
+    "totalRevenue": {
+      "type": "number",
+      "description": "Revenue from all sales of goods and services, before any costs."
+    },
+    "costOfRevenue": {
+      "type": ["number", "null"],
+      "description": "Direct cost of the goods and services sold."
+    },
+    "costOfGoodsAndServicesSold": {
+      "type": ["number", "null"],
+      "description": "Cost of goods and services sold. Usually the same as costOfRevenue, so never add the two."
+    },
+    "grossProfit": {
+      "type": ["number", "null"],
+      "description": "totalRevenue minus costOfRevenue."
+    },
+    "sellingGeneralAndAdministrative": {
+      "type": ["number", "null"],
+      "description": "Selling, general and administrative expenses. Part of operatingExpenses."
+    },
+    "researchAndDevelopment": {
+      "type": ["number", "null"],
+      "description": "Research and development expenses. Part of operatingExpenses."
+    },
+    "operatingExpenses": {
+      "type": ["number", "null"],
+      "description": "Costs of running the business other than costOfRevenue. It can include more than sellingGeneralAndAdministrative and researchAndDevelopment."
+    },
+    "operatingIncome": {
+      "type": ["number", "null"],
+      "description": "Profit from the main business: normally grossProfit minus operatingExpenses, though annual rows can deviate. Negative for an operating loss."
+    },
+    "investmentIncomeNet": {
+      "type": ["number", "null"],
+      "description": "Income from investments, net of related costs."
+    },
+    "interestIncome": {
+      "type": ["number", "null"],
+      "description": "Interest earned."
+    },
+    "interestExpense": {
+      "type": ["number", "null"],
+      "description": "Interest paid on debt, as a positive amount."
+    },
+    "interestAndDebtExpense": {
+      "type": ["number", "null"],
+      "description": "Interest together with other costs of debt. When null, use interestExpense."
+    },
+    "netInterestIncome": {
+      "type": ["number", "null"],
+      "description": "Interest earned less interest paid; negative when more was paid. It can differ from interestIncome minus interestExpense."
+    },
+    "nonInterestIncome": {
+      "type": ["number", "null"],
+      "description": "Income from other sources than interest, such as fees. Mainly meaningful for banks."
+    },
+    "otherNonOperatingIncome": {
+      "type": ["number", "null"],
+      "description": "Net other income from outside the main business. Negative for a net expense."
+    },
+    "depreciation": {
+      "type": ["number", "null"],
+      "description": "Depreciation of physical assets alone, without amortization. When null, depreciationAndAmortization may still have a value."
+    },
+    "depreciationAndAmortization": {
+      "type": ["number", "null"],
+      "description": "Depreciation of physical assets and amortization of intangible assets, as added back in ebitda."
+    },
+    "ebit": {
+      "type": ["number", "null"],
+      "description": "Earnings before interest and taxes: normally incomeBeforeTax plus interestExpense, though annual rows can deviate. It includes non-operating income, so it differs from operatingIncome."
+    },
+    "ebitda": {
+      "type": ["number", "null"],
+      "description": "Earnings before interest, taxes, depreciation and amortization: normally ebit plus depreciationAndAmortization."
+    },
+    "incomeBeforeTax": {
+      "type": ["number", "null"],
+      "description": "Profit before income tax. Negative for a loss."
+    },
+    "incomeTaxExpense": {
+      "type": ["number", "null"],
+      "description": "Income tax for the period. Negative for a tax benefit, which raises net income."
+    },
+    "netIncomeFromContinuingOperations": {
+      "type": ["number", "null"],
+      "description": "Profit after tax from the businesses the company still runs, without discontinued operations."
+    },
+    "netIncome": {
+      "type": "number",
+      "description": "Profit after tax, including discontinued operations, such as a business that was sold or spun off. Negative for a net loss."
+    },
+    "comprehensiveIncomeNetOfTax": {
+      "type": ["number", "null"],
+      "description": "netIncome plus gains and losses recorded outside it, such as currency translation and pension changes, after tax."
+    }
+  },
+  "required": [
+    "ticker",
+    "company",
+    "fiscalPeriodType",
+    "fiscalDateEnding",
+    "reportedCurrency",
+    "totalRevenue",
+    "costOfRevenue",
+    "costOfGoodsAndServicesSold",
+    "grossProfit",
+    "sellingGeneralAndAdministrative",
+    "researchAndDevelopment",
+    "operatingExpenses",
+    "operatingIncome",
+    "investmentIncomeNet",
+    "interestIncome",
+    "interestExpense",
+    "interestAndDebtExpense",
+    "netInterestIncome",
+    "nonInterestIncome",
+    "otherNonOperatingIncome",
+    "depreciation",
+    "depreciationAndAmortization",
+    "ebit",
+    "ebitda",
+    "incomeBeforeTax",
+    "incomeTaxExpense",
+    "netIncomeFromContinuingOperations",
+    "netIncome",
+    "comprehensiveIncomeNetOfTax"
+  ],
+  "additionalProperties": false
+}

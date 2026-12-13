@@ -1,0 +1,125 @@
+"""The datasets Beacons writes, as protocol/json-schema describes them."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+# A source checkout: stream-lines/beacons/src/beacons/datasets.py
+JSON_SCHEMA_DIRECTORY = Path(__file__).resolve().parents[3] / "protocol" / "json-schema"
+
+# Becomes "athena" once Tug accepts datasets that do not come from InfluxDB.
+ATHENA_SECTION = "athenaPendingTugSupport"
+OWNER = "beacons"
+
+MAX_GLUE_COMMENT_BYTES = 255
+MAX_GLUE_DESCRIPTION_BYTES = 2048
+
+# Arrow type: the Glue type, JSON Schema type and JSON Schema format that hold the same values.
+COLUMN_TYPES = {
+    "utf8": ("string", "string", None),
+    "float64": ("double", "number", None),
+    "date32": ("date", "string", "date"),
+}
+
+
+class DatasetError(ValueError):
+    """Raised when protocol/json-schema does not describe a dataset as Beacons needs it."""
+
+
+@dataclass(frozen=True)
+class Column:
+    """A Parquet and Glue column, and the JSON Schema property it holds."""
+
+    property: str
+    name: str
+    arrow_type: str
+    glue_type: str
+    nullable: bool
+    comment: str
+
+
+@dataclass(frozen=True)
+class Dataset:
+    """A dataset Beacons writes, and the Glue table that describes it."""
+
+    id: str
+    database: str
+    table: str
+    description: str
+    key: tuple[str, ...]
+    columns: tuple[Column, ...]
+
+
+def load_dataset(dataset_id: str, directory: Path = JSON_SCHEMA_DIRECTORY) -> Dataset:
+    """Load a dataset. Fails unless its schema and its Athena columns agree."""
+
+    try:
+        registry = _read_json(directory / "datasets.json")
+        entry = registry["datasets"][dataset_id]
+        schema = _read_json(directory / entry["schema"])
+        return _parse_dataset(dataset_id, entry, schema)
+    except (KeyError, TypeError, AttributeError) as error:
+        raise DatasetError(f"{dataset_id} is not fully described: {error!r}.") from error
+
+
+def _read_json(path: Path) -> Any:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _parse_dataset(dataset_id: str, entry: dict[str, Any], schema: dict[str, Any]) -> Dataset:
+    athena = entry[ATHENA_SECTION]
+    if athena["owner"] != OWNER:
+        raise DatasetError(f"{dataset_id} is owned by {athena['owner']}, not {OWNER}.")
+
+    columns = tuple(_parse_column(column, schema) for column in athena["columns"])
+    properties = [column.property for column in columns]
+    if sorted(properties) != sorted(schema["properties"]):
+        raise DatasetError(f"{dataset_id} must have one column for each schema property.")
+    if len({column.name for column in columns}) != len(columns):
+        raise DatasetError(f"{dataset_id} uses a column name twice.")
+
+    key = tuple(entry["key"])
+    nullable = {column.property for column in columns if column.nullable}
+    if not key or not set(key) <= set(properties) - nullable:
+        raise DatasetError(f"{dataset_id} must have a key of columns that are never null.")
+
+    description = f"{entry['grain']} {schema['description']}"
+    if len(description.encode()) > MAX_GLUE_DESCRIPTION_BYTES:
+        raise DatasetError(f"The description of {dataset_id} is too long for Glue.")
+
+    return Dataset(
+        id=dataset_id,
+        database=athena["database"],
+        table=athena["table"],
+        description=description,
+        key=key,
+        columns=columns,
+    )
+
+
+def _parse_column(column: dict[str, Any], schema: dict[str, Any]) -> Column:
+    property_name = column["property"]
+    spec = schema["properties"][property_name]
+    glue_type, json_type, json_format = COLUMN_TYPES[column["arrowType"]]
+
+    json_types = [json_type, "null"] if column["nullable"] else json_type
+    if spec["type"] != json_types or spec.get("format") != json_format:
+        raise DatasetError(f"The schema and the column of {property_name} have different types.")
+    if column["glueType"] != glue_type:
+        raise DatasetError(f"The glueType of {property_name} must be {glue_type}.")
+    if property_name not in schema["required"]:
+        raise DatasetError(f"{property_name} must be required. Use null for a missing value.")
+    if len(spec["description"].encode()) > MAX_GLUE_COMMENT_BYTES:
+        raise DatasetError(f"The description of {property_name} is too long for Glue.")
+
+    return Column(
+        property=property_name,
+        name=column["name"],
+        arrow_type=column["arrowType"],
+        glue_type=glue_type,
+        nullable=column["nullable"],
+        comment=spec["description"],
+    )

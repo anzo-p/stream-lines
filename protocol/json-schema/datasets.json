@@ -427,6 +427,234 @@
         "measurement": "index-daily-change-extended-hours",
         "mapping": "price-change-v1"
       }
+    },
+    "company-income-statements": {
+      "schema": "income-statement.v1.schema.json",
+      "grain": "One income statement per company, fiscal period type and fiscal period.",
+      "key": [
+        "ticker",
+        "fiscalPeriodType",
+        "fiscalDateEnding"
+      ],
+      "coverageSemantics": "A company has rows only for the fiscal periods the provider has, and only after its statements have been fetched. Not every company in the price datasets has been fetched yet, so a company without rows has missing data, not missing statements.",
+      "athenaPendingTugSupport": {
+        "catalog": "AwsDataCatalog",
+        "catalogService": "AWS Glue",
+        "database": "stream_lines_market_data",
+        "table": "company_income_statements",
+        "owner": "beacons",
+        "description": "Athena reads the snapshot selected by the Glue table. The table is small and not partitioned.",
+        "storage": {
+          "service": "Amazon S3",
+          "format": "parquet"
+        },
+        "columns": [
+          {
+            "property": "ticker",
+            "name": "ticker",
+            "arrowType": "utf8",
+            "glueType": "string",
+            "nullable": false
+          },
+          {
+            "property": "company",
+            "name": "company",
+            "arrowType": "utf8",
+            "glueType": "string",
+            "nullable": false
+          },
+          {
+            "property": "fiscalPeriodType",
+            "name": "fiscal_period_type",
+            "arrowType": "utf8",
+            "glueType": "string",
+            "nullable": false
+          },
+          {
+            "property": "fiscalDateEnding",
+            "name": "fiscal_date_ending",
+            "arrowType": "date32",
+            "glueType": "date",
+            "nullable": false
+          },
+          {
+            "property": "reportedCurrency",
+            "name": "reported_currency",
+            "arrowType": "utf8",
+            "glueType": "string",
+            "nullable": true
+          },
+          {
+            "property": "totalRevenue",
+            "name": "total_revenue",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": false
+          },
+          {
+            "property": "costOfRevenue",
+            "name": "cost_of_revenue",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "costOfGoodsAndServicesSold",
+            "name": "cost_of_goods_and_services_sold",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "grossProfit",
+            "name": "gross_profit",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "sellingGeneralAndAdministrative",
+            "name": "selling_general_and_administrative",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "researchAndDevelopment",
+            "name": "research_and_development",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "operatingExpenses",
+            "name": "operating_expenses",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "operatingIncome",
+            "name": "operating_income",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "investmentIncomeNet",
+            "name": "investment_income_net",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "interestIncome",
+            "name": "interest_income",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "interestExpense",
+            "name": "interest_expense",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "interestAndDebtExpense",
+            "name": "interest_and_debt_expense",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "netInterestIncome",
+            "name": "net_interest_income",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "nonInterestIncome",
+            "name": "non_interest_income",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "otherNonOperatingIncome",
+            "name": "other_non_operating_income",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "depreciation",
+            "name": "depreciation",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "depreciationAndAmortization",
+            "name": "depreciation_and_amortization",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "ebit",
+            "name": "ebit",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "ebitda",
+            "name": "ebitda",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "incomeBeforeTax",
+            "name": "income_before_tax",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "incomeTaxExpense",
+            "name": "income_tax_expense",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "netIncomeFromContinuingOperations",
+            "name": "net_income_from_continuing_operations",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          },
+          {
+            "property": "netIncome",
+            "name": "net_income",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": false
+          },
+          {
+            "property": "comprehensiveIncomeNetOfTax",
+            "name": "comprehensive_income_net_of_tax",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": true
+          }
+        ],
+        "partitionKeys": []
+      }
     }
   },
   "influxMappings": {

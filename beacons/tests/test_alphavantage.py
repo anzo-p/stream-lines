@@ -4,7 +4,12 @@ from typing import Any
 import pytest
 import requests
 
-from beacons.alphavantage import AlphaVantageClient, AlphaVantageError, AlphaVantageFunction
+from beacons.alphavantage import (
+    AlphaVantageClient,
+    AlphaVantageError,
+    AlphaVantageFunction,
+    AlphaVantageRefusedError,
+)
 
 
 class FakeResponse:
@@ -108,3 +113,42 @@ def test_client_rejects_empty_payload() -> None:
 
     with pytest.raises(AlphaVantageError, match="CASH_FLOW returned no data for IBM"):
         client.fetch_cash_flow("IBM")
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"Note": "Our standard API call frequency is 5 calls per minute."},
+        {"Information": "Our standard API rate limit is 25 requests per day."},
+        {"Error Message": "the parameter apikey is invalid or missing."},
+    ],
+)
+def test_limit_or_rejected_key_refuses_all_calls(payload: dict[str, str]) -> None:
+    client = AlphaVantageClient("key", session=FakeSession(payload))
+
+    with pytest.raises(AlphaVantageRefusedError):
+        client.fetch_income_statement("IBM")
+
+
+@pytest.mark.parametrize(("status_code", "refused"), [(429, True), (403, True), (500, False)])
+def test_http_status_decides_if_all_calls_are_refused(status_code: int, refused: bool) -> None:
+    response = requests.Response()
+    response.status_code = status_code
+    client = AlphaVantageClient(
+        "key", session=FailingSession(requests.HTTPError("failed", response=response))
+    )
+
+    with pytest.raises(AlphaVantageError) as caught:
+        client.fetch_income_statement("IBM")
+
+    assert isinstance(caught.value, AlphaVantageRefusedError) == refused
+
+
+def test_bad_symbol_fails_only_its_own_request() -> None:
+    session = FakeSession({"Error Message": "Invalid API call."})
+    client = AlphaVantageClient("key", session=session)
+
+    with pytest.raises(AlphaVantageError, match="for NOPE failed: Invalid API call") as caught:
+        client.fetch_income_statement("NOPE")
+
+    assert not isinstance(caught.value, AlphaVantageRefusedError)
