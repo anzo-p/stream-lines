@@ -61,19 +61,19 @@ class AlphaVantageClient:
         self._timeout_seconds = timeout_seconds
         self._session: HttpSession = session or requests.Session()
 
-    def fetch(self, function: AlphaVantageFunction, ticker: str) -> dict[str, Any]:
-        """Fetch one Alpha Vantage endpoint for one ticker."""
+    def fetch(self, function: AlphaVantageFunction, symbol: str) -> dict[str, Any]:
+        """Fetch one Alpha Vantage endpoint for one symbol."""
 
-        normalized_ticker = ticker.strip().upper()
-        if not normalized_ticker:
-            raise ValueError("ticker must be non-empty.")
+        normalized_symbol = symbol.strip().upper()
+        if not normalized_symbol:
+            raise ValueError("symbol must be non-empty.")
 
         try:
             response = self._session.get(
                 self._base_url,
                 params={
                     "function": function.value,
-                    "symbol": normalized_ticker,
+                    "symbol": normalized_symbol,
                     "apikey": self._api_key,
                 },
                 timeout=self._timeout_seconds,
@@ -82,7 +82,7 @@ class AlphaVantageClient:
         except requests.RequestException as error:
             reason = _describe_without_url(error)
             raise AlphaVantageError(
-                f"{function.value} request for {normalized_ticker} failed: {reason}"
+                f"{function.value} request for {normalized_symbol} failed: {reason}"
             ) from None
 
         payload = response.json()
@@ -91,30 +91,30 @@ class AlphaVantageClient:
             raise AlphaVantageError("Alpha Vantage response must be a JSON object.")
 
         if not payload:
-            raise AlphaVantageError(f"{function.value} returned no data for {normalized_ticker}.")
+            raise AlphaVantageError(f"{function.value} returned no data for {normalized_symbol}.")
 
         self._raise_for_api_error(payload)
         return payload
 
-    def fetch_income_statement(self, ticker: str) -> dict[str, Any]:
-        """Fetch the income statement endpoint for a ticker."""
+    def fetch_income_statement(self, symbol: str) -> dict[str, Any]:
+        """Fetch the income statement endpoint for a symbol."""
 
-        return self.fetch(AlphaVantageFunction.INCOME_STATEMENT, ticker)
+        return self.fetch(AlphaVantageFunction.INCOME_STATEMENT, symbol)
 
-    def fetch_balance_sheet(self, ticker: str) -> dict[str, Any]:
-        """Fetch the balance sheet endpoint for a ticker."""
+    def fetch_balance_sheet(self, symbol: str) -> dict[str, Any]:
+        """Fetch the balance sheet endpoint for a symbol."""
 
-        return self.fetch(AlphaVantageFunction.BALANCE_SHEET, ticker)
+        return self.fetch(AlphaVantageFunction.BALANCE_SHEET, symbol)
 
-    def fetch_cash_flow(self, ticker: str) -> dict[str, Any]:
-        """Fetch the cash flow endpoint for a ticker."""
+    def fetch_cash_flow(self, symbol: str) -> dict[str, Any]:
+        """Fetch the cash flow endpoint for a symbol."""
 
-        return self.fetch(AlphaVantageFunction.CASH_FLOW, ticker)
+        return self.fetch(AlphaVantageFunction.CASH_FLOW, symbol)
 
-    def fetch_shares_outstanding(self, ticker: str) -> dict[str, Any]:
-        """Fetch the shares outstanding endpoint for a ticker."""
+    def fetch_shares_outstanding(self, symbol: str) -> dict[str, Any]:
+        """Fetch the shares outstanding endpoint for a symbol."""
 
-        return self.fetch(AlphaVantageFunction.SHARES_OUTSTANDING, ticker)
+        return self.fetch(AlphaVantageFunction.SHARES_OUTSTANDING, symbol)
 
     def _raise_for_api_error(self, payload: Mapping[str, Any]) -> None:
         for error_key in ("Error Message", "Note", "Information"):

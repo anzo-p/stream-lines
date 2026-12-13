@@ -34,7 +34,6 @@ class AppConfig:
 
     aws: AwsConfig
     alphavantage: AlphaVantageConfig
-    tickers: tuple[str, ...]
 
 
 class ConfigError(ValueError):
@@ -57,7 +56,6 @@ def load_config(path: str | Path) -> AppConfig:
 def _parse_app_config(raw_config: dict[str, Any]) -> AppConfig:
     aws = _required_mapping(raw_config, "aws")
     alphavantage = _optional_mapping(raw_config, "alphavantage")
-    tickers = _required_string_list(raw_config, "tickers")
 
     return AppConfig(
         aws=AwsConfig(
@@ -79,7 +77,6 @@ def _parse_app_config(raw_config: dict[str, Any]) -> AppConfig:
                 default=AlphaVantageConfig.request_delay_seconds,
             ),
         ),
-        tickers=tuple(ticker.upper() for ticker in tickers),
     )
 
 
@@ -116,17 +113,3 @@ def _optional_float(config: dict[str, Any], key: str, *, default: float) -> floa
     if not isinstance(value, int | float) or value < 0:
         raise ConfigError(f"Invalid non-negative number: {key}.")
     return float(value)
-
-
-def _required_string_list(config: dict[str, Any], key: str) -> list[str]:
-    value = config.get(key)
-    if not isinstance(value, list) or not value:
-        raise ConfigError(f"Missing or invalid string list: {key}.")
-
-    strings: list[str] = []
-    for item in value:
-        if not isinstance(item, str) or not item.strip():
-            raise ConfigError(f"Invalid string item in list: {key}.")
-        strings.append(item.strip())
-
-    return strings

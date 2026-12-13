@@ -8,8 +8,3 @@ aws:
 alphavantage:
   base_url: https://www.alphavantage.co/query
   request_delay_seconds: 15
-
-tickers:
-  - IBM
-  - MSFT
-  - AAPL
