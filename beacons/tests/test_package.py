@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -11,7 +11,7 @@ from beacons.__main__ import main
 from beacons.alphavantage import AlphaVantageClient, AlphaVantageError, AlphaVantageFunction
 from beacons.companies import Company, load_companies
 from beacons.config import Config
-from beacons.datasets import Dataset
+from beacons.datasets import Dataset, DatasetError
 
 
 def test_version_is_defined() -> None:
@@ -33,12 +33,21 @@ def test_main_publishes_after_downloading(
 ) -> None:
     steps: list[tuple[str, int]] = []
 
-    def download(config: Config, session: Session, companies: Sequence[Company]) -> bool:
+    def download(
+        config: Config,
+        session: Session,
+        functions: Sequence[AlphaVantageFunction],
+        companies: Sequence[Company],
+    ) -> bool:
+        assert functions == (AlphaVantageFunction.INCOME_STATEMENT,)
         steps.append(("download", len(companies)))
         return is_downloaded
 
     def publish(
-        config: Config, session: Session, dataset: Dataset, companies: Sequence[Company]
+        config: Config,
+        session: Session,
+        datasets: Mapping[AlphaVantageFunction, Dataset],
+        companies: Sequence[Company],
     ) -> bool:
         steps.append(("publish", len(companies)))
         return is_published
@@ -74,6 +83,21 @@ def test_main_publishes_after_downloading(
 def test_wrong_options_are_rejected(options: list[str]) -> None:
     with pytest.raises(SystemExit):
         main(options)
+
+
+def test_nothing_is_fetched_if_the_schema_is_refused(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def refuse() -> None:
+        raise DatasetError("The schema changed.")
+
+    monkeypatch.setattr("beacons.__main__.load_statement_datasets", refuse)
+    monkeypatch.setattr("beacons.__main__.Session", None)
+
+    with pytest.raises(SystemExit) as stopped:
+        main([])
+    assert stopped.value.code == 2
+    assert "The schema changed." in capsys.readouterr().err
 
 
 def test_missing_setting_is_reported(

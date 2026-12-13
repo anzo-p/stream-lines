@@ -7,16 +7,32 @@ import re
 from collections import defaultdict
 from collections.abc import Mapping
 from datetime import date
+from pathlib import Path
 from typing import Any
 
-from beacons.alphavantage import REPORTS_BY_PERIOD_TYPE
+from beacons.alphavantage import REPORTS_BY_PERIOD_TYPE, AlphaVantageFunction
 from beacons.companies import Company
-from beacons.datasets import Column, Dataset
+from beacons.datasets import (
+    JSON_SCHEMA_DIRECTORY,
+    Column,
+    Dataset,
+    DatasetError,
+    load_dataset,
+)
 
 logger = logging.getLogger(__name__)
 
 Value = str | float | date | None
 Row = dict[str, Value]
+
+DATASET_IDS_BY_FUNCTION = {
+    AlphaVantageFunction.INCOME_STATEMENT: "company-income-statements",
+}
+
+PERIOD_TYPE = "fiscalPeriodType"
+
+# The properties that are not in the reports, so Beacons fills them in itself.
+OWN_PROPERTIES = ("ticker", "company", PERIOD_TYPE)
 
 # Fields that Alpha Vantage spells differently from the schema.
 ALPHAVANTAGE_FIELDS = {"costOfGoodsAndServicesSold": "costofGoodsAndServicesSold"}
@@ -46,6 +62,47 @@ class _Problems:
             )
 
 
+def load_statement_datasets(
+    directory: Path = JSON_SCHEMA_DIRECTORY,
+) -> dict[AlphaVantageFunction, Dataset]:
+    """Load the dataset of each endpoint.
+
+    Rows take their fields and types from the schema. What Beacons itself knows about them is
+    checked here, so that it does not start if the schema says otherwise.
+    """
+
+    datasets = {
+        function: load_dataset(dataset_id, directory)
+        for function, dataset_id in DATASET_IDS_BY_FUNCTION.items()
+    }
+    for dataset in datasets.values():
+        _check_own_properties(dataset)
+
+    properties = {column.property for dataset in datasets.values() for column in dataset.columns}
+    if unknown := ALPHAVANTAGE_FIELDS.keys() - properties:
+        raise DatasetError(f"No schema has {', '.join(sorted(unknown))}, which Beacons writes.")
+    return datasets
+
+
+def _check_own_properties(dataset: Dataset) -> None:
+    text_properties = {c.property for c in dataset.columns if c.arrow_type == "utf8"}
+    if missing := set(OWN_PROPERTIES) - text_properties:
+        raise DatasetError(
+            f"{dataset.id} has no text {', '.join(sorted(missing))}, which Beacons writes."
+        )
+
+    for column in dataset.columns:
+        if column.allowed_values is None:
+            continue
+        if column.property != PERIOD_TYPE:
+            raise DatasetError(f"Beacons does not check the allowed values of {column.property}.")
+        if not REPORTS_BY_PERIOD_TYPE.keys() <= set(column.allowed_values):
+            raise DatasetError(
+                f"{dataset.id} allows {list(column.allowed_values)} as {PERIOD_TYPE}, "
+                f"but Beacons writes {list(REPORTS_BY_PERIOD_TYPE)}."
+            )
+
+
 def parse_statements(dataset: Dataset, company: Company, payload: Mapping[str, Any]) -> list[Row]:
     """Parse the annual and quarterly reports of a company.
 
@@ -67,11 +124,9 @@ def parse_statements(dataset: Dataset, company: Company, payload: Mapping[str, A
                 problems.add(logging.ERROR, "report skipped, it is not an object", period_type)
                 continue
 
-            known = {
-                "ticker": company.ticker,
-                "company": company.name,
-                "fiscalPeriodType": period_type,
-            }
+            known = dict(
+                zip(OWN_PROPERTIES, (company.ticker, company.name, period_type), strict=True)
+            )
             row = _parse_report(dataset, known, report, problems)
             if row is None:
                 continue
@@ -93,7 +148,7 @@ def _parse_report(
     report: Mapping[str, Any],
     problems: _Problems,
 ) -> Row | None:
-    period = _describe(known["fiscalPeriodType"], report)
+    period = _describe(known[PERIOD_TYPE], report)
     row: Row = dict(known)
     is_complete = True
     unknown_fields = set(report)

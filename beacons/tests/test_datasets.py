@@ -1,12 +1,12 @@
-import json
-import shutil
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from beacons.datasets import ATHENA_SECTION, JSON_SCHEMA_DIRECTORY, DatasetError, load_dataset
+from beacons.datasets import ATHENA_SECTION, DatasetError, load_dataset
+
+Change = Callable[[dict[str, Any], dict[str, Any]], None]
 
 INCOME_STATEMENTS = "company-income-statements"
 
@@ -72,6 +72,18 @@ def remove_partition_key(entry: dict[str, Any], schema: dict[str, Any]) -> None:
     entry[ATHENA_SECTION]["partitionKeys"] = []
 
 
+def add_property_rule(entry: dict[str, Any], schema: dict[str, Any]) -> None:
+    schema["properties"]["netIncome"]["minimum"] = 0
+
+
+def add_schema_rule(entry: dict[str, Any], schema: dict[str, Any]) -> None:
+    schema["dependentRequired"] = {"ebit": ["ebitda"]}
+
+
+def lengthen_text(entry: dict[str, Any], schema: dict[str, Any]) -> None:
+    schema["properties"]["ticker"]["minLength"] = 2
+
+
 def change_owner(entry: dict[str, Any], schema: dict[str, Any]) -> None:
     entry[ATHENA_SECTION]["owner"] = "floorist"
 
@@ -90,24 +102,19 @@ def change_owner(entry: dict[str, Any], schema: dict[str, Any]) -> None:
         change_partition_format,
         partition_by_text,
         remove_partition_key,
+        add_property_rule,
+        add_schema_rule,
+        lengthen_text,
         change_owner,
     ],
 )
 def test_schema_and_columns_must_agree(
-    tmp_path: Path, change: Callable[[dict[str, Any], dict[str, Any]], None]
+    changed_protocol: Callable[[Change], Path], change: Change
 ) -> None:
-    registry = json.loads((JSON_SCHEMA_DIRECTORY / "datasets.json").read_text(encoding="utf-8"))
-    entry = registry["datasets"][INCOME_STATEMENTS]
-    shutil.copy(JSON_SCHEMA_DIRECTORY / entry["schema"], tmp_path)
-    schema_path = tmp_path / entry["schema"]
-    schema = json.loads(schema_path.read_text(encoding="utf-8"))
-
-    change(entry, schema)
-    schema_path.write_text(json.dumps(schema), encoding="utf-8")
-    (tmp_path / "datasets.json").write_text(json.dumps(registry), encoding="utf-8")
+    directory = changed_protocol(change)
 
     with pytest.raises(DatasetError):
-        load_dataset(INCOME_STATEMENTS, tmp_path)
+        load_dataset(INCOME_STATEMENTS, directory)
 
 
 def test_unknown_dataset_is_rejected() -> None:

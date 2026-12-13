@@ -1,13 +1,28 @@
 import json
+from collections.abc import Callable
 from datetime import date
+from pathlib import Path
 from typing import Any
 
 import pytest
 from jsonschema import Draft202012Validator
 
 from beacons.companies import Company
-from beacons.datasets import JSON_SCHEMA_DIRECTORY, load_dataset
-from beacons.statements import Row, parse_statements
+from beacons.datasets import (
+    ATHENA_SECTION,
+    JSON_SCHEMA_DIRECTORY,
+    OWNER,
+    DatasetError,
+    load_dataset,
+)
+from beacons.statements import (
+    DATASET_IDS_BY_FUNCTION,
+    Row,
+    load_statement_datasets,
+    parse_statements,
+)
+
+Change = Callable[[dict[str, Any], dict[str, Any]], None]
 
 DATASET = load_dataset("company-income-statements")
 IBM = Company(name="IBM Corp.", ticker="IBM", alphavantage_symbol="IBM")
@@ -137,3 +152,52 @@ def test_missing_list_of_reports_keeps_the_other(
 def test_report_that_is_not_an_object_is_skipped(caplog: pytest.LogCaptureFixture) -> None:
     assert len(parse(["None", report()])) == 1
     assert "it is not an object" in caplog.text
+
+
+def rename(old: str, new: str) -> Change:
+    def change(entry: dict[str, Any], schema: dict[str, Any]) -> None:
+        schema["properties"][new] = schema["properties"].pop(old)
+        schema["required"] = [new if name == old else name for name in schema["required"]]
+        for column in entry[ATHENA_SECTION]["columns"]:
+            if column["property"] == old:
+                column["property"] = new
+
+    return change
+
+
+def allow_only(name: str, *values: str | None) -> Change:
+    def change(entry: dict[str, Any], schema: dict[str, Any]) -> None:
+        schema["properties"][name]["enum"] = list(values)
+
+    return change
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        (rename("company", "companyName"), "no text company, which"),
+        (rename("costOfGoodsAndServicesSold", "costOfGoodsSold"), "costOfGoodsAndServicesSold"),
+        (allow_only("fiscalPeriodType", "FY", "Q"), "but Beacons writes"),
+        (allow_only("reportedCurrency", "USD", None), "allowed values of reportedCurrency"),
+    ],
+)
+def test_datasets_are_refused_if_the_schema_differs_from_what_beacons_writes(
+    changed_protocol: Callable[[Change], Path], change: Change, reason: str
+) -> None:
+    directory = changed_protocol(change)
+
+    with pytest.raises(DatasetError, match=reason):
+        load_statement_datasets(directory)
+
+
+def test_every_dataset_owned_by_beacons_has_an_endpoint() -> None:
+    registry = json.loads((JSON_SCHEMA_DIRECTORY / "datasets.json").read_text(encoding="utf-8"))
+    owned = {
+        dataset_id
+        for dataset_id, entry in registry["datasets"].items()
+        for section in ("athena", ATHENA_SECTION)
+        if entry.get(section, {}).get("owner") == OWNER
+    }
+
+    assert set(DATASET_IDS_BY_FUNCTION.values()) == owned
+    assert set(load_statement_datasets()) == set(DATASET_IDS_BY_FUNCTION)

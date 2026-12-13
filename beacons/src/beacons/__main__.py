@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import argparse
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from boto3.session import Session
@@ -17,22 +17,21 @@ from beacons.companies import (
     select_companies,
 )
 from beacons.config import Config, ConfigError, load_config
-from beacons.datasets import Dataset, DatasetError, load_dataset
+from beacons.datasets import Dataset, DatasetError
 from beacons.glue import GlueTable, GlueTableError
 from beacons.ingest import ingest_alphavantage_fundamentals
 from beacons.publish import publish_statements
 from beacons.release import write_release
 from beacons.secrets import get_alphavantage_api_key
-from beacons.statements import parse_statements
+from beacons.statements import (
+    DATASET_IDS_BY_FUNCTION,
+    load_statement_datasets,
+    parse_statements,
+)
 from beacons.storage import LocalArchive, S3Archive, S3JsonStore
 
-INCOME_STATEMENTS = "company-income-statements"
-
-# The endpoints that have a table. The others are not fetched, to save calls.
-FETCHED_FUNCTIONS = (AlphaVantageFunction.INCOME_STATEMENT,)
-
-# The free plan of Alpha Vantage allows 25 calls a day.
-DEFAULT_RANDOM_COMPANIES = 25
+FREE_CALLS_A_DAY = 25
+DEFAULT_RANDOM_COMPANIES = FREE_CALLS_A_DAY // len(DATASET_IDS_BY_FUNCTION)
 
 RAW_PREFIX = "alphavantage"
 PARQUET_PREFIX = "parquet"
@@ -51,7 +50,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         config = load_config()
-        dataset = load_dataset(INCOME_STATEMENTS)
+        datasets = load_statement_datasets()
         companies = load_companies()
         if args.ticker:
             selected = select_companies(companies, args.ticker)
@@ -62,10 +61,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     session = Session(region_name=config.region)
     if args.output:
-        return 0 if _export(session, dataset, selected[0], args.output) else 1
+        return 0 if _export(session, datasets, selected[0], args.output) else 1
 
-    is_downloaded = args.publish_only or _download(config, session, selected)
-    is_published = _publish(config, session, dataset, companies)
+    is_downloaded = args.publish_only or _download(config, session, tuple(datasets), selected)
+    is_published = _publish(config, session, datasets, companies)
     return 0 if is_downloaded and is_published else 1
 
 
@@ -75,8 +74,8 @@ def _argument_parser() -> argparse.ArgumentParser:
         "--random",
         type=_positive_int,
         metavar="COUNT",
-        help="Fetch this many random companies, with one call each. "
-        f"Default: {DEFAULT_RANDOM_COMPANIES}.",
+        help=f"Fetch this many random companies. Default: {DEFAULT_RANDOM_COMPANIES}, "
+        "which takes all the calls that the free plan allows in a day.",
     )
     parser.add_argument(
         "--ticker",
@@ -86,7 +85,7 @@ def _argument_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--output",
         type=Path,
-        help="Write the income statements of one --ticker as Parquet to this new local folder, "
+        help="Write the statements of one --ticker as Parquet to this new local folder, "
         "laid out as in S3. Nothing is written to S3 or Glue.",
     )
     parser.add_argument(
@@ -124,11 +123,16 @@ def _raw_replies(config: Config, session: Session) -> S3JsonStore:
     return S3JsonStore(config.bucket, RAW_PREFIX, session.client("s3"))
 
 
-def _download(config: Config, session: Session, companies: Sequence[Company]) -> bool:
+def _download(
+    config: Config,
+    session: Session,
+    functions: Sequence[AlphaVantageFunction],
+    companies: Sequence[Company],
+) -> bool:
     logger.info("Fetching %s.", ", ".join(company.ticker for company in companies))
     result = ingest_alphavantage_fundamentals(
         companies,
-        FETCHED_FUNCTIONS,
+        functions,
         source=_alphavantage(session),
         writer=_raw_replies(config, session),
     )
@@ -136,41 +140,53 @@ def _download(config: Config, session: Session, companies: Sequence[Company]) ->
 
 
 def _publish(
-    config: Config, session: Session, dataset: Dataset, companies: Sequence[Company]
+    config: Config,
+    session: Session,
+    datasets: Mapping[AlphaVantageFunction, Dataset],
+    companies: Sequence[Company],
 ) -> bool:
-    archive = S3Archive(config.bucket, PARQUET_PREFIX, dataset.table, session.client("s3"))
-    try:
-        return publish_statements(
-            dataset,
-            AlphaVantageFunction.INCOME_STATEMENT,
-            companies,
-            replies=_raw_replies(config, session),
-            archive=archive,
-            table=GlueTable(dataset, archive, session.client("glue")),
-        )
-    except GlueTableError as error:
-        logger.error("%s", error)
-        return False
+    are_published = []
+    for function, dataset in datasets.items():
+        archive = S3Archive(config.bucket, PARQUET_PREFIX, dataset.table, session.client("s3"))
+        try:
+            is_published = publish_statements(
+                dataset,
+                function,
+                companies,
+                replies=_raw_replies(config, session),
+                archive=archive,
+                table=GlueTable(dataset, archive, session.client("glue")),
+            )
+        except GlueTableError as error:
+            logger.error("%s", error)
+            is_published = False
+        are_published.append(is_published)
+    return all(are_published)
 
 
-def _export(session: Session, dataset: Dataset, company: Company, output: Path) -> bool:
+def _export(
+    session: Session,
+    datasets: Mapping[AlphaVantageFunction, Dataset],
+    company: Company,
+    output: Path,
+) -> bool:
     logger.info("Fetching %s.", company.ticker)
-    try:
-        payload = _alphavantage(session).fetch(
-            AlphaVantageFunction.INCOME_STATEMENT, company.alphavantage_symbol
-        )
-    except AlphaVantageError as error:
-        logger.error("%s: %s", company.ticker, error)
-        return False
+    client = _alphavantage(session)
+    for function, dataset in datasets.items():
+        try:
+            payload = client.fetch(function, company.alphavantage_symbol)
+        except AlphaVantageError as error:
+            logger.error("%s: %s", company.ticker, error)
+            return False
 
-    rows = parse_statements(dataset, company, payload)
-    if not rows:
-        logger.error("%s: no income statements to write.", company.ticker)
-        return False
+        rows = parse_statements(dataset, company, payload)
+        if not rows:
+            logger.error("%s: no statements to write to %s.", company.ticker, dataset.table)
+            return False
 
-    folder = output / dataset.table
-    write_release(dataset, rows, LocalArchive(folder))
-    logger.info("Wrote %d income statements to %s.", len(rows), folder)
+        folder = output / dataset.table
+        write_release(dataset, rows, LocalArchive(folder))
+        logger.info("Wrote %d rows to %s.", len(rows), folder)
     return True
 
 

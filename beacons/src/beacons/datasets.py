@@ -18,6 +18,11 @@ OWNER = "beacons"
 PARTITION_PERIOD = "P1Y"
 PARTITION_KEY = {"name": "partition_start", "glueType": "string", "format": "yyyy-MM-dd"}
 
+# The rules of a schema that Beacons keeps to. With any other rule in a schema it does not start.
+SCHEMA_RULES = {"type", "properties", "required", "additionalProperties"}
+PROPERTY_RULES = {"type", "format", "minLength", "enum"}
+ANNOTATIONS = {"$schema", "$id", "title", "description"}
+
 MAX_GLUE_COMMENT_BYTES = 255
 MAX_GLUE_DESCRIPTION_BYTES = 2048
 
@@ -42,6 +47,7 @@ class Column:
     arrow_type: str
     glue_type: str
     nullable: bool
+    allowed_values: tuple[str | None, ...] | None
     comment: str
 
 
@@ -80,6 +86,7 @@ def _parse_dataset(dataset_id: str, entry: dict[str, Any], schema: dict[str, Any
     athena = entry[ATHENA_SECTION]
     if athena["owner"] != OWNER:
         raise DatasetError(f"{dataset_id} is owned by {athena['owner']}, not {OWNER}.")
+    _check_rules(f"The schema of {dataset_id}", schema, SCHEMA_RULES)
 
     columns = tuple(_parse_column(column, schema) for column in athena["columns"])
     properties = [column.property for column in columns]
@@ -132,6 +139,9 @@ def _parse_column(column: dict[str, Any], schema: dict[str, Any]) -> Column:
     json_types = [json_type, "null"] if column["nullable"] else json_type
     if spec["type"] != json_types or spec.get("format") != json_format:
         raise DatasetError(f"The schema and the column of {property_name} have different types.")
+    _check_rules(property_name, spec, PROPERTY_RULES)
+    if spec.get("minLength", 1) != 1:
+        raise DatasetError(f"{property_name} can only have a minLength of 1.")
     if column["glueType"] != glue_type:
         raise DatasetError(f"The glueType of {property_name} must be {glue_type}.")
     if property_name not in schema["required"]:
@@ -145,5 +155,13 @@ def _parse_column(column: dict[str, Any], schema: dict[str, Any]) -> Column:
         arrow_type=column["arrowType"],
         glue_type=glue_type,
         nullable=column["nullable"],
+        allowed_values=tuple(spec["enum"]) if "enum" in spec else None,
         comment=spec["description"],
     )
+
+
+def _check_rules(name: str, schema: dict[str, Any], supported: set[str]) -> None:
+    if unsupported := schema.keys() - supported - ANNOTATIONS:
+        raise DatasetError(
+            f"{name} has a rule Beacons does not check: {', '.join(sorted(unsupported))}."
+        )
