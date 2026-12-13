@@ -129,6 +129,7 @@ class MarketDataRepository(
             ticker = ticker,
             start = since
         )
+            .first()
             .group()
             .min("_time")
 
@@ -145,6 +146,7 @@ class MarketDataRepository(
             ticker = ticker,
             stop = earlierThan
         )
+            .last()
             .group()
             .max("_time")
 

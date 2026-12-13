@@ -2,8 +2,11 @@ package net.anzop.gather.config
 
 import com.influxdb.client.InfluxDBClient
 import com.influxdb.client.InfluxDBClientFactory
+import com.influxdb.client.InfluxDBClientOptions
 import com.influxdb.client.WriteApi
 import jakarta.validation.constraints.NotBlank
+import java.time.Duration
+import okhttp3.OkHttpClient
 import org.springframework.boot.context.properties.ConfigurationProperties
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -27,9 +30,24 @@ class InfluxDBConfig {
 
     @Bean
     fun influxDBClient(): InfluxDBClient =
-        InfluxDBClientFactory.create(url, token.toCharArray(), organization, bucket)
+        createClient()
 
     @Bean
     fun influxDBAsyncWriter(): WriteApi =
-        InfluxDBClientFactory.create(url, token.toCharArray(), organization, bucket).writeApi
+        createClient().writeApi
+
+    private fun createClient(): InfluxDBClient =
+        InfluxDBClientFactory.create(
+            InfluxDBClientOptions.builder()
+                .url(url)
+                .authenticateToken(token.toCharArray())
+                .org(organization)
+                .bucket(bucket)
+                .okHttpClient(OkHttpClient.Builder().readTimeout(READ_TIMEOUT))
+                .build()
+        )
+
+    private companion object {
+        val READ_TIMEOUT: Duration = Duration.ofMinutes(2)
+    }
 }
