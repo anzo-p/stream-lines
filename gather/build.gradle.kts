@@ -1,3 +1,5 @@
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
+
 plugins {
     id("org.springframework.boot") version "3.3.0"
     id("io.spring.dependency-management") version "1.1.5"
@@ -69,8 +71,27 @@ tasks.processResources {
 }
 
 tasks.test {
-    useJUnitPlatform()
+    useJUnitPlatform {
+        excludeTags("alpaca")
+    }
 }
+
+tasks.register<Test>("alpacaPriceTest") {
+    description = "Checks with Alpaca whether the price corrections in protocol/companies.yaml are still right."
+    group = "verification"
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnitPlatform {
+        includeTags("alpaca")
+    }
+    outputs.upToDateWhen { false }
+    testLogging {
+        events("passed", "failed")
+        exceptionFormat = TestExceptionFormat.FULL
+        showStackTraces = false
+    }
+}
+
 kotlin {
     jvmToolchain(17)
 }

@@ -1,6 +1,22 @@
 # A list of TOP ~200 S&P500 member company details for Beacons and Gather
 # Companies can be added but otherwise we are missing a process of editing the list 
 # see inspiration from fja05680/sp500: https://github.com/fja05680/sp500/tree/master
+
+# Gather multiplies Alpaca's prices before the date by the factor, because Alpaca adjusts these stock events wrongly.
+# Before loading bars again, run ./gradlew alpacaPriceTest in gather. It tells which factors are no longer needed.
+price-corrections:
+  - { ticker: JCI, prices-before: 2016-10-31, factor: 0.89490 } # Adient spin-off
+  - { ticker: LEN, prices-before: 2017-11-09, factor: 0.98328 } # class B stock dividend
+  - { ticker: TT, prices-before: 2020-03-02, factor: 0.88240 }  # Ingersoll Rand spin-off
+  - { ticker: RTX, prices-before: 2020-04-03, factor: 0.31466 } # Carrier and Otis spin-off
+  - { ticker: PFE, prices-before: 2020-11-17, factor: 0.94877 } # Viatris spin-off
+  - { ticker: MRK, prices-before: 2021-06-03, factor: 0.95420 } # Organon spin-off
+  - { ticker: IBM, prices-before: 2021-11-04, factor: 0.95602 } # Kyndryl spin-off
+  - { ticker: O, prices-before: 2021-11-15, factor: 0.96899 }   # Orion spin-off
+  - { ticker: BDX, prices-before: 2022-04-01, factor: 0.97561 } # Embecta spin-off
+  - { ticker: DHR, prices-before: 2023-10-02, factor: 1.01640 } # Veralto spin-off
+  - { ticker: MMM, prices-before: 2024-04-01, factor: 1.04250 } # Solventum spin-off
+
 companies:
   - name: "Apple, Inc."
     securities:

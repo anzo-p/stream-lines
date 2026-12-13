@@ -42,6 +42,7 @@ See [fja05680/sp500](https://github.com/fja05680/sp500/tree/master) for one appr
 Splits and merges will immediately change the quotations of their shares with the same multiple as the stock event took place. This service fetches historical prices as adjusted to those historical events.
 
 - let a few days pass so that Alpaca internal operations has time to reflect the stock event into historical prices
+- run `./gradlew alpacaPriceTest`. It asks Alpaca whether the price corrections in [companies.yaml](../protocol/companies.yaml) are still right, and names the lines to change if not. It needs AWS access to read the Alpaca API key.
 - delete entire entries from db using command below
 - the next round(s) of automatical fetching and index processing will settle the stock event effcts into that sewcurity and the entire index
 

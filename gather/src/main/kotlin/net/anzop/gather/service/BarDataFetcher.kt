@@ -14,6 +14,7 @@ import net.anzop.gather.http.client.WebFluxExtensions.getRequest
 import net.anzop.gather.http.client.buildGetHistoricalBarsUri
 import net.anzop.gather.model.Company
 import net.anzop.gather.model.Security
+import net.anzop.gather.model.correctedBy
 import net.anzop.gather.model.marketData.Datasets
 import net.anzop.gather.repository.dynamodb.IndexStaleRepository
 import net.anzop.gather.repository.influxdb.MarketDataRepository
@@ -140,7 +141,7 @@ class BarDataFetcher(
         val bars = barEntries
             .mapNotNull { entry ->
                 runCatching {
-                    entry.toModel(company, security)
+                    entry.toModel(company, security).correctedBy(companiesConfig.priceCorrections)
                 }.onFailure {
                     logger.warn("Validation failed for ${security.ticker} bar data: ${it.message}")
                 }.getOrNull()
