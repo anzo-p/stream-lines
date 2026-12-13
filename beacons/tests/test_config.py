@@ -11,10 +11,8 @@ def test_load_config_parses_yaml(tmp_path: Path) -> None:
         """
 aws:
   region: eu-north-1
-  secret_id: alphavantage/api-key
   s3_bucket: market-data
   s3_prefix: /alphavantage/
-  glue_database: market_data
 alphavantage:
   request_delay_seconds: 12
 """,
@@ -25,6 +23,7 @@ alphavantage:
 
     assert config.aws.region == "eu-north-1"
     assert config.aws.s3_prefix == "alphavantage"
+    assert config.aws.parquet_prefix == "parquet"
     assert config.alphavantage.base_url == "https://www.alphavantage.co/query"
     assert config.alphavantage.request_delay_seconds == 12
     assert config.alphavantage.random_companies_per_run == 6
@@ -36,9 +35,7 @@ def test_load_config_rejects_missing_bucket(tmp_path: Path) -> None:
         """
 aws:
   region: eu-north-1
-  secret_id: alphavantage/api-key
   s3_prefix: alphavantage
-  glue_database: market_data
 """,
         encoding="utf-8",
     )
@@ -54,10 +51,8 @@ def test_load_config_rejects_invalid_company_count(tmp_path: Path, value: str) -
         f"""
 aws:
   region: eu-north-1
-  secret_id: alphavantage/api-key
   s3_bucket: market-data
   s3_prefix: alphavantage
-  glue_database: market_data
 alphavantage:
   random_companies_per_run: {value}
 """,

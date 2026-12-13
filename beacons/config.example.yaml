@@ -1,9 +1,8 @@
 aws:
   region: eu-north-1
-  secret_id: alphavantage/api-key
   s3_bucket: your-bucket-name
   s3_prefix: alphavantage
-  glue_database: market_data
+  parquet_prefix: parquet # the same as for floorist
 
 alphavantage:
   base_url: https://www.alphavantage.co/query

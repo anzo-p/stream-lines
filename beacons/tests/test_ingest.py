@@ -21,10 +21,8 @@ def config_with_delay(request_delay_seconds: float) -> AppConfig:
     return AppConfig(
         aws=AwsConfig(
             region="eu-north-1",
-            secret_id="secret",
             s3_bucket="bucket",
             s3_prefix="alphavantage",
-            glue_database="market_data",
         ),
         alphavantage=AlphaVantageConfig(request_delay_seconds=request_delay_seconds),
     )

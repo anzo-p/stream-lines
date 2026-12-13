@@ -32,11 +32,11 @@
     },
     "totalRevenue": {
       "type": "number",
-      "description": "Revenue from all sales of goods and services, before any costs."
+      "description": "Revenue from all sales of goods and services, before any costs. For a bank it includes all interest income before interest expense, so it is higher than the net revenue that banks report."
     },
     "costOfRevenue": {
       "type": ["number", "null"],
-      "description": "Direct cost of the goods and services sold."
+      "description": "Direct cost of the goods and services sold. For a bank, its interest expense plus its provision for credit losses, which can make the total negative."
     },
     "costOfGoodsAndServicesSold": {
       "type": ["number", "null"],
@@ -72,7 +72,7 @@
     },
     "interestExpense": {
       "type": ["number", "null"],
-      "description": "Interest paid on debt, as a positive amount."
+      "description": "Interest paid on debt, and by a bank on deposits, as a positive amount."
     },
     "interestAndDebtExpense": {
       "type": ["number", "null"],
@@ -84,7 +84,7 @@
     },
     "nonInterestIncome": {
       "type": ["number", "null"],
-      "description": "Income from other sources than interest, such as fees. Mainly meaningful for banks."
+      "description": "Income from other sources than interest, such as fees. It can be null even for a bank."
     },
     "otherNonOperatingIncome": {
       "type": ["number", "null"],
@@ -100,7 +100,7 @@
     },
     "ebit": {
       "type": ["number", "null"],
-      "description": "Earnings before interest and taxes: normally incomeBeforeTax plus interestExpense, though annual rows can deviate. It includes non-operating income, so it differs from operatingIncome."
+      "description": "Earnings before interest and taxes, including non-operating income: normally incomeBeforeTax plus interestExpense, though annual rows can deviate. For a bank, interest expense is not added back, so it equals incomeBeforeTax."
     },
     "ebitda": {
       "type": ["number", "null"],

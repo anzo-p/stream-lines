@@ -7,6 +7,8 @@ import logging
 from collections.abc import Sequence
 from pathlib import Path
 
+import boto3
+
 from beacons.alphavantage import AlphaVantageClient, AlphaVantageError, AlphaVantageFunction
 from beacons.companies import (
     Company,
@@ -14,19 +16,54 @@ from beacons.companies import (
     pick_random_companies,
     select_companies,
 )
-from beacons.config import ConfigError, load_config
-from beacons.datasets import load_dataset
+from beacons.config import AppConfig, ConfigError, load_config
+from beacons.datasets import Dataset, DatasetError, load_dataset
+from beacons.glue import GlueTable, GlueTableError
 from beacons.ingest import ingest_alphavantage_fundamentals
+from beacons.publish import publish_statements
 from beacons.release import write_release
 from beacons.secrets import get_alphavantage_api_key
 from beacons.statements import parse_statements
-from beacons.storage import LocalArchive, S3JsonWriter
+from beacons.storage import LocalArchive, S3Archive, S3JsonStore
+
+INCOME_STATEMENTS = "company-income-statements"
 
 logger = logging.getLogger(__name__)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run the application. Returns 1 if some data could not be fetched."""
+    """Run the application. Returns 1 if some data could not be fetched or published."""
+
+    parser = _argument_parser()
+    args = parser.parse_args(argv)
+    if args.config is None:
+        return 0
+    _check_arguments(parser, args)
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+
+    try:
+        config = load_config(args.config)
+        dataset = load_dataset(INCOME_STATEMENTS)
+        companies = load_companies()
+        if args.ticker:
+            selected = select_companies(companies, args.ticker)
+        else:
+            selected = pick_random_companies(
+                companies, config.alphavantage.random_companies_per_run
+            )
+    except (ConfigError, DatasetError) as error:
+        parser.error(str(error))
+
+    if args.output:
+        return 0 if _export(config, dataset, selected[0], args.output) else 1
+
+    is_downloaded = args.publish_only or _download(config, selected)
+    is_published = _publish(config, dataset, companies)
+    return 0 if is_downloaded and is_published else 1
+
+
+def _argument_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="beacons")
     parser.add_argument("--config", help="Path to the ingestion YAML configuration file.")
     parser.add_argument(
@@ -38,64 +75,82 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--output",
         type=Path,
         help="Write the income statements of one --ticker as Parquet to this new local folder, "
-        "laid out as in S3. Nothing is written to S3.",
+        "laid out as in S3. Nothing is written to S3 or Glue.",
     )
-    args = parser.parse_args(argv)
+    parser.add_argument(
+        "--publish-only",
+        action="store_true",
+        help="Fetch nothing. Rebuild the Parquet files and the Glue table from the JSON in S3.",
+    )
+    return parser
 
-    if args.config is None:
-        return 0
 
+def _check_arguments(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    if args.publish_only and (args.output or args.ticker):
+        parser.error("--publish-only publishes all companies, without --ticker or --output.")
     if args.output:
         if len(args.ticker or []) != 1:
             parser.error("--output needs exactly one --ticker.")
         if args.output.exists() or not args.output.parent.is_dir():
             parser.error(f"--output must be a new folder in an existing one: {args.output}")
 
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
+def _alphavantage(config: AppConfig) -> AlphaVantageClient:
+    api_key = get_alphavantage_api_key(config.aws.region)
+    return AlphaVantageClient(api_key, base_url=config.alphavantage.base_url)
+
+
+def _raw_replies(config: AppConfig) -> S3JsonStore:
+    client = boto3.session.Session(region_name=config.aws.region).client("s3")
+    return S3JsonStore(config.aws.s3_bucket, config.aws.s3_prefix, client)
+
+
+def _download(config: AppConfig, companies: Sequence[Company]) -> bool:
+    logger.info("Fetching %s.", ", ".join(company.ticker for company in companies))
+    result = ingest_alphavantage_fundamentals(
+        config, companies, source=_alphavantage(config), writer=_raw_replies(config)
+    )
+    return result.is_complete
+
+
+def _publish(config: AppConfig, dataset: Dataset, companies: Sequence[Company]) -> bool:
+    session = boto3.session.Session(region_name=config.aws.region)
+    archive = S3Archive(
+        config.aws.s3_bucket, config.aws.parquet_prefix, dataset.table, session.client("s3")
+    )
     try:
-        config = load_config(args.config)
-        companies = load_companies()
-        if args.ticker:
-            companies = select_companies(companies, args.ticker)
-        else:
-            companies = pick_random_companies(
-                companies, config.alphavantage.random_companies_per_run
-            )
-        logger.info("Fetching %s.", ", ".join(company.ticker for company in companies))
-        api_key = get_alphavantage_api_key(config.aws.secret_id, config.aws.region)
-        source = AlphaVantageClient(api_key, base_url=config.alphavantage.base_url)
-        if args.output:
-            return _export_income_statements(companies[0], source, args.output)
-        writer = S3JsonWriter(
-            config.aws.s3_bucket,
-            config.aws.s3_prefix,
-            region=config.aws.region,
+        return publish_statements(
+            dataset,
+            AlphaVantageFunction.INCOME_STATEMENT,
+            companies,
+            replies=_raw_replies(config),
+            archive=archive,
+            table=GlueTable(dataset, archive, session.client("glue")),
         )
-        result = ingest_alphavantage_fundamentals(config, companies, source=source, writer=writer)
-    except ConfigError as error:
-        parser.error(str(error))
-
-    return 0 if result.is_complete else 1
+    except GlueTableError as error:
+        logger.error("%s", error)
+        return False
 
 
-def _export_income_statements(company: Company, source: AlphaVantageClient, output: Path) -> int:
-    dataset = load_dataset("company-income-statements")
+def _export(config: AppConfig, dataset: Dataset, company: Company, output: Path) -> bool:
+    logger.info("Fetching %s.", company.ticker)
     try:
-        payload = source.fetch(AlphaVantageFunction.INCOME_STATEMENT, company.alphavantage_symbol)
+        payload = _alphavantage(config).fetch(
+            AlphaVantageFunction.INCOME_STATEMENT, company.alphavantage_symbol
+        )
     except AlphaVantageError as error:
         logger.error("%s: %s", company.ticker, error)
-        return 1
+        return False
 
     rows = parse_statements(dataset, company, payload)
     if not rows:
         logger.error("%s: no income statements to write.", company.ticker)
-        return 1
+        return False
 
     folder = output / dataset.table
     write_release(dataset, rows, LocalArchive(folder))
     logger.info("Wrote %d income statements to %s.", len(rows), folder)
-    return 0
+    return True
 
 
 if __name__ == "__main__":

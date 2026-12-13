@@ -14,10 +14,9 @@ class AwsConfig:
     """AWS settings needed by the ingestion job."""
 
     region: str
-    secret_id: str
     s3_bucket: str
     s3_prefix: str
-    glue_database: str
+    parquet_prefix: str = "parquet"
 
 
 @dataclass(frozen=True)
@@ -61,10 +60,11 @@ def _parse_app_config(raw_config: dict[str, Any]) -> AppConfig:
     return AppConfig(
         aws=AwsConfig(
             region=_required_string(aws, "region"),
-            secret_id=_required_string(aws, "secret_id"),
             s3_bucket=_required_string(aws, "s3_bucket"),
             s3_prefix=_required_string(aws, "s3_prefix").strip("/"),
-            glue_database=_required_string(aws, "glue_database"),
+            parquet_prefix=_optional_string(
+                aws, "parquet_prefix", default=AwsConfig.parquet_prefix
+            ).strip("/"),
         ),
         alphavantage=AlphaVantageConfig(
             base_url=_optional_string(

@@ -1,24 +1,29 @@
-import base64
+import json
+import traceback
 
 import pytest
 
-from beacons.secrets import SecretError, parse_api_key_secret
+from beacons.secrets import SecretError, parse_api_key
 
 
-def test_parse_plain_text_secret() -> None:
-    assert parse_api_key_secret({"SecretString": " abc123 "}) == "abc123"
+def test_api_key_is_read_from_its_field() -> None:
+    secret = json.dumps({"alpha-vantage.authentication.api-key": " abc123 ", "other": "x"})
+
+    assert parse_api_key(secret) == "abc123"
 
 
-def test_parse_json_secret() -> None:
-    assert parse_api_key_secret({"SecretString": '{"api_key": "abc123"}'}) == "abc123"
+@pytest.mark.parametrize(
+    "secret",
+    [
+        "TOPSECRET",
+        '"TOPSECRET"',
+        '{"api_key": "TOPSECRET"}',
+        '{"alpha-vantage.authentication.api-key": "", "other": "TOPSECRET"}',
+        '{"alpha-vantage.authentication.api-key": ["TOPSECRET"]}',
+    ],
+)
+def test_unusable_secret_is_rejected_without_exposing_it(secret: str) -> None:
+    with pytest.raises(SecretError) as caught:
+        parse_api_key(secret)
 
-
-def test_parse_binary_secret() -> None:
-    encoded_secret = base64.b64encode(b"abc123")
-
-    assert parse_api_key_secret({"SecretBinary": encoded_secret}) == "abc123"
-
-
-def test_parse_json_secret_rejects_missing_key() -> None:
-    with pytest.raises(SecretError, match="api_key"):
-        parse_api_key_secret({"SecretString": '{"other": "abc123"}'})
+    assert "TOPSECRET" not in "".join(traceback.format_exception(caught.value))

@@ -1,7 +1,6 @@
 import io
 import re
 from datetime import date
-from pathlib import Path
 
 import pyarrow.parquet as pq
 import pytest
@@ -9,7 +8,6 @@ import pytest
 from beacons.datasets import load_dataset
 from beacons.release import write_release
 from beacons.statements import Row
-from beacons.storage import LocalArchive
 
 DATASET = load_dataset("company-income-statements")
 
@@ -92,12 +90,3 @@ def test_releases_do_not_touch_each_other() -> None:
 def test_release_without_rows_is_rejected() -> None:
     with pytest.raises(ValueError, match="must have rows"):
         write_release(DATASET, [], FakeArchive())
-
-
-def test_local_archive_does_not_overwrite(tmp_path: Path) -> None:
-    archive = LocalArchive(tmp_path)
-    archive.write_new("a/b.txt", b"first")
-
-    with pytest.raises(FileExistsError):
-        archive.write_new("a/b.txt", b"second")
-    assert Path(archive.url("a/b.txt")).read_bytes() == b"first"

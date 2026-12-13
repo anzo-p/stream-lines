@@ -19,6 +19,8 @@ from beacons.datasets import PARTITION_KEY, Dataset
 from beacons.parquet import encode_parquet
 from beacons.statements import Row
 
+SNAPSHOTS_FOLDER = "snapshots/"
+
 
 class Archive(Protocol):
     """Storage for the files of one table."""
@@ -50,7 +52,7 @@ def write_release(dataset: Dataset, rows: Sequence[Row], archive: Archive) -> Sn
         rows_by_year[partition_date.year].append(row)
 
     release_id = uuid4()
-    snapshot_folder = f"snapshots/{release_id}/"
+    snapshot_folder = f"{SNAPSHOTS_FOLDER}{release_id}/"
     partitions = [date(year, 1, 1) for year in range(min(rows_by_year), max(rows_by_year) + 1)]
     parquet_keys = {}
 

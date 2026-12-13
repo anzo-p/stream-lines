@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -7,7 +8,9 @@ import pytest
 from beacons import __version__
 from beacons.__main__ import main
 from beacons.alphavantage import AlphaVantageClient, AlphaVantageError, AlphaVantageFunction
-from beacons.ingest import IngestResult
+from beacons.companies import Company, load_companies
+from beacons.config import AppConfig
+from beacons.datasets import Dataset
 
 EXAMPLE_CONFIG = Path(__file__).resolve().parents[1] / "config.example.yaml"
 
@@ -25,23 +28,38 @@ def test_main_accepts_argv() -> None:
 
 
 @pytest.mark.parametrize(
-    ("failed_tickers", "stopped_early", "exit_code"),
-    [((), False, 0), (("IBM",), False, 1), ((), True, 1)],
+    ("is_downloaded", "is_published", "exit_code"),
+    [(True, True, 0), (False, True, 1), (True, False, 1)],
 )
-def test_main_fails_when_data_is_missing(
-    monkeypatch: pytest.MonkeyPatch,
-    failed_tickers: tuple[str, ...],
-    stopped_early: bool,
-    exit_code: int,
+def test_main_publishes_after_downloading(
+    monkeypatch: pytest.MonkeyPatch, is_downloaded: bool, is_published: bool, exit_code: int
 ) -> None:
-    result = IngestResult((), failed_tickers, stopped_early)
-    monkeypatch.setattr("beacons.__main__.get_alphavantage_api_key", lambda *_: "key")
-    monkeypatch.setattr("beacons.__main__.S3JsonWriter", lambda *_, **__: None)
-    monkeypatch.setattr(
-        "beacons.__main__.ingest_alphavantage_fundamentals", lambda *_, **__: result
-    )
+    steps: list[tuple[str, int]] = []
+
+    def download(config: AppConfig, companies: Sequence[Company]) -> bool:
+        steps.append(("download", len(companies)))
+        return is_downloaded
+
+    def publish(config: AppConfig, dataset: Dataset, companies: Sequence[Company]) -> bool:
+        steps.append(("publish", len(companies)))
+        return is_published
+
+    monkeypatch.setattr("beacons.__main__._download", download)
+    monkeypatch.setattr("beacons.__main__._publish", publish)
+    all_companies = len(load_companies())
 
     assert main(["--config", str(EXAMPLE_CONFIG)]) == exit_code
+    assert steps == [("download", 6), ("publish", all_companies)]
+
+    steps.clear()
+    assert main(["--config", str(EXAMPLE_CONFIG), "--publish-only"]) == (0 if is_published else 1)
+    assert steps == [("publish", all_companies)]
+
+
+@pytest.mark.parametrize("option", [["--ticker", "IBM"], ["--output", "new-folder"]])
+def test_publish_only_takes_no_other_option(option: list[str]) -> None:
+    with pytest.raises(SystemExit):
+        main(["--config", str(EXAMPLE_CONFIG), "--publish-only", *option])
 
 
 INCOME_STATEMENTS = {
@@ -64,7 +82,7 @@ def fetched(monkeypatch: pytest.MonkeyPatch) -> list[tuple[AlphaVantageFunction,
         return INCOME_STATEMENTS
 
     monkeypatch.setattr("beacons.__main__.get_alphavantage_api_key", lambda *_: "key")
-    monkeypatch.setattr("beacons.__main__.S3JsonWriter", None)
+    monkeypatch.setattr("beacons.__main__.boto3", None)
     monkeypatch.setattr(AlphaVantageClient, "fetch", fetch)
     return requests
 
