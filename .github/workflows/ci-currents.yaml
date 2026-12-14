@@ -28,3 +28,4 @@ jobs:
       checks: sbt clean test universal:packageBin
       upload-image: true
       image-context: currents
+      restart-ecs-service: Currents

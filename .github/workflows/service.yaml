@@ -35,6 +35,9 @@ on:
       platform:
         type: string
         default: linux/arm64
+      restart-ecs-service:
+        description: "Part of the name of an ECS service that runs all the time, to move it to the new image"
+        type: string
 
 permissions:
   contents: read
@@ -119,3 +122,19 @@ jobs:
           tags: |
             ${{ steps.ecr.outputs.registry }}/stream-lines-${{ inputs.service }}:latest
             ${{ steps.ecr.outputs.registry }}/stream-lines-${{ inputs.service }}:${{ github.sha }}
+
+      - name: Restart the ECS service
+        if: inputs.restart-ecs-service && github.ref == 'refs/heads/main'
+        env:
+          SERVICE_NAME: ${{ inputs.restart-ecs-service }}
+        run: |
+          cluster=$(aws ecs list-clusters --query "clusterArns[?contains(@, 'StreamLines')] | [0]" --output text)
+          service=None
+          if [[ "$cluster" != None ]]; then
+            service=$(aws ecs list-services --cluster "$cluster" --query "serviceArns[?contains(@, '$SERVICE_NAME')] | [0]" --output text)
+          fi
+          if [[ "$service" == None ]]; then
+            echo "$SERVICE_NAME is not deployed now. The next deploy uses the new image."
+          else
+            aws ecs update-service --cluster "$cluster" --service "$service" --force-new-deployment --query service.status --output text
+          fi

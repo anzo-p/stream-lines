@@ -1,7 +1,6 @@
-import * as path from 'node:path';
 import * as cdk from 'aws-cdk-lib';
 import * as agentcore from 'aws-cdk-lib/aws-bedrockagentcore';
-import * as ecrAssets from 'aws-cdk-lib/aws-ecr-assets';
+import * as ecr from 'aws-cdk-lib/aws-ecr';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as logs from 'aws-cdk-lib/aws-logs';
 import * as s3 from 'aws-cdk-lib/aws-s3';
@@ -45,25 +44,9 @@ export class TugStack extends cdk.NestedStack {
       networkConfiguration: { networkMode: 'SANDBOX' }
     });
 
-    // The build context is the repository root, so the image also gets protocol/json-schema.
-    // Keep this in step with tug/Dockerfile.dockerignore.
-    const image = new ecrAssets.DockerImageAsset(this, 'AgentImage', {
-      directory: path.join(__dirname, '../../..'),
-      file: 'tug/Dockerfile',
-      ignoreMode: cdk.IgnoreMode.DOCKER,
-      exclude: [
-        '**',
-        '!tug/Dockerfile',
-        '!tug/Dockerfile.dockerignore',
-        '!tug/pyproject.toml',
-        '!tug/readme.md',
-        '!tug/src/**',
-        '!protocol/json-schema/*.json',
-        '**/__pycache__',
-        '**/*.egg-info'
-      ],
-      platform: ecrAssets.Platform.LINUX_ARM64
-    });
+    // AgentCore keeps the image it started with, so an update in place needs another tag than latest.
+    const imageTag = this.node.tryGetContext('tugImageTag') ?? 'latest';
+    const ecrRepository = ecr.Repository.fromRepositoryName(this, 'EcrRepository', 'stream-lines-tug');
 
     const runtimeArnPattern = this.formatArn({
       service: 'bedrock-agentcore',
@@ -80,7 +63,7 @@ export class TugStack extends cdk.NestedStack {
       })
     });
 
-    image.repository.grantPull(role);
+    ecrRepository.grantPull(role);
 
     const promptScreening = iam.Grant.addToPrincipal({
       grantee: role,
@@ -190,7 +173,7 @@ export class TugStack extends cdk.NestedStack {
     const runtime = new agentcore.CfnRuntime(this, 'AgentRuntime', {
       agentRuntimeName: runtimeName,
       description: 'Answers market-data questions using published Floorist price aggregates in Athena',
-      agentRuntimeArtifact: { containerConfiguration: { containerUri: image.imageUri } },
+      agentRuntimeArtifact: { containerConfiguration: { containerUri: ecrRepository.repositoryUriForTag(imageTag) } },
       protocolConfiguration: 'HTTP',
       networkConfiguration: { networkMode: 'PUBLIC' },
       roleArn: role.roleArn,
