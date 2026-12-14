@@ -1,6 +1,6 @@
 import logging
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from threading import Lock
 from time import monotonic
@@ -23,6 +23,7 @@ class Invocation:
         self.started_at = monotonic()
         self.outcome: str | None = None
         self.model_id: str | None = None
+        self.report_progress: Callable[[str], None] = lambda update: None
         self._lock = Lock()
         self._service_seconds = {
             "guardrail": 0.0,

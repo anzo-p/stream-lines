@@ -3,6 +3,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import partial
 from logging import Logger
+from time import monotonic
 from typing import Any
 
 from .aws.athena import Athena
@@ -131,6 +132,7 @@ class MarketDataWorkflow:
 
     def _prompt_is_allowed(self, prompt: str, deadline: float, invocation: Invocation) -> bool:
         require_time_remaining(deadline)
+        invocation.report_progress("Checking the prompt")
         try:
             with invocation.measure("guardrail"):
                 score = self.guardrails.prompt_injection_score(prompt)
@@ -178,17 +180,17 @@ class MarketDataWorkflow:
                 "error": f"Select one or two {QUERY_ATHENA_TOOL} IDs with rows from this request."
             }
             return error, False
+        invocation.report_progress("Running Python")
         with invocation.measure("code_interpreter"):
             # The dispatcher checks that the interpreter is enabled.
-            return (
-                self.interpreter.run(  # type: ignore[union-attr]
-                    arguments.get("code"),
-                    {query_id: evidence[query_id] for query_id in query_ids},
-                    deadline,
-                    invocation,
-                ),
-                True,
+            result = self.interpreter.run(  # type: ignore[union-attr]
+                arguments.get("code"),
+                {query_id: evidence[query_id] for query_id in query_ids},
+                deadline,
+                invocation,
             )
+        invocation.report_progress("Python failed" if "error" in result else "Python finished")
+        return result, True
 
     def _run_query(
         self,
@@ -199,6 +201,8 @@ class MarketDataWorkflow:
         invocation: Invocation,
     ) -> dict[str, Any]:
         state.sql_attempts = invocation.record_sql_query_attempt()
+        query = f"Query {state.sql_attempts}"
+        invocation.report_progress(f"Running query {state.sql_attempts}")
         try:
             result = self._execute_athena_tool(tool, published, deadline, invocation)
         except ValueError as error:
@@ -206,15 +210,19 @@ class MarketDataWorkflow:
             self.logger.warning(
                 "Rejected generated Athena SQL (request_id=%s)", invocation.request_id
             )
+            invocation.report_progress(f"{query} was rejected")
             return {"error": str(error)}
 
         query_id = result["query_id"]
         if "error" in result:
             state.last_failure = self._query_failure(result, invocation)
+            invocation.report_progress(f"{query} failed")
         elif result["rows"]:
             state.evidence[query_id] = result
+            invocation.report_progress(f"{query} returned {_row_count(result)}")
         else:
             state.empty_query_ids.append(query_id)
+            invocation.report_progress(f"{query} found nothing")
         return result
 
     def _run_research(
@@ -245,9 +253,16 @@ class MarketDataWorkflow:
                 instruction = FINAL_ANSWER
             elif sql_exhausted:
                 instruction = PYTHON_AFTER_SQL_LIMIT
+            invocation.report_progress("Asking the model")
+            asked_at = monotonic()
             with invocation.measure("bedrock"):
-                turn = conversation.next_turn(deadline, instruction=instruction)
+                turn = conversation.next_turn(
+                    deadline,
+                    instruction=instruction,
+                    report_progress=invocation.report_progress,
+                )
                 invocation.record_stop_reason(turn.stop_reason)
+            invocation.report_progress(f"The model replied after {monotonic() - asked_at:.0f} s")
             require_time_remaining(deadline)
             if not turn.needs_tools:
                 text = THINKING.sub("", turn.text).strip()
@@ -312,3 +327,10 @@ class MarketDataWorkflow:
             prompt, instructions, self.tools, model=model
         )
         return conversation, published
+
+
+def _row_count(result: dict[str, Any]) -> str:
+    count = len(result["rows"])
+    if result.get("truncated"):
+        return f"more than {count} rows"
+    return "1 row" if count == 1 else f"{count} rows"

@@ -61,6 +61,10 @@ docker build -f tug/Dockerfile .
   cat tug-response.json
 ```
 
+### Progress updates
+
+With `"stream": true` in the payload, Tug replies with server-sent events: `{"progress": "Running query 1"}` for each step, then the usual reply as the last one. Call it through Brook to see the updates as they happen. The AWS CLI saves the reply to a file instead.
+
 ### Analyze query results with Python
 
 The Tug stack provisions an AgentCore Code Interpreter in `SANDBOX` mode and

@@ -40,3 +40,14 @@ curl --include http://127.0.0.1:8080/v1/market-data/chat \
   -H 'Content-Type: application/json' \
   --data '{"prompt":"How many 30-minute bars are published, and what dates do they cover?"}'
 ```
+
+Add `"stream": true` to see what Tug is doing while it works. `-N` makes curl print each update right away.
+
+```sh
+curl -N http://127.0.0.1:8080/v1/market-data/chat \
+  -H "Authorization: Bearer $BROOK_AUTH_TOKEN" \
+  -H 'Content-Type: application/json' \
+  --data '{"stream":true,"prompt":"On the ten worst days of the index this year, did most companies fall?"}'
+```
+
+The reply is a stream of `progress` events, then one `answer` or `error` event.

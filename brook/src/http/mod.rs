@@ -105,6 +105,7 @@ mod tests {
                     .expect("Brook supplies a session ID")
                     .to_owned(),
             );
+            let mut content_type = "application/json";
             let mut response = if sessions.len() == 1 {
                 let mut conflict = HttpResponse::new(
                     409.try_into().unwrap(),
@@ -120,6 +121,21 @@ mod tests {
                 )
                 .unwrap();
                 let body = match prompt["model"].as_str() {
+                    Some(model) if prompt["stream"] == true => {
+                        content_type = "text/event-stream; charset=utf-8";
+                        match model {
+                            "sonnet" => concat!(
+                                "data: {\"progress\": \"Running query 1\"}\n\n",
+                                "data: {\"answer\": \"Streamed\", \"query_ids\": []}\n\n",
+                            ),
+                            "opus" => concat!(
+                                "data: {\"progress\": \"Asking the model\"}\n\n",
+                                "data: {\"code\": \"model_unavailable\"}\n\n",
+                            ),
+                            "broken" => "data: {\"error\": \"internal detail\"}\n\n",
+                            _ => "data: {\"progress\": \"Running query 1\"}\n\n",
+                        }
+                    }
                     Some("sonnet") => r#"{"answer":"Selected Sonnet","query_ids":[]}"#,
                     Some("unknown") => r#"{"code":"unsupported_model"}"#,
                     Some("opus") => r#"{"code":"model_unavailable"}"#,
@@ -127,9 +143,7 @@ mod tests {
                 };
                 HttpResponse::new(200.try_into().unwrap(), SdkBody::from(body))
             };
-            response
-                .headers_mut()
-                .insert("content-type", "application/json");
+            response.headers_mut().insert("content-type", content_type);
             HttpConnectorFuture::ready(Ok(response))
         }
     }
@@ -235,8 +249,48 @@ mod tests {
             assert_eq!(send(Some(TOKEN), request).await.unwrap().status(), status);
         }
 
+        for (request, events) in [
+            (
+                r#"{"prompt":"Test question","model":"sonnet","stream":true}"#,
+                concat!(
+                    "event: progress\ndata: {\"message\":\"Running query 1\"}\n\n",
+                    "event: answer\ndata: {\"answer\":\"Streamed\",\"query_ids\":[]}\n\n",
+                ),
+            ),
+            (
+                r#"{"prompt":"Test question","model":"opus","stream":true}"#,
+                concat!(
+                    "event: progress\ndata: {\"message\":\"Asking the model\"}\n\n",
+                    "event: error\ndata: {\"code\":\"model_unavailable\",\"message\":\"The selected Tug model is unavailable. Check Bedrock model access or choose another model\"}\n\n",
+                ),
+            ),
+            (
+                r#"{"prompt":"Test question","model":"broken","stream":true}"#,
+                "event: error\ndata: {\"code\":\"upstream_error\",\"message\":\"Could not invoke Tug\"}\n\n",
+            ),
+            (
+                r#"{"prompt":"Test question","model":"cut-off","stream":true}"#,
+                concat!(
+                    "event: progress\ndata: {\"message\":\"Running query 1\"}\n\n",
+                    "event: error\ndata: {\"code\":\"upstream_error\",\"message\":\"Tug response was interrupted\"}\n\n",
+                ),
+            ),
+            (
+                // A Tug that cannot stream yet replies with plain JSON.
+                r#"{"prompt":"Test question","stream":true}"#,
+                "event: answer\ndata: {\"answer\":\"Fixture answer\",\"query_ids\":[]}\n\n",
+            ),
+        ] {
+            let response = send(Some(TOKEN), request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let body = axum::body::to_bytes(response.into_body(), 4096)
+                .await
+                .unwrap();
+            assert_eq!(std::str::from_utf8(&body).unwrap(), events);
+        }
+
         let sessions = fixture.0.lock().unwrap();
-        assert_eq!(sessions.len(), 6);
+        assert_eq!(sessions.len(), 11);
         assert_eq!(sessions[0].len(), 64);
         assert!(sessions[0].bytes().all(|byte| byte.is_ascii_hexdigit()));
         assert_eq!(

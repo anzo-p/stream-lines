@@ -7,6 +7,7 @@ use std::{env, fs, net::SocketAddr, sync::Arc};
 
 use anyhow::{Context, Result, ensure};
 use aws_lc_rs::{hmac, rand::SystemRandom};
+use aws_sdk_bedrockagentcore::config::StalledStreamProtectionConfig;
 use tokio::net::TcpListener;
 use tracing::info;
 use tracing_subscriber::EnvFilter;
@@ -58,8 +59,13 @@ async fn main() -> Result<()> {
                 !runtime_arn.trim().is_empty(),
                 "BROOK_TUG_RUNTIME_ARN must be nonempty"
             );
+            // The SDK drops a stream after a few silent seconds, but a model call takes longer.
+            // InsightsChat has its own deadline.
+            let config = aws_sdk_bedrockagentcore::config::Builder::from(&aws)
+                .stalled_stream_protection(StalledStreamProtectionConfig::disabled())
+                .build();
             Some(clients::tug::InsightsChat::new(
-                aws_sdk_bedrockagentcore::Client::new(&aws),
+                aws_sdk_bedrockagentcore::Client::from_conf(config),
                 runtime_arn,
                 tug_session_key()?,
             ))

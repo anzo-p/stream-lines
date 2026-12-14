@@ -1,0 +1,122 @@
+import json
+import logging
+import unittest
+from collections.abc import Callable
+from threading import Event
+from typing import Any
+from unittest.mock import patch
+
+from flask import Flask
+from werkzeug.test import TestResponse
+
+from tug.aws.bedrock import BedrockModel, ModelUnavailable
+from tug.deadline import AnswerWorkers
+from tug.http.api import register_routes
+from tug.invocation import Invocation
+
+REPLY = {"answer": "40 bars.", "query_ids": ["query-1"]}
+
+
+def messages(response: TestResponse) -> list[dict[str, Any]]:
+    events = response.get_data(as_text=True).split("\n\n")
+    return [json.loads(event.removeprefix("data: ")) for event in events if event]
+
+
+class ProgressStreamTests(unittest.TestCase):
+    def post(self, answer: Callable[..., Any], **payload: Any) -> TestResponse:
+        app = Flask("test-tug-stream")
+        register_routes(
+            app,
+            answer=answer,
+            answer_workers=AnswerWorkers(max_workers=1),
+            models={"default": BedrockModel("fixture")},
+        )
+        return app.test_client().post("/invocations", json={"prompt": "Question", **payload})
+
+    def test_sends_an_update_while_the_answer_is_still_being_worked_on(self) -> None:
+        update_received = Event()
+
+        def answer(prompt: str, deadline: float, invocation: Invocation, *, model: object) -> Any:
+            invocation.report_progress("Running query 1")
+            if not update_received.wait(timeout=5):
+                raise AssertionError("The update was held back until the answer was ready.")
+            return "answered", REPLY
+
+        with self.assertLogs("tug.invocations", level="INFO") as logs:
+            response = self.post(answer, stream=True)
+            received = []
+            for chunk in response.response:
+                received.append(chunk)
+                update_received.set()
+
+        self.assertEqual(response.mimetype, "text/event-stream")
+        self.assertEqual(
+            [json.loads(chunk.removeprefix(b"data: ")) for chunk in map(_as_bytes, received)],
+            [{"progress": "Running query 1"}, REPLY],
+        )
+        self.assertEqual(len(logs.records), 1)
+        self.assertEqual(json.loads(logs.records[0].getMessage())["outcome"], "answered")
+
+    def test_replies_without_updates_unless_asked_to_stream(self) -> None:
+        def answer(prompt: str, deadline: float, invocation: Invocation, *, model: object) -> Any:
+            invocation.report_progress("Running query 1")
+            return "answered", REPLY
+
+        with self.assertLogs("tug.invocations", level="INFO") as logs:
+            response = self.post(answer)
+
+        self.assertEqual(response.get_json(), REPLY)
+        self.assertEqual(len(logs.records), 1)
+
+    def test_a_late_failure_is_the_last_message(self) -> None:
+        for error, last in (
+            (ModelUnavailable("AccessDeniedException"), {"code": "model_unavailable"}),
+            (RuntimeError("secret detail"), {"error": "Tug failed. Check its runtime logs."}),
+        ):
+
+            def answer(
+                prompt: str,
+                deadline: float,
+                invocation: Invocation,
+                *,
+                model: object,
+                failure: Exception = error,
+            ) -> Any:
+                invocation.report_progress("Asking the model")
+                raise failure
+
+            with (
+                self.subTest(error),
+                self.assertLogs("test-tug-stream", level=logging.WARNING),
+                self.assertLogs("tug.invocations", level="INFO"),
+            ):
+                self.assertEqual(
+                    messages(self.post(answer, stream=True)),
+                    [{"progress": "Asking the model"}, last],
+                )
+
+    def test_a_stream_ends_at_the_deadline(self) -> None:
+        release = Event()
+
+        def answer(prompt: str, deadline: float, invocation: Invocation, *, model: object) -> Any:
+            invocation.report_progress("Running query 1")
+            release.wait(timeout=5)
+            return "answered", REPLY
+
+        with (
+            patch("tug.http.api.REQUEST_TIMEOUT", 0.2),
+            self.assertLogs("tug.invocations", level="INFO") as logs,
+        ):
+            received = messages(self.post(answer, stream=True))
+        release.set()
+
+        self.assertIn("timed out", received[-1]["answer"])
+        self.assertEqual(json.loads(logs.records[0].getMessage())["outcome"], "timeout")
+
+
+def _as_bytes(chunk: str | bytes) -> bytes:
+    return chunk.encode() if isinstance(chunk, str) else chunk
+
+
+if __name__ == "__main__":
+    unittest.main()

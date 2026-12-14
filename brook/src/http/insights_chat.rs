@@ -1,13 +1,22 @@
+use std::time::Duration;
+
 use axum::{
     Extension, Json, Router,
     extract::{State, rejection::JsonRejection},
-    http::header,
-    response::{IntoResponse, Response},
+    http::{HeaderValue, header},
+    response::{
+        IntoResponse, Response, Sse,
+        sse::{Event, KeepAlive},
+    },
     routing::post,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
-use crate::{app_error::AppError, auth::AuthenticatedUser, clients::tug::InsightsChat};
+use crate::{
+    app_error::AppError,
+    auth::AuthenticatedUser,
+    clients::tug::{InsightsChat, TugEvent, TugReplies},
+};
 
 use super::error_response::HttpError;
 
@@ -24,6 +33,13 @@ pub(super) fn router(tug: Option<InsightsChat>) -> Router {
 struct MarketDataRequest {
     prompt: String,
     model: Option<String>,
+    #[serde(default)]
+    stream: bool,
+}
+
+#[derive(Serialize)]
+struct Progress {
+    message: String,
 }
 
 async fn reply(
@@ -47,9 +63,57 @@ async fn reply(
     {
         return Err(AppError::UnsupportedTugModel.into());
     }
-    let reply = tug
-        .invoke(&user, &request.prompt, request.model.as_deref())
+    let replies = tug
+        .start(
+            &user,
+            &request.prompt,
+            request.model.as_deref(),
+            request.stream,
+        )
         .await
         .map_err(AppError::from)?;
-    Ok(([(header::CACHE_CONTROL, "no-store")], Json(reply)).into_response())
+    let mut response = if request.stream {
+        sse_reply(replies)
+    } else {
+        json_reply(replies).await?
+    };
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Ok(response)
+}
+
+fn sse_reply(mut replies: TugReplies) -> Response {
+    let events = async_stream::stream! {
+        loop {
+            match replies.next_event().await.map_err(AppError::from) {
+                Ok(TugEvent::Progress(message)) => {
+                    yield Event::default().event("progress").json_data(Progress { message });
+                }
+                Ok(TugEvent::Answer(reply)) => {
+                    yield Event::default().event("answer").json_data(reply);
+                    break;
+                }
+                Err(error) => {
+                    yield Event::default().event("error").json_data(HttpError::from(error).into_payload());
+                    break;
+                }
+            }
+        }
+    };
+    Sse::new(events)
+        .keep_alive(
+            KeepAlive::new()
+                .interval(Duration::from_secs(15))
+                .text("keepalive"),
+        )
+        .into_response()
+}
+
+async fn json_reply(mut replies: TugReplies) -> Result<Response, HttpError> {
+    loop {
+        if let TugEvent::Answer(reply) = replies.next_event().await.map_err(AppError::from)? {
+            return Ok(Json(reply).into_response());
+        }
+    }
 }

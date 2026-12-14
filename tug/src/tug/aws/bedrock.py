@@ -1,6 +1,6 @@
 """Run model conversations through the AWS Bedrock Converse API."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from random import uniform
 from time import monotonic, sleep
@@ -79,7 +79,13 @@ class _Conversation:
         self._tool_config = tool_config(tools)
         self._messages: list[dict[str, Any]] = [{"role": "user", "content": [{"text": prompt}]}]
 
-    def next_turn(self, deadline: float, *, instruction: str | None = None) -> ModelTurn:
+    def next_turn(
+        self,
+        deadline: float,
+        *,
+        instruction: str | None = None,
+        report_progress: Callable[[str], None],
+    ) -> ModelTurn:
         messages = self._messages.copy()
         if instruction is not None:
             # This user message has yet to be sent. Keep the signed prefix intact.
@@ -88,7 +94,7 @@ class _Conversation:
                 "content": [*messages[-1]["content"], {"text": instruction}],
             }
         try:
-            response = self._converse(messages, deadline)
+            response = self._converse(messages, deadline, report_progress)
         except ClientError as error:
             code = _error_code(error)
             if code in {"AccessDeniedException", "ResourceNotFoundException"}:
@@ -115,7 +121,12 @@ class _Conversation:
         text = "\n".join(block["text"] for block in message["content"] if "text" in block)
         return ModelTurn(stop_reason, text=text)
 
-    def _converse(self, messages: list[dict[str, Any]], deadline: float) -> dict[str, Any]:
+    def _converse(
+        self,
+        messages: list[dict[str, Any]],
+        deadline: float,
+        report_progress: Callable[[str], None],
+    ) -> dict[str, Any]:
         waits = iter(_LONGEST_WAITS_WHEN_BUSY)
         while True:
             try:
@@ -135,6 +146,7 @@ class _Conversation:
                 wait = uniform(longest / 2, longest)
                 if monotonic() + wait >= deadline:
                     raise
+                report_progress(f"The model is busy. Trying again in {wait:.0f} s")
                 sleep(wait)
 
     def add_tool_results(self, results: Sequence[tuple[str, dict[str, Any]]]) -> None:

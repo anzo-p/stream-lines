@@ -340,6 +340,51 @@ class QueryLimitsTests(unittest.TestCase):
         self.assertNotIn("error", results_by_id["tool-sql"]["content"][0]["json"])
         self.assertEqual(results_by_id["tool-python"]["content"][0]["json"]["output"], "Result: 40")
 
+    def test_reports_each_step(self) -> None:
+        updates: list[str] = []
+        self.invocation.report_progress = updates.append
+        interpreter = Mock()
+        interpreter.run.return_value = {"output": "40", "truncated": False}
+        self.tables.query.side_effect = [
+            ValueError("Invalid query"),
+            {**query_result("query-2"), "truncated": True},
+        ]
+        throttled = ClientError({"Error": {"Code": "ThrottlingException"}}, "Converse")
+        self.client.converse.side_effect = [
+            throttled,
+            tools_turn(
+                ("sql-1", QUERY_ATHENA_TOOL, {"sql": "invalid"}),
+                ("sql-2", QUERY_ATHENA_TOOL, {"sql": "valid"}),
+                ("python", RUN_PYTHON_TOOL, {"code": "print(1)", "query_ids": ["query-2"]}),
+            ),
+            {"stopReason": "end_turn", "output": {"message": {"content": [{"text": "40 bars."}]}}},
+        ]
+
+        with patch("tug.aws.bedrock.sleep"), patch("tug.aws.bedrock.uniform", return_value=2):
+            self.answer(
+                max_query_attempts=4,
+                max_model_turns=4,
+                interpreter=cast(CodeInterpreter, interpreter),
+            )
+
+        self.assertEqual(
+            updates,
+            [
+                "Checking the prompt",
+                "Asking the model",
+                "The model is busy. Trying again in 2 s",
+                "The model replied after 0 s",
+                "Running query 1",
+                "Query 1 was rejected",
+                "Running query 2",
+                "Query 2 returned more than 1 rows",
+                "Running Python",
+                "Python finished",
+                "Asking the model",
+                "The model replied after 0 s",
+            ],
+        )
+
     def test_a_throttled_model_call_is_retried(self) -> None:
         throttled = ClientError({"Error": {"Code": "ThrottlingException"}}, "Converse")
         self.tables.query.return_value = query_result("query-1")
@@ -364,7 +409,7 @@ class QueryLimitsTests(unittest.TestCase):
         )
 
         with patch("tug.aws.bedrock.sleep") as sleep, self.assertRaises(ClientError):
-            conversation.next_turn(monotonic() + 0.5)
+            conversation.next_turn(monotonic() + 0.5, report_progress=Mock())
 
         sleep.assert_not_called()
         self.client.converse.assert_called_once()

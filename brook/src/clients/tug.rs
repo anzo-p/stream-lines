@@ -1,16 +1,22 @@
 use std::{sync::Arc, time::Duration};
 
 use aws_lc_rs::hmac;
-use aws_sdk_bedrockagentcore::{Client, error::ProvideErrorMetadata, primitives::Blob};
+use aws_sdk_bedrockagentcore::{
+    Client,
+    error::ProvideErrorMetadata,
+    operation::invoke_agent_runtime::InvokeAgentRuntimeOutput,
+    primitives::{Blob, ByteStream},
+};
 use serde::{Deserialize, Serialize};
 use tokio::{
-    sync::Semaphore,
-    time::{Instant, sleep, timeout},
+    sync::{OwnedSemaphorePermit, Semaphore},
+    time::{Instant, sleep, timeout_at},
 };
 use tracing::{info, warn};
 
 use crate::auth::AuthenticatedUser;
 
+const EVENT_STREAM: &str = "text/event-stream";
 const MAX_REPLY_BYTES: usize = 64 * 1024;
 const MAX_IN_FLIGHT: usize = 32;
 const TUG_TIMEOUT: Duration = Duration::from_secs(250); // > REQUEST_TIMEOUT in Tug
@@ -34,51 +40,45 @@ impl InsightsChat {
         }
     }
 
-    pub(crate) async fn invoke(
+    pub(crate) async fn start(
         &self,
         user: &AuthenticatedUser,
         prompt: &str,
         model: Option<&str>,
-    ) -> Result<MarketDataReply, TugError> {
-        let _permit = self.slots.try_acquire().map_err(|_| TugError::Busy)?;
+        stream: bool,
+    ) -> Result<TugReplies, TugError> {
+        let permit = self
+            .slots
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| TugError::Busy)?;
         let started = Instant::now();
-        let mut response_headers_ms = None;
-        let result = timeout(
-            TUG_TIMEOUT,
-            self.invoke_runtime(
-                user,
-                TugPrompt { prompt, model },
-                started,
-                &mut response_headers_ms,
-            ),
-        )
-        .await
-        .unwrap_or(Err(TugError::Timeout));
-        let elapsed_ms = started.elapsed().as_millis();
-        match &result {
-            Ok(reply) => info!(
-                elapsed_ms,
-                response_headers_ms,
-                query_ids = ?reply.query_ids,
-                "Tug invocation completed"
-            ),
-            Err(error) => warn!(
-                elapsed_ms,
-                response_headers_ms,
-                error_code = error.code(),
-                "Tug invocation failed"
-            ),
-        }
-        result
+        let deadline = started + TUG_TIMEOUT;
+        let prompt = TugPrompt {
+            prompt,
+            model,
+            stream,
+        };
+        let output = timeout_at(deadline, self.invoke_runtime(user, prompt))
+            .await
+            .unwrap_or(Err(TugError::Timeout))
+            .inspect_err(|error| log_failure(started, None, error))?;
+        Ok(TugReplies {
+            streamed: output.content_type().starts_with(EVENT_STREAM),
+            body: output.response,
+            unread: Vec::new(),
+            started,
+            response_headers_ms: started.elapsed().as_millis(),
+            deadline,
+            _permit: permit,
+        })
     }
 
     async fn invoke_runtime(
         &self,
         user: &AuthenticatedUser,
         prompt: TugPrompt<'_>,
-        started: Instant,
-        response_headers_ms: &mut Option<u128>,
-    ) -> Result<MarketDataReply, TugError> {
+    ) -> Result<InvokeAgentRuntimeOutput, TugError> {
         let payload = serde_json::to_vec(&prompt).map_err(|_| TugError::Encode)?;
         let request = self
             .client
@@ -86,12 +86,16 @@ impl InsightsChat {
             .agent_runtime_arn(self.runtime_arn.as_ref())
             .runtime_session_id(session_id(&self.session_key, user))
             .content_type("application/json")
-            .accept("application/json")
+            .accept(if prompt.stream {
+                EVENT_STREAM
+            } else {
+                "application/json"
+            })
             .payload(Blob::new(payload));
         let mut retry_delays = SESSION_START_RETRY_DELAYS_MS.into_iter();
-        let mut output = loop {
+        loop {
             match request.clone().send().await {
-                Ok(output) => break output,
+                Ok(output) => return Ok(output),
                 Err(error) => {
                     let code = error
                         .as_service_error()
@@ -109,28 +113,101 @@ impl InsightsChat {
                     });
                 }
             }
-        };
-
-        *response_headers_ms = Some(started.elapsed().as_millis());
-        let mut body = Vec::new();
-        while let Some(chunk) = output.response.next().await {
-            let chunk = chunk.map_err(|_| TugError::Interrupted)?;
-            if chunk.len() > MAX_REPLY_BYTES - body.len() {
-                return Err(TugError::ReplyTooLarge);
-            }
-            body.extend_from_slice(&chunk);
-        }
-
-        match serde_json::from_slice(&body).map_err(|_| TugError::InvalidReply)? {
-            TugRuntimeReply::Answer(reply) => Ok(reply),
-            TugRuntimeReply::Failure {
-                code: TugFailureCode::UnsupportedModel,
-            } => Err(TugError::UnsupportedModel),
-            TugRuntimeReply::Failure {
-                code: TugFailureCode::ModelUnavailable,
-            } => Err(TugError::ModelUnavailable),
         }
     }
+}
+
+pub(crate) struct TugReplies {
+    body: ByteStream,
+    streamed: bool,
+    unread: Vec<u8>,
+    started: Instant,
+    response_headers_ms: u128,
+    deadline: Instant,
+    _permit: OwnedSemaphorePermit,
+}
+
+pub(crate) enum TugEvent {
+    Progress(String),
+    Answer(MarketDataReply),
+}
+
+impl TugReplies {
+    /// Stop at the first answer or error: it is always the last event.
+    pub(crate) async fn next_event(&mut self) -> Result<TugEvent, TugError> {
+        let result = timeout_at(self.deadline, self.read_event())
+            .await
+            .unwrap_or(Err(TugError::Timeout));
+        match &result {
+            Ok(TugEvent::Progress(_)) => {}
+            Ok(TugEvent::Answer(reply)) => info!(
+                elapsed_ms = self.started.elapsed().as_millis(),
+                response_headers_ms = self.response_headers_ms,
+                query_ids = ?reply.query_ids,
+                "Tug invocation completed"
+            ),
+            Err(error) => log_failure(self.started, Some(self.response_headers_ms), error),
+        }
+        result
+    }
+
+    async fn read_event(&mut self) -> Result<TugEvent, TugError> {
+        loop {
+            if self.streamed
+                && let Some(message) = take_message(&mut self.unread)
+            {
+                return parse_message(&message);
+            }
+            let Some(chunk) = self.body.next().await else {
+                return if self.streamed {
+                    Err(TugError::Interrupted)
+                } else {
+                    parse_message(&self.unread)
+                };
+            };
+            let chunk = chunk.map_err(|_| TugError::Interrupted)?;
+            if chunk.len() > MAX_REPLY_BYTES.saturating_sub(self.unread.len()) {
+                return Err(TugError::ReplyTooLarge);
+            }
+            self.unread.extend_from_slice(&chunk);
+        }
+    }
+}
+
+/// Tug sends each message as one `data:` line followed by an empty line.
+fn take_message(unread: &mut Vec<u8>) -> Option<Vec<u8>> {
+    let end = unread.windows(2).position(|bytes| bytes == b"\n\n")?;
+    let event: Vec<u8> = unread.drain(..end + 2).collect();
+    let message = event[..end]
+        .strip_prefix(b"data: ")
+        .unwrap_or(&event[..end]);
+    Some(message.to_vec())
+}
+
+fn parse_message(message: &[u8]) -> Result<TugEvent, TugError> {
+    match serde_json::from_slice(message).map_err(|_| TugError::InvalidReply)? {
+        TugMessage::Progress { progress } => Ok(TugEvent::Progress(progress)),
+        TugMessage::Answer(reply) => Ok(TugEvent::Answer(reply)),
+        TugMessage::Failure {
+            code: TugFailureCode::UnsupportedModel,
+        } => Err(TugError::UnsupportedModel),
+        TugMessage::Failure {
+            code: TugFailureCode::ModelUnavailable,
+        } => Err(TugError::ModelUnavailable),
+        TugMessage::Error { error } => {
+            warn!(error, "Tug reported an error");
+            Err(TugError::InvocationFailed("tug_error".to_owned()))
+        }
+    }
+}
+
+fn log_failure(started: Instant, response_headers_ms: Option<u128>, error: &TugError) {
+    warn!(
+        elapsed_ms = started.elapsed().as_millis(),
+        response_headers_ms,
+        error_code = error.code(),
+        "Tug invocation failed"
+    );
 }
 
 fn session_id(key: &hmac::Key, user: &AuthenticatedUser) -> String {
@@ -178,6 +255,7 @@ struct TugPrompt<'a> {
     prompt: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     model: Option<&'a str>,
+    stream: bool,
 }
 
 #[derive(Deserialize)]
@@ -189,9 +267,11 @@ enum TugFailureCode {
 
 #[derive(Deserialize)]
 #[serde(untagged)]
-enum TugRuntimeReply {
+enum TugMessage {
+    Progress { progress: String },
     Answer(MarketDataReply),
     Failure { code: TugFailureCode },
+    Error { error: String },
 }
 
 #[derive(Deserialize, Serialize)]
@@ -219,6 +299,22 @@ mod tests {
         assert_ne!(session, session_id(&different_key, &user));
         user.issuer = "https://second.test".into();
         assert_ne!(session, session_id(&key, &user));
+    }
+
+    #[test]
+    fn takes_only_complete_messages() {
+        let mut unread = b"data: {\"progress\":\"one\"}\n\ndata: {\"prog".to_vec();
+        assert_eq!(
+            take_message(&mut unread).as_deref(),
+            Some(&br#"{"progress":"one"}"#[..])
+        );
+        assert_eq!(take_message(&mut unread), None);
+        unread.extend_from_slice(b"ress\":\"two\"}\n\n");
+        assert_eq!(
+            take_message(&mut unread).as_deref(),
+            Some(&br#"{"progress":"two"}"#[..])
+        );
+        assert!(unread.is_empty());
     }
 
     #[test]
