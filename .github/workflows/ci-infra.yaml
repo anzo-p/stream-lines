@@ -20,6 +20,8 @@ on:
 jobs:
   infra:
     uses: ./.github/workflows/service.yaml
+    permissions:
+      contents: read
     with:
       service: infra
       node: "24"
