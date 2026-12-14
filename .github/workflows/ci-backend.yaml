@@ -6,11 +6,14 @@ on:
       - main
     paths:
       - "backend/**"
+      - "!**/*.md"
   pull_request:
     branches:
       - main
     paths:
       - "backend/**"
+      - ".github/workflows/ci-backend.yaml"
+      - "!**/*.md"
   workflow_dispatch:
 
 jobs:
@@ -34,6 +37,7 @@ jobs:
           cargo build --release
 
       - name: Setup AWS and ECR
+        if: github.event_name != 'pull_request'
         id: aws-ecr
         uses: ./.github/actions/aws-ecr
         with:
@@ -42,6 +46,7 @@ jobs:
           awsRegion: ${{ secrets.AWS_REGION }}
 
       - name: Build, tag, and push image to Amazon ECR
+        if: github.event_name != 'pull_request'
         run: |
           cd backend
           docker build -t $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG .

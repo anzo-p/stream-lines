@@ -5,12 +5,15 @@ on:
     branches:
       - main
     paths:
-      - "lambdas/result_stream_pusher/**"
+      - "lambdas/results_stream_pusher/**"
+      - "!**/*.md"
   pull_request:
     branches:
       - main
     paths:
-      - "lambdas/result_stream_pusher/**"
+      - "lambdas/results_stream_pusher/**"
+      - ".github/workflows/ci-results-pusher.yaml"
+      - "!**/*.md"
   workflow_dispatch:
 
 jobs:
@@ -25,7 +28,14 @@ jobs:
         with:
           node-version: "24"
 
+      - name: Check types
+        run: |
+          cd lambdas/results_stream_pusher
+          npm ci
+          npx tsc --noEmit
+
       - name: Deploy Lambda function
+        if: github.event_name != 'pull_request'
         run: |
           cd lambdas/results_stream_pusher
           ./deploy.sh

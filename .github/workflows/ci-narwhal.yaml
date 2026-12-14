@@ -6,11 +6,14 @@ on:
     paths:
       - "narwhal/**"
       - "protocol/json-schema/**"
+      - "!**/*.md"
   pull_request:
     branches: [main]
     paths:
       - "narwhal/**"
       - "protocol/json-schema/**"
+      - ".github/workflows/ci-narwhal.yaml"
+      - "!**/*.md"
   workflow_dispatch:
 
 jobs:
@@ -33,6 +36,7 @@ jobs:
           pytest
 
       - name: Setup AWS and ECR
+        if: github.event_name != 'pull_request'
         id: aws-ecr
         uses: ./.github/actions/aws-ecr
         with:
@@ -40,16 +44,8 @@ jobs:
           awsSecretAccessKey: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           awsRegion: ${{ secrets.AWS_REGION }}
 
-      - name: Set image tag
-        shell: bash
-        run: |
-          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
-            echo "IMAGE_TAG=pr-${{ github.event.pull_request.number }}" >> $GITHUB_ENV
-          else
-            echo "IMAGE_TAG=latest" >> $GITHUB_ENV
-          fi
-
       - name: Build, tag, and push image to Amazon ECR
+        if: github.event_name != 'pull_request'
         run: |
           cd narwhal
           docker buildx create --use
@@ -60,3 +56,4 @@ jobs:
         env:
           ECR_REGISTRY: ${{ steps.aws-ecr.outputs.registry }}
           ECR_REPOSITORY: stream-lines-narwhal
+          IMAGE_TAG: latest

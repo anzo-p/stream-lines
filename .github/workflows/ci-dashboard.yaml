@@ -6,11 +6,14 @@ on:
       - main
     paths:
       - "dashboard/**"
+      - "!**/*.md"
   pull_request:
     branches:
       - main
     paths:
       - "dashboard/**"
+      - ".github/workflows/ci-dashboard.yaml"
+      - "!**/*.md"
   workflow_dispatch:
 
 jobs:
@@ -33,6 +36,7 @@ jobs:
           npm run build
 
       - name: Setup AWS and ECR
+        if: github.event_name != 'pull_request'
         id: aws-ecr
         uses: ./.github/actions/aws-ecr
         with:
@@ -41,6 +45,7 @@ jobs:
           awsRegion: ${{ secrets.AWS_REGION }}
 
       - name: Build, tag, and push image to Amazon ECR
+        if: github.event_name != 'pull_request'
         run: |
           cd dashboard
           docker buildx create --use
