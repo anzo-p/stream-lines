@@ -61,10 +61,13 @@ object InfluxDbConfig extends LocalJsonSerializer {
   def make(): InfluxDbConfig = {
     checkInfluxDB()
 
-    val baseUrl   = sys.env.getOrThrow("INFLUXDB_URL", "INFLUXDB_URL is not set")
-    val org       = sys.env.getOrThrow("INFLUXDB_ORG", "INFLUXDB_ORG is not set")
-    val bucket    = sys.env.getOrThrow("INFLUXDB_BUCKET_MARKET_DATA_REALTIME", "INFLUXDB_BUCKET_MARKET_DATA_REALTIME is not set")
-    val token     = getSecret("prod/influxdb/market-data-realtime/write", "influxdb.token")
+    val baseUrl = sys.env.getOrThrow("INFLUXDB_URL", "INFLUXDB_URL is not set")
+    val org     = sys.env.getOrThrow("INFLUXDB_ORG", "INFLUXDB_ORG is not set")
+    val bucket  = sys.env.getOrThrow("INFLUXDB_BUCKET_MARKET_DATA_REALTIME", "INFLUXDB_BUCKET_MARKET_DATA_REALTIME is not set")
+    val token = sys
+      .env
+      .getNonEmpty("INFLUXDB_TOKEN")
+      .getOrElse(getSecret("prod/influxdb/market-data-realtime/write", "influxdb.token"))
     val uriPrefix = s"$baseUrl/api/v2/write?org=$org"
 
     InfluxDbConfig(new URL(uriPrefix), bucket, token)

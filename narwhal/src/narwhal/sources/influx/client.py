@@ -38,6 +38,9 @@ def _get_query_api(token: str) -> QueryApi:
 
 
 def _get_token(secret_name: str, key: str) -> str:
+    if local_token := os.environ.get("INFLUXDB_TOKEN"):
+        return local_token
+
     client: SecretsManagerClient = boto3.client("secretsmanager", os.environ["AWS_REGION"])
     response = client.get_secret_value(SecretId=secret_name)
     secret: dict[str, str] = json.loads(response["SecretString"] or "{}")

@@ -1,220 +1,62 @@
 # Infra
 
-This module provides all cloud infrastructure required to run the App.
+The AWS side of stream-lines, as two CDK stacks:
 
-## 1. !NB
+- **StreamLines-Infra** stays up: the network, InfluxDB on its own machine, and a bastion to reach it.
+- **StreamLines-Services** comes and goes: the services, Athena, and [Tug](../tug/readme.md).
 
-On stack destroy some resources might fail to teardown completely. _AWS recommends to browse through your console and delete/remove all residual components manually_, lest they incur hourly based costs for mere existence.
+Data lives outside the stacks, the InfluxDB drive, in S3, and DynamoDB, so it survives when they are removed.
 
-## 2. Foundational resources
+## Deploy the services
 
-The app needs the following resource that must live and persist outside the apps Vpc and scope.
+Log in to AWS, and start Docker, which builds the Tug image. Then in `infra/`:
 
-### 2.1. Add 3 S3 buckets
-
-With following structures
-```
-<app bucket>lambdas/
-<app bucket>ml/
-
-<bucket for currents>/checkpoints/
-<bucket for ripples>/checkpoints/
-```
-The servises currents and ripples use flink-s3-fs-hadoop for state management and these will do better with dedicated buckets.
-
-### 2.2. Required ECR repositories
-
-These are 'backend', 'currents', 'dashboard', 'gather', 'influxdb', 'ingest', 'narwhal', 'ripples', and they need to be acuirable from CDK like so
-
-```
-ecr.Repository.fromRepositoryName(this, 'EcrRepository', '<repo-name>')
-```
-
-### 2.3. Add the following Required DynamoDB tables
-<table>
-  <tr>
-    <th>Table or GSI</th>
-    <th>Table Name</th>
-    <th>Partition Key</th>
-    <th>Sort Key</th>
-  </tr>
-  <tr>
-    <td>Table</td>
-    <td>StreamLinesWebsocketConnectionTable</td>
-    <td>connectionId: S</td>
-    <td>-</td>
-  </tr>
-  <tr>
-    <td>GSI onto ..WebsocketConnectionTable</td>
-    <td>StreamLinesWebsocketGetConnectionsBySymbolIndex</td>
-    <td>symbol: S</td>
-    <td>-</td>
-  </tr>
-  <tr>
-    <td>Table</td>
-    <td>StreamLinesGatherTable</td>
-    <td>pk: S</td>
-    <td>sk: S</td>
-  </tr>
-</table>
-
-### 2.4. Add an EBS drive
-
-A drive is required to persist InfluxDB data through stack destroys and re-deploys. An EBS is much faster and guaranteed cheaper than EFS. Influx stores everything there, including your tokens and dashboards.
-
-Go to AWS Console > EC2 > Elastic Block Store > Volumes > Create Volume. `gp3` with defaults will do. Leave it unmounted. Pass the volume id to the database at influx-ec2-stack.
-
-### 2.5. Deploy the AWS lambdas
-
-```
-cd lambdas/<lambda dir>
-make
-```
-
-## 3. Deplopy the app
-
-### 3.1. CDK deploy commands
-
-1. Bootsrap once
 ```bash
-npm install -g aws-cdk
-npm install
-npx cdk bootstrap aws://<account>/<region>
+npm ci
+npx cdk diff StreamLines-Services -c runMode=slim
+npx cdk deploy StreamLines-Services -c runMode=slim
 ```
 
-2. Initial provisioning of infra and basics requires SSM for things in private isolated to initialize
+| `runMode`        | What runs                                                                                      |
+|------------------|------------------------------------------------------------------------------------------------|
+| `slim`           | Historical data only: Gather as a scheduled task, Currents, Narwhal, Athena and Tug            |
+| `budget`         | Also real-time data: Ingest, Ripples and Kinesis. Gather runs all the time                     |
+| `core` (default) | The same as `budget`, but Gather and Currents don't use the cheaper Spot machines              |
+| `full`           | The same as `core` for now. The old frontend is switched off in the code                       |
+
+**The stack deletes itself every day at 17:00 one hour after NYSE regular hours**, to save money. This is alright, as gather will recover from where it left off. To keep the services stack, add `-c autoTeardown=false` and remove it yourself later:
+
 ```bash
-npm run cdk deploy StreamLines-Infra -c enableBootstrapSsm=true
-# on successful deploy remove SSM by calling redeploy without that flag
-npm run cdk deploy StreamLines-Infra
+npx cdk destroy StreamLines-Services
 ```
 
-3. Provisioning of services
+A new stack gives Tug a new address, shown as `TugRuntimeArn` after the deploy. [Brook](../brook/README.md) needs it.
+
+## Update a service
+
+A push to `main` tests the service and uploads its image to ECR, tagged `latest` and with the commit ID. Gather in `slim` mode and Narwhal use it on their next run. The others need a restart, here Currents:
+
 ```bash
-# automatic teardown outside NySe regular hours 9:30 - 16:00
-npm run cdk deploy StreamLines-Services
+export AWS_DEFAULT_REGION=eu-north-1
+CLUSTER="$(aws ecs list-clusters --query "clusterArns[?contains(@, 'StreamLines')] | [0]" --output text)"
+SERVICE="$(aws ecs list-services --cluster "$CLUSTER" --query "serviceArns[?contains(@, 'Currents')] | [0]" --output text)"
 
-# interim deployment
-npm run cdk deploy StreamLines-Services -c AutoTeardown=false
-npm run cdk destroy StreamLines-Services
+aws ecs update-service --cluster "$CLUSTER" --service "$SERVICE" --force-new-deployment
 ```
 
-### 3.2. Accessing the services
+Tug has no image in ECR to update. Deploy the services again instead.
 
-Restart a service from a. latest cfn template and b. newest container image
+To go back to an older image, point `latest` at its commit ID, and restart the service if needed:
+
 ```bash
-aws ecs update-service \
-  --cluster <cluster-arn> \
-  --service <service-arn> \
-  --force-new-deployment
+REGISTRY="$(aws sts get-caller-identity --query Account --output text).dkr.ecr.eu-north-1.amazonaws.com"
+aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY"
+docker buildx imagetools create -t "$REGISTRY/stream-lines-gather:latest" "$REGISTRY/stream-lines-gather:<commit ID>"
 ```
 
-Exec into a container
-```bash
-aws ecs execute-command \
-  --cluster <cluster-arn> \
-  --task <task-arn> \
-  --container <container-name> \
-  --interactive \
-  --command "/bin/sh"
-```
+To run Gather at once, see [its readme](../gather/readme.md#run-as-an-ecs-task).
 
-Run an ECS Task manually. This example covers the optional Gather deployment as a task.
-```bash
-# obtain applicable subnet ids, this fetches the PRIVATE_WITH_EGRESS via NAT
-aws ec2 describe-route-tables \
-  --filters \
-    Name=vpc-id,Values=<vpc-id> \
-    Name=route.nat-gateway-id,Values='nat-*' \
-  --query 'RouteTables[].Associations[].SubnetId' \
-  --output text
-
-# obtain applicable secutiry group id, this fetches the one associate to Gather
-aws ec2 describe-security-groups \
-  --filters Name=group-name,Values='*Gather*' \
-  --query 'SecurityGroups[].GroupId' \
-  --output text
-
-aws ecs run-task \
-  --cluster <cluster-arn> \
-  --task-definition GatherTaskTaskDefinition \
-  --launch-type FARGATE \
-  --network-configuration 'awsvpcConfiguration={subnets=[subnet-...],securityGroups=[sg-...],assignPublicIp=DISABLED}' \
-  --overrides '{
-    "containerOverrides": [
-      {
-        "name": "GatherContainer",
-        "environment": [
-          { "name": "GATHER_JOB_NAME", "value": "fetch_and_process_index" }
-        ]
-      }
-    ]
-  }'
-```
-
-### 3.3. InfluxDB tokens
-
-Varioius services will need access to read and/or write to influx. This requires read and write tokens which are nonexistent when system is provisioned for the first time (ie. form a clean EBS).
-
-Use ssh or Session Manager to connect into the EC2 
-
-1. In cdk enable SSM to execute command on target instance
-```
-   const ssmRole = new iam.Role(this, 'Ec2SsmRole', {
-      assumedBy: new iam.ServicePrincipal('ec2.amazonaws.com'),
-    });
-
-    ssmRole.addManagedPolicy(
-      iam.ManagedPolicy.fromAwsManagedPolicyName('AmazonSSMManagedInstanceCore'),
-    );
-
-    const instance = new ec2.Instance(this, 'InfluxDbEc2Instance', {
-      ...
-      role: ssmRole,
-    });
-```
-
-3. Run CDK Deploy without the services that will be using Influx by commenting them out (ripples, backend..). This is _not strictly necessary_ as they might either not yet make actual calls to influx or those calls will only fail on isufficient authorization.
-
-4. Inside the EC2 isnstance (sudo) docker exec into the influxdb container  and issue tokens
-
-Prefer separate tokens for read and write
-```bash
-influx auth create \
-  --host http://localhost:8086 \
-  --org <organization> \
-  --read-buckets \ 
-  --write-buckets \
-  --description "write-token" \
-  --token <from DOCKER_INFLUXDB_INIT_ADMIN_TOKEN in cdk>
-```
-
-5. Pass those tokens to the client services via ENVs, enable those services and redeploy CDK.
-
-6. **Or if you have the bastion running**, just [open the tunnel](#41-access-influxdb-from-your-own-computer) and navigate to `http://localhost:8086`. Then login with the credentials given as envs at influx stack and manage the buckets and tokens in the provided _Influx Data Explorer_ UI.
-
-#### 3.3.1. Troubleshooting InfluxDB host service
-
-Use SSM or SSH to connect into the EC2 instance hosting InfluxDB.
-
-- See the results of SSM commands of Influx stack in cdk. In this setup ssm commands are those that can access the internet, update system, install packages etc.
-```
-sudo tail -n 300 /var/log/amazon/ssm/amazon-ssm-agent.log
-```
-- See the resuls of userdata commands of Influx stack in cdk. This is the normal shell and contains all the commands that do not require internet access.
-```
-sudo tail -n 300 /var/log/cloud-init-output.log
-```
-
-### 3.4. CloudFront stack
-
-The stack to inlude a Cloudfront is an experimental layer to this system which requires to deploy `Dashboard` (or at least the Client side of it) statically out of an S3 bucket. This is not currently activated but the required stack goes along in the monorepo for further experiments. Importantly CloudFront requires its ACM Certificate to be issued against `us-east-1` region.
-
-## 4. Alternatively provision the backend only
-
-A much sleeker and cost-effective version of the app would be to access the data using InfluxDB's embedded `Data Explorer UI`. (Alternatively use [Grafana OSS](https://grafana.com/oss/grafana/?plcmt=oss-nav) with a read tokens). This would deploy everyhting up to InfluxDB so VPC, Kinesis upstream, Ingest, Ripples, InfluxDB and a means to access the data securely, eg. via an ALB or Bastion. (Only none of the API Gateway, Lambdas, Kinesis downstream, ALBs, Backend, Dashboard, CloudFront, ACM Certifications etc. are deployed.)
-
-### 4.1. Access InfluxDB from your own computer
+## Open InfluxDB
 
 InfluxDB has no public address. Reach it through the bastion with AWS SSM, which needs no SSH keys or open ports. Install the [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html) first.
 
@@ -235,10 +77,98 @@ aws ssm start-session \
 
 Keep it running, and open http://localhost:8086.
 
-The CDK stacks also need two EC2 key pairs, named in `KEY_NAME_BASTION` and `KEY_NAME_INFLUXDB`. In a new account, create each one:
+### Log in to its machine
+
+Change the ports above to `portNumber=22,localPortNumber=2222`. Then, in another terminal:
+
+```bash
+ssh -p 2222 -i ~/.ssh/<KEY_NAME_INFLUXDB>.pem ec2-user@localhost
+```
+
+On the machine:
+
+```bash
+# installing Docker
+sudo tail -n 100 /var/log/amazon/ssm/amazon-ssm-agent.log
+# mounting the drive and starting InfluxDB, without a harmless error that repeats every minute
+sudo grep -v '!curl' /var/log/cloud-init-output.log | tail -n 100
+# is it running?
+sudo docker ps
+curl -s http://localhost:8086/health
+```
+
+## Set up a new account
+
+Needed once. Everything goes to `eu-north-1`.
+
+**1. Create what lives outside the stacks**
+
+| What             | Details                                                                                                                    |
+|------------------|----------------------------------------------------------------------------------------------------------------------------|
+| S3 buckets       | Three: one for the app, and one each for the checkpoints of Currents and Ripples                                           |
+| ECR repositories | `stream-lines-` +  `beacons`, `brook`, `currents`, `floorist`, `gather`, `influxdb`, `ingest`, `narwhal`, `ripples`, `tug` |
+| DynamoDB table   | `StreamLinesGatherTable`, with the string keys `pk` and `sk`                                                               |
+| EBS volume       | `gp3` in `eu-north-1a`, left unattached. It holds all InfluxDB data, with its users, tokens and dashboards                 |
+| EC2 key pairs    | Two, for the bastion and the InfluxDB machine                                                                              |
+
+To create a key pair, and keep its private key to yourself:
 
 ```bash
 (umask 077; aws ec2 create-key-pair --key-name <name> --query KeyMaterial --output text > ~/.ssh/<name>.pem)
 ```
 
-The tunnel does not use them. Keep the InfluxDB one for logging in to that machine, with `portNumber=22,localPortNumber=2222` in the command above and then `ssh -p 2222 -i ~/.ssh/<name>.pem ec2-user@localhost`.
+All modes but `slim` also need the old frontend's [results lambda](../lambdas/results_stream_pusher) in the app bucket, and its table `StreamLinesWebsocketConnectionTable`.
+
+**2. Add the secrets** to AWS Secrets Manager
+
+| Secret                                                                            | Key                                                                      |
+|-----------------------------------------------------------------------------------|--------------------------------------------------------------------------|
+| `prod/alpaca/api`                                                                 | `alpaca.authentication.api-key`, `alpaca.authentication.api-secret`      |
+| `prod/fred/api`                                                                   | `fred.authentication.api-key`                                            |
+| `prod/alphaVantage/api`                                                           | `alpha-vantage.authentication.api-key`                                   |
+| `prod/internal/shared-secret`                                                     | `internal.shared-secret`                                                 |
+| `prod/influxdb/admin-token/init`                                                  | Plain text, a long random token of your own                              |
+| `prod/influxdb/market-data-historical/read` and `/read-write`                     | `influxdb.token`                                                         |
+| `prod/influxdb/market-data-realtime/read` and `/write`                            | `influxdb.token`                                                         |
+| `prod/influxdb/training-data/read-write`                                          | `influxdb.token`                                                         |
+
+The `influxdb.token` values come in step 5.
+
+**3. Fill in `infra/.env`.** This lists the names it needs:
+
+```bash
+grep -rhoE 'process\.env\.[A-Z0-9_]+' bin lib | sort -u
+```
+
+**4. Deploy the infra.** Upload the [InfluxDB image](../influxdb/readme.md) first. The InfluxDB machine has no internet access, so the first deploy needs extra endpoints.
+
+```bash
+npx cdk bootstrap
+npx cdk deploy StreamLines-Infra -c enableIEndpoints=true
+```
+
+A finished deploy does not mean that InfluxDB runs, because its machine is still installing it. [Log in to the machine](#log-in-to-its-machine) and follow the log:
+
+```bash
+sudo tail -f /var/log/cloud-init-output.log
+```
+
+It is done when the log says `Status: Downloaded newer image` and then shows a long container ID. Check that the health command answers `"status":"pass"`. Only then remove the endpoints, which cost money by the hour:
+
+```bash
+npx cdk deploy StreamLines-Infra
+```
+
+Later on, always run `npx cdk diff StreamLines-Infra` first. If it wants to replace the InfluxDB machine, the endpoints are needed again.
+
+**5. Create the InfluxDB buckets and tokens.** [Open InfluxDB](#open-influxdb), and log in with `INFLUXDB_INIT_USERNAME` and `INFLUXDB_INIT_PASSWORD`. Create the buckets named in `.env`, and one token for each secret above.
+
+**6. Upload the images.** Run the CI/CD workflow of each service on `main` in GitHub. They need the repository secrets `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_REGION`.
+
+Then [deploy the services](#deploy-the-services).
+
+## Check
+
+```bash
+npm run lint && npx tsc --noEmit && npx cdk synth --quiet
+```
