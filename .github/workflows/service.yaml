@@ -46,6 +46,7 @@ jobs:
       group: ${{ inputs.service }}-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+    # Actions from outside GitHub, AWS and Docker are locked to an exact commit, since this job can log in to AWS.
     steps:
       - uses: actions/checkout@v7
 
@@ -55,12 +56,13 @@ jobs:
           distribution: temurin
           java-version: ${{ inputs.java }}
           cache: ${{ inputs.jvm-build-tool }}
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
           cache-dependency-path: |
             ${{ inputs.service }}/*.gradle.kts
             ${{ inputs.service }}/build.sbt
             ${{ inputs.service }}/project/*.sbt
 
-      - uses: sbt/setup-sbt@v1
+      - uses: sbt/setup-sbt@95665340d6dfc3a033181b5434050fc8f64a0fa3 # v1.6.0
         if: inputs.jvm-build-tool == 'sbt'
 
       - uses: actions/setup-node@v7
@@ -77,16 +79,17 @@ jobs:
           cache: pip
           cache-dependency-path: ${{ inputs.service }}/pyproject.toml
 
-      - uses: dtolnay/rust-toolchain@v1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         if: inputs.rust
         with:
           toolchain: ${{ inputs.rust }}
           components: clippy, rustfmt
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: inputs.rust
         with:
           workspaces: ${{ inputs.service }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Check
         working-directory: ${{ inputs.service }}
