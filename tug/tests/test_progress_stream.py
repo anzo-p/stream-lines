@@ -3,8 +3,9 @@ import logging
 import unittest
 from collections.abc import Callable
 from threading import Event
+from time import monotonic
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from flask import Flask
 from werkzeug.test import TestResponse
@@ -56,6 +57,24 @@ class ProgressStreamTests(unittest.TestCase):
         )
         self.assertEqual(len(logs.records), 1)
         self.assertEqual(json.loads(logs.records[0].getMessage())["outcome"], "answered")
+
+    def test_ping_says_busy_while_an_answer_is_being_worked_on(self) -> None:
+        app = Flask("test-tug-stream")
+        workers = AnswerWorkers(max_workers=1)
+        register_routes(app, answer=Mock(), answer_workers=workers, models={})
+        release = Event()
+
+        def status() -> Any:
+            return app.test_client().get("/ping").get_json()["status"]
+
+        self.assertEqual(status(), "Healthy")
+        running = workers.start(
+            lambda *_: release.wait(timeout=5), "Question", monotonic() + 5, Invocation()
+        )
+        self.assertEqual(status(), "HealthyBusy")
+        release.set()
+        list(running.progress())
+        self.assertEqual(status(), "Healthy")
 
     def test_replies_without_updates_unless_asked_to_stream(self) -> None:
         def answer(prompt: str, deadline: float, invocation: Invocation, *, model: object) -> Any:

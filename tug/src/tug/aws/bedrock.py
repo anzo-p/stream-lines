@@ -8,6 +8,9 @@ from typing import Any
 
 from botocore.exceptions import ClientError
 
+from ..deadline import RequestDeadlineExceeded
+from .pacing import CallPacer
+
 _TOOL_USE = "tool_use"
 _BUSY = {"ThrottlingException", "ServiceUnavailableException"}
 _LONGEST_WAITS_WHEN_BUSY = (2, 4, 8, 16, 16)
@@ -18,6 +21,7 @@ class BedrockModel:
     model_id: str
     max_tokens: int = 1600
     temperature: float | None = None
+    calls_per_minute: float | None = None
 
 
 class ModelUnavailable(Exception):
@@ -49,6 +53,7 @@ class ModelTurn:
 class Bedrock:
     def __init__(self, client: Any) -> None:
         self._client = client
+        self._pacers: dict[str, CallPacer] = {}
 
     def start_conversation(
         self,
@@ -58,7 +63,11 @@ class Bedrock:
         *,
         model: BedrockModel,
     ) -> "_Conversation":
-        return _Conversation(self._client, model, prompt, instructions, tools)
+        pacer = None
+        if model.calls_per_minute is not None:
+            # Shared by every conversation with the model, because Bedrock counts them together.
+            pacer = self._pacers.setdefault(model.model_id, CallPacer(model.calls_per_minute))
+        return _Conversation(self._client, model, prompt, instructions, tools, pacer)
 
 
 class _Conversation:
@@ -69,8 +78,10 @@ class _Conversation:
         prompt: str,
         instructions: str,
         tools: Sequence[dict[str, Any]],
+        pacer: CallPacer | None,
     ) -> None:
         self._client = client
+        self._pacer = pacer
         self._model_id = model.model_id
         self._inference_config: dict[str, int | float] = {"maxTokens": model.max_tokens}
         if model.temperature is not None:
@@ -129,6 +140,7 @@ class _Conversation:
     ) -> dict[str, Any]:
         waits = iter(_LONGEST_WAITS_WHEN_BUSY)
         while True:
+            self._wait_for_turn(deadline, report_progress)
             try:
                 response: dict[str, Any] = self._client.converse(
                     modelId=self._model_id,
@@ -148,6 +160,15 @@ class _Conversation:
                     raise
                 report_progress(f"The model is busy. Trying again in {wait:.0f} s")
                 sleep(wait)
+
+    def _wait_for_turn(self, deadline: float, report_progress: Callable[[str], None]) -> None:
+        wait = self._pacer.reserve() if self._pacer else 0
+        if monotonic() + wait >= deadline:
+            raise RequestDeadlineExceeded
+        if wait >= 1:
+            report_progress(f"Pausing {wait:.0f} s before asking the model")
+        if wait:
+            sleep(wait)
 
     def add_tool_results(self, results: Sequence[tuple[str, dict[str, Any]]]) -> None:
         self._messages.append(

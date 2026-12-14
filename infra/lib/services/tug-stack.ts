@@ -31,7 +31,7 @@ export class TugStack extends cdk.NestedStack {
     } = props;
     const modelProfiles = {
       astra: { model_id: 'global.openai.gpt-6.2-astra', max_tokens: 8192 },
-      ergo: { model_id: 'global.amazon.ergo-1.0', max_tokens: 16_384 },
+      ergo: { model_id: 'global.amazon.ergo-1.0', max_tokens: 16_384, calls_per_minute: 9 },
       gpt: { model_id: 'global.openai.gpt-6.2-sol', max_tokens: 8192 },
       nova: { model_id: 'eu.amazon.nova-2-lite-v1:0', max_tokens: 4096, temperature: 0 },
       opus: { model_id: 'eu.anthropic.claude-opus-5-5', max_tokens: 8192 },
@@ -200,11 +200,11 @@ export class TugStack extends cdk.NestedStack {
         TUG_BEDROCK_MODELS: JSON.stringify(modelProfiles),
         TUG_CODE_INTERPRETER_ID: interpreter.attrCodeInterpreterId,
         TUG_DEFAULT_MODEL: defaultModel,
-        TUG_MAX_MODEL_TURNS: process.env.TUG_MAX_MODEL_TURNS ?? '14',
+        TUG_MAX_MODEL_TURNS: process.env.TUG_MAX_MODEL_TURNS ?? '20',
         TUG_MAX_QUERY_ATTEMPTS: process.env.TUG_MAX_QUERY_ATTEMPTS ?? '12',
         TUG_PROMPT_INJECTION_THRESHOLD: process.env.TUG_PROMPT_INJECTION_THRESHOLD ?? '0.6'
       },
-      lifecycleConfiguration: { idleRuntimeSessionTimeout: 120, maxLifetime: 900 }
+      lifecycleConfiguration: { idleRuntimeSessionTimeout: 120, maxLifetime: 3600 }
     });
     runtime.node.addDependency(role);
     promptScreening.applyBefore(runtime);

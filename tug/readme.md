@@ -26,6 +26,8 @@ export TUG_DEFAULT_MODEL=ergo
 python -m flask --app tug.app run --port 8080
 ```
 
+A model can have `calls_per_minute`. Tug then spaces out its calls to that model, so Bedrock throttles them less. The first five can go at once, and time spent in Athena or Python counts as waiting. Each Tug process keeps its own count.
+
 ### Tables
 
 Tug learns its Athena tables from `protocol/json-schema`: every dataset in `datasets.json` with an `athena` section, with its columns, key, partitions and what its rows mean. It reads the protocol from `../protocol/json-schema` in a checkout, or from `TUG_PROTOCOL_DIR`, which the image sets. Tug refuses to start unless the protocol fully describes each table.
@@ -55,7 +57,7 @@ docker build -f tug/Dockerfile .
     --agent-runtime-arn "$TUG_RUNTIME_ARN" \
     --content-type application/json \
     --cli-binary-format raw-in-base64-out \
-    --cli-read-timeout 250 \
+    --cli-read-timeout 610 \
     --payload '{"model":"ergo","prompt":"What was the VWAP and start time of the latest regular-session bar for NVDA?"}' \
     tug-response.json &&
   cat tug-response.json

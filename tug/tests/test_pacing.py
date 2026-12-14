@@ -1,0 +1,62 @@
+import unittest
+from time import monotonic
+from unittest.mock import Mock, patch
+
+from tug.aws.bedrock import Bedrock, BedrockModel
+from tug.aws.pacing import CallPacer
+from tug.deadline import RequestDeadlineExceeded
+
+ANSWER = {"stopReason": "end_turn", "output": {"message": {"content": [{"text": "40 bars."}]}}}
+
+
+class PacingTests(unittest.TestCase):
+    def waits(self, seconds_between_calls: float, calls: int) -> list[float]:
+        """The waits at ten calls a minute, when other work fills the time between the calls."""
+        pacer = CallPacer(calls_per_minute=10)
+        now = 1000.0
+        waits = []
+        for _ in range(calls):
+            with patch("tug.aws.pacing.monotonic", return_value=now):
+                wait = pacer.reserve()
+            waits.append(round(wait, 3))
+            now += wait + seconds_between_calls
+        return waits
+
+    def test_the_first_calls_go_at_once_and_the_rest_keep_the_rate(self) -> None:
+        self.assertEqual(self.waits(0, 8), [0, 0, 0, 0, 0, 6, 6, 6])
+
+    def test_time_spent_on_other_work_counts_as_waiting(self) -> None:
+        self.assertEqual(self.waits(6, 20), [0] * 20)
+        self.assertEqual(self.waits(4, 20)[-3:], [2, 2, 2])
+
+    def test_conversations_with_the_same_model_share_the_pace(self) -> None:
+        client = Mock()
+        client.converse.return_value = ANSWER
+        bedrock = Bedrock(client)
+        updates: list[str] = []
+        with patch("tug.aws.bedrock.sleep") as sleep:
+            for calls_per_minute in (10, None):
+                model = BedrockModel(f"paced-{calls_per_minute}", calls_per_minute=calls_per_minute)
+                for _ in range(6):
+                    bedrock.start_conversation("Question", "", [], model=model).next_turn(
+                        monotonic() + 60, report_progress=updates.append
+                    )
+        self.assertEqual(client.converse.call_count, 12)
+        sleep.assert_called_once()
+        self.assertEqual(updates, ["Pausing 6 s before asking the model"])
+
+    def test_does_not_wait_past_the_deadline(self) -> None:
+        client = Mock()
+        client.converse.return_value = ANSWER
+        conversation = Bedrock(client).start_conversation(
+            "Question", "", [], model=BedrockModel("paced", calls_per_minute=1)
+        )
+        for _ in range(5):
+            conversation.next_turn(monotonic() + 10, report_progress=Mock())
+        with patch("tug.aws.bedrock.sleep") as sleep, self.assertRaises(RequestDeadlineExceeded):
+            conversation.next_turn(monotonic() + 10, report_progress=Mock())
+        sleep.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

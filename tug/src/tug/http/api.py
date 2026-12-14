@@ -29,7 +29,8 @@ def register_routes(
 
     @app.get("/ping")
     def ping() -> dict[str, str]:
-        return {"status": "Healthy"}
+        # AgentCore may end a session that stays "Healthy" for longer than its idle timeout.
+        return {"status": "HealthyBusy" if answer_workers.busy else "Healthy"}
 
     def log_completion(invocation: Invocation, status: int) -> None:
         completions.info("%s", json.dumps(invocation.summary(status), separators=(",", ":")))

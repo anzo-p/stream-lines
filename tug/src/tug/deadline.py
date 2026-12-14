@@ -3,14 +3,14 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from queue import Empty, SimpleQueue
 from threading import BoundedSemaphore
 from time import monotonic
-from typing import Generic, TypeVar
+from typing import Any, Generic, TypeVar
 
 from .invocation import Invocation
 
 _Result = TypeVar("_Result")
 
 
-REQUEST_TIMEOUT = 240
+REQUEST_TIMEOUT = 600
 
 
 class RequestDeadlineExceeded(Exception):
@@ -52,6 +52,11 @@ class AnswerWorkers:
     def __init__(self, max_workers: int) -> None:
         self._executor = ThreadPoolExecutor(max_workers=max_workers)
         self._slots = BoundedSemaphore(max_workers)
+        self._unfinished: set[Future[Any]] = set()
+
+    @property
+    def busy(self) -> bool:
+        return bool(self._unfinished)
 
     def start(
         self,
@@ -70,6 +75,8 @@ class AnswerWorkers:
             self._slots.release()
             raise
 
+        self._unfinished.add(future)
+        future.add_done_callback(self._unfinished.discard)
         # A running SDK call may outlive the response. Hold its slot until cleanup finishes.
         future.add_done_callback(lambda _: self._slots.release())
         return RunningAnswer(future, updates, deadline)

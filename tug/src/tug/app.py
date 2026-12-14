@@ -31,7 +31,7 @@ def create_app() -> Flask:
     tables = AthenaTables(load_catalog())
     bedrock = Bedrock(
         boto3.client(
-            "bedrock-runtime", region_name=region, config=aws_config.merge(Config(read_timeout=25))
+            "bedrock-runtime", region_name=region, config=aws_config.merge(Config(read_timeout=60))
         ),
     )
     models = {
@@ -72,13 +72,13 @@ def create_app() -> Flask:
         guardrails=guardrails,
         guardrail_threshold=float(os.environ.get("TUG_PROMPT_INJECTION_THRESHOLD", "0.6")),
         max_query_attempts=int(os.environ.get("TUG_MAX_QUERY_ATTEMPTS", "12")),
-        max_model_turns=int(os.environ.get("TUG_MAX_MODEL_TURNS", "14")),
+        max_model_turns=int(os.environ.get("TUG_MAX_MODEL_TURNS", "20")),
         tables=tables,
         logger=app.logger,
         interpreter=interpreter,
     )
 
-    # Match the number of Gunicorn request threads and keep timed-out work bounded.
+    # Fewer than Gunicorn's request threads, so /ping is answered while Tug works.
     answer_workers = AnswerWorkers(max_workers=4)
     register_routes(app, answer=workflow.answer, answer_workers=answer_workers, models=models)
     return app
