@@ -74,3 +74,15 @@ Example prompt
 > Fetch NVDA daily regular-session closes for November 2026 in Athena. Use
 > Python to calculate the sample standard deviation of close-to-close
 > percentage returns and report the number of returns used.
+
+### Evaluate the models
+
+`evaluation/` asks this checkout of Tug questions with known answers and checks the numbers in its replies. DuckDB works the known answers out from the published Parquet files, so they follow the data when it is reloaded.
+
+```sh
+python -m pip install -e '.[dev]'
+python -m evaluation --answers-only
+python -m evaluation --models nova sonnet --repeat 3
+```
+
+It needs the Tug stack deployed, because it takes the model profiles and limits from that runtime, and AWS credentials that can call Bedrock, Athena, Glue and S3. Every run calls the real models and costs money. Replies, SQL and timings go to `evaluation/output/`, which Git ignores. Add questions in `evaluation/questions.py`.

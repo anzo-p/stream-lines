@@ -1,0 +1,33 @@
+import unittest
+
+from evaluation.grading import numbers, problems
+
+
+class GradingTests(unittest.TestCase):
+    def test_reads_numbers_as_people_write_them(self) -> None:
+        text = "$1,234.50, -3.2%, −4%, -$5.10, $-6, +7.25% and 8."
+        self.assertEqual(numbers(text), [1234.5, -3.2, -4, -5.1, -6, 7.25, 8])
+
+    def test_accepts_rounded_and_full_precision(self) -> None:
+        for answer in ("It closed at **$184.23**.", "184.2349", "184.235"):
+            with self.subTest(answer):
+                self.assertEqual(problems(answer, [(184.2349,)]), [])
+
+    def test_rejects_a_wrong_number_or_sign(self) -> None:
+        self.assertEqual(problems("184.25", [(184.2349,)]), ["missing 184.23"])
+        self.assertEqual(problems("3.20%", [(-3.2,)]), ["missing -3.20"])
+
+    def test_rankings_need_every_ticker_in_order(self) -> None:
+        expected = [("NVDA", 9.5), ("A", 7.25)]
+        self.assertEqual(problems("1. NVDA 9.50%\n2. A 7.25%", expected), [])
+        self.assertEqual(problems("1. A 7.25%\n2. NVDA 9.50%", expected), ["wrong order"])
+        self.assertEqual(problems("NVDA 9.50%, AA 7.25%", expected), ["missing A"])
+
+    def test_missing_data_must_be_said(self) -> None:
+        self.assertEqual(problems("The market was closed that day.", None), [])
+        self.assertEqual(problems("It wasn’t traded.", None), [])
+        self.assertTrue(problems("AAPL closed at $270.10.", None))
+
+
+if __name__ == "__main__":
+    unittest.main()
