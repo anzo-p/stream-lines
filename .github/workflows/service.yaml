@@ -1,0 +1,121 @@
+# Shared by the ci-*.yaml workflows: checks one service, then uploads its image from main.
+name: Service
+
+on:
+  workflow_call:
+    inputs:
+      service:
+        description: "Folder of the service. Its image goes to stream-lines-<service>"
+        type: string
+        required: true
+      checks:
+        description: "Commands that must pass, run in the service folder"
+        type: string
+        required: true
+      java:
+        description: "Java version, with jvm-build-tool"
+        type: string
+      jvm-build-tool:
+        description: "gradle or sbt"
+        type: string
+      node:
+        type: string
+      python:
+        type: string
+      rust:
+        type: string
+      upload-image:
+        description: "Build the image and upload it, only from main"
+        type: boolean
+        default: false
+      image-context:
+        description: "Folder that the Dockerfile copies from"
+        type: string
+        default: "."
+      platform:
+        type: string
+        default: linux/arm64
+
+permissions:
+  contents: read
+
+jobs:
+  check-and-upload:
+    runs-on: ${{ inputs.platform == 'linux/amd64' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
+    concurrency:
+      group: ${{ inputs.service }}-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        if: inputs.java
+        with:
+          distribution: temurin
+          java-version: ${{ inputs.java }}
+          cache: ${{ inputs.jvm-build-tool }}
+          cache-dependency-path: |
+            ${{ inputs.service }}/*.gradle.kts
+            ${{ inputs.service }}/build.sbt
+            ${{ inputs.service }}/project/*.sbt
+
+      - uses: sbt/setup-sbt@v1
+        if: inputs.jvm-build-tool == 'sbt'
+
+      - uses: actions/setup-node@v7
+        if: inputs.node
+        with:
+          node-version: ${{ inputs.node }}
+          cache: npm
+          cache-dependency-path: ${{ inputs.service }}/package-lock.json
+
+      - uses: actions/setup-python@v7
+        if: inputs.python
+        with:
+          python-version: ${{ inputs.python }}
+          cache: pip
+          cache-dependency-path: ${{ inputs.service }}/pyproject.toml
+
+      - uses: dtolnay/rust-toolchain@v1
+        if: inputs.rust
+        with:
+          toolchain: ${{ inputs.rust }}
+          components: clippy, rustfmt
+
+      - uses: Swatinem/rust-cache@v2
+        if: inputs.rust
+        with:
+          workspaces: ${{ inputs.service }}
+
+      - name: Check
+        working-directory: ${{ inputs.service }}
+        run: ${{ inputs.checks }}
+
+      - name: Log in to AWS
+        if: inputs.upload-image && github.ref == 'refs/heads/main'
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ secrets.AWS_REGION }}
+
+      - name: Log in to Amazon ECR
+        if: inputs.upload-image && github.ref == 'refs/heads/main'
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - uses: docker/setup-buildx-action@v4
+        if: inputs.upload-image && github.ref == 'refs/heads/main'
+
+      - name: Build and upload the image
+        if: inputs.upload-image && github.ref == 'refs/heads/main'
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ inputs.image-context }}
+          file: ${{ inputs.service }}/Dockerfile
+          platforms: ${{ inputs.platform }}
+          push: true
+          tags: |
+            ${{ steps.ecr.outputs.registry }}/stream-lines-${{ inputs.service }}:latest
+            ${{ steps.ecr.outputs.registry }}/stream-lines-${{ inputs.service }}:${{ github.sha }}

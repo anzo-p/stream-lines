@@ -2,61 +2,29 @@ name: Ripples CI/CD
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
     paths:
       - "ripples/**"
       - "protocol/protobuf/**"
       - "!**/*.md"
   pull_request:
-    branches:
-      - main
+    branches: [main]
     paths:
       - "ripples/**"
       - "protocol/protobuf/**"
       - ".github/workflows/ci-ripples.yaml"
+      - ".github/workflows/service.yaml"
       - "!**/*.md"
   workflow_dispatch:
 
 jobs:
-  build-and-deploy:
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v2
-
-      - name: Set up Java
-        uses: actions/setup-java@v2
-        with:
-          distribution: "temurin"
-          java-version: "11"
-          architecture: "x64"
-
-      - name: Setup sbt launcher
-        uses: sbt/setup-sbt@v1
-        
-      - name: Test and package
-        run: |
-          cd ripples
-          sbt clean test universal:packageBin
-
-      - name: Setup AWS and ECR
-        if: github.event_name != 'pull_request'
-        id: aws-ecr
-        uses: ./.github/actions/aws-ecr
-        with:
-          awsAccessKeyId: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          awsSecretAccessKey: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          awsRegion: ${{ secrets.AWS_REGION }}
-
-      - name: Build, tag, and push image to Amazon ECR
-        if: github.event_name != 'pull_request'
-        run: |
-          cd ripples
-          docker buildx create --use
-          docker buildx build --platform linux/arm64 -t $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG . --push
-        env:
-          ECR_REGISTRY: ${{ steps.aws-ecr.outputs.registry }}
-          ECR_REPOSITORY: stream-lines-ripples
-          IMAGE_TAG: latest
+  ripples:
+    uses: ./.github/workflows/service.yaml
+    secrets: inherit
+    with:
+      service: ripples
+      java: "11"
+      jvm-build-tool: sbt
+      checks: sbt clean test universal:packageBin
+      upload-image: true
+      image-context: ripples

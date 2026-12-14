@@ -2,91 +2,30 @@ name: Gather CI/CD
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
     paths:
       - "gather/**"
       - "protocol/json-schema/**"
       - "protocol/companies.yaml"
-      - ".github/workflows/ci-gather.yaml"
       - "!**/*.md"
   pull_request:
-    branches:
-      - main
+    branches: [main]
     paths:
       - "gather/**"
       - "protocol/json-schema/**"
       - "protocol/companies.yaml"
       - ".github/workflows/ci-gather.yaml"
+      - ".github/workflows/service.yaml"
       - "!**/*.md"
   workflow_dispatch:
 
 jobs:
-  test:
-    runs-on: ubuntu-latest
-    outputs:
-      gather-changed: ${{ steps.changes.outputs.gather-changed }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Check for Gather or protocol changes
-        id: changes
-        if: github.event_name == 'push'
-        env:
-          REF_CREATED: ${{ github.event.created }}
-          BEFORE: ${{ github.event.before }}
-          AFTER: ${{ github.sha }}
-        run: |
-          if [[ "$REF_CREATED" == "true" ]]; then
-            echo "gather-changed=true" >> "$GITHUB_OUTPUT"
-          else
-            changed_files=$(git diff --name-only "$BEFORE" "$AFTER" -- gather/ protocol/json-schema/ protocol/companies.yaml ':!*.md')
-            if [[ -n "$changed_files" ]]; then
-              echo "gather-changed=true" >> "$GITHUB_OUTPUT"
-            else
-              echo "gather-changed=false" >> "$GITHUB_OUTPUT"
-            fi
-          fi
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-          cache: gradle
-          cache-dependency-path: gather/*.gradle.kts
-
-      - name: Run Gather tests
-        working-directory: gather
-        run: ./gradlew test --no-daemon
-
-  build-and-deploy:
-    needs: test
-    if: github.event_name == 'workflow_dispatch' || needs.test.outputs.gather-changed == 'true'
-    runs-on: ubuntu-24.04-arm
-    
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Setup AWS and ECR
-        id: aws-ecr
-        uses: ./.github/actions/aws-ecr
-        with:
-          awsAccessKeyId: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          awsSecretAccessKey: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          awsRegion: ${{ secrets.AWS_REGION }}
-
-      - name: Build, tag, and push image to Amazon ECR
-        run: |
-          docker buildx create --use
-          docker buildx build \
-            --platform linux/arm64 \
-            -f gather/Dockerfile \
-            -t $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG . \
-            --push
-        env:
-          ECR_REGISTRY: ${{ steps.aws-ecr.outputs.registry }}
-          ECR_REPOSITORY: stream-lines-gather
-          IMAGE_TAG: latest
+  gather:
+    uses: ./.github/workflows/service.yaml
+    secrets: inherit
+    with:
+      service: gather
+      java: "17"
+      jvm-build-tool: gradle
+      checks: ./gradlew test --no-daemon
+      upload-image: true

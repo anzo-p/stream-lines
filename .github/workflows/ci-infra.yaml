@@ -1,0 +1,29 @@
+name: Infra CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "infra/**"
+      - "protocol/json-schema/**"
+      - "!**/*.md"
+  pull_request:
+    branches: [main]
+    paths:
+      - "infra/**"
+      - "protocol/json-schema/**"
+      - ".github/workflows/ci-infra.yaml"
+      - ".github/workflows/service.yaml"
+      - "!**/*.md"
+  workflow_dispatch:
+
+jobs:
+  infra:
+    uses: ./.github/workflows/service.yaml
+    with:
+      service: infra
+      node: "24"
+      checks: |
+        npm ci
+        npm run lint
+        npx tsc --noEmit

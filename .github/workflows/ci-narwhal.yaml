@@ -13,47 +13,19 @@ on:
       - "narwhal/**"
       - "protocol/json-schema/**"
       - ".github/workflows/ci-narwhal.yaml"
+      - ".github/workflows/service.yaml"
       - "!**/*.md"
   workflow_dispatch:
 
 jobs:
-  build-and-deploy:
-    runs-on: ubuntu-24.04-arm
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - name: Test
-        run: |
-          cd narwhal
-          pip install ".[dev]"
-          pytest
-
-      - name: Setup AWS and ECR
-        if: github.event_name != 'pull_request'
-        id: aws-ecr
-        uses: ./.github/actions/aws-ecr
-        with:
-          awsAccessKeyId: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          awsSecretAccessKey: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          awsRegion: ${{ secrets.AWS_REGION }}
-
-      - name: Build, tag, and push image to Amazon ECR
-        if: github.event_name != 'pull_request'
-        run: |
-          cd narwhal
-          docker buildx create --use
-          docker buildx build \
-            --platform linux/arm64 \
-            -t $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG . \
-            --push
-        env:
-          ECR_REGISTRY: ${{ steps.aws-ecr.outputs.registry }}
-          ECR_REPOSITORY: stream-lines-narwhal
-          IMAGE_TAG: latest
+  narwhal:
+    uses: ./.github/workflows/service.yaml
+    secrets: inherit
+    with:
+      service: narwhal
+      python: "3.11"
+      checks: |
+        pip install ".[dev]"
+        pytest
+      upload-image: true
+      image-context: narwhal

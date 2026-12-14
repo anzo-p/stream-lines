@@ -2,64 +2,32 @@ name: Ingest CI/CD
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
     paths:
       - "ingest/**"
       - "protocol/protobuf/**"
       - "!**/*.md"
   pull_request:
-    branches:
-      - main
+    branches: [main]
     paths:
       - "ingest/**"
       - "protocol/protobuf/**"
       - ".github/workflows/ci-ingest.yaml"
+      - ".github/workflows/service.yaml"
       - "!**/*.md"
   workflow_dispatch:
 
 jobs:
-  build-and-push:
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Check out code
-        uses: actions/checkout@v2
-
-      - name: Set up Rust
-        uses: actions-rs/toolchain@v1
-        with:
-          toolchain: stable
-          override: true
-
-      - name: Install Protocol Buffers Compiler
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y protobuf-compiler
-
-      - name: Build and test
-        run: |
-          cd ingest
-          cargo clean
-          cargo build --release
-          cargo test --release
-
-      - name: Setup AWS and ECR
-        if: github.event_name != 'pull_request'
-        id: aws-ecr
-        uses: ./.github/actions/aws-ecr
-        with:
-          awsAccessKeyId: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          awsSecretAccessKey: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          awsRegion: ${{ secrets.AWS_REGION }}
-
-      - name: Build, tag, and push image to Amazon ECR
-        if: github.event_name != 'pull_request'
-        run: |
-          cd ingest
-          docker build -t $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG .
-          docker push $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
-        env:
-          ECR_REGISTRY: ${{ steps.aws-ecr.outputs.registry }}
-          ECR_REPOSITORY: stream-lines-ingest
-          IMAGE_TAG: latest
+  ingest:
+    uses: ./.github/workflows/service.yaml
+    secrets: inherit
+    with:
+      service: ingest
+      rust: "1.80"
+      checks: |
+        sudo apt-get update
+        sudo apt-get install -y protobuf-compiler
+        cargo test --locked
+      upload-image: true
+      image-context: ingest
+      platform: linux/amd64
