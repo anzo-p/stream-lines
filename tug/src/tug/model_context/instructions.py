@@ -14,7 +14,8 @@ SQL_RULES = (
     "For dated queries, use literal TIMESTAMP or DATE bounds on the timestamp in the WHERE clause "
     "of each SELECT that reads a table, including scans inside CTEs. Include the start date and use "
     "the day after the last date as the exclusive upper bound. Tug adds the partition filters.\n"
-    "To report values for the latest row, select them from that same row."
+    "To report values for the latest row, select them from that same row. "
+    "When a report depends on how recent the data is, read the latest timestamp from the table."
 )
 
 EXAMPLES = "Adapt the tickers, the dates and the metrics to the question."

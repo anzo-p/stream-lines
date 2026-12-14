@@ -49,8 +49,8 @@ class PromptScreeningTests(unittest.TestCase):
 
         settings = {
             "AWS_REGION": "eu-north-1",
-            "BEDROCK_MODEL_ID": "fixture-model",
-            "TUG_BEDROCK_MODELS": "{}",
+            "TUG_BEDROCK_MODELS": '{"fixture": {"model_id": "fixture-model"}}',
+            "TUG_DEFAULT_MODEL": "fixture",
             "TUG_ATHENA_WORKGROUP": "fixture",
             "TUG_PROMPT_INJECTION_THRESHOLD": threshold,
             **environment,
@@ -176,6 +176,7 @@ class PromptScreeningTests(unittest.TestCase):
         client = self.client(
             TUG_BEDROCK_MODELS=json.dumps(
                 {
+                    "fixture": {"model_id": "fixture-model", "temperature": 0},
                     "sonnet": {"model_id": "fixture-sonnet", "max_tokens": 8192},
                     "gpt": {"model_id": "fixture-gpt", "max_tokens": 4096},
                 }
@@ -219,7 +220,8 @@ class PromptScreeningTests(unittest.TestCase):
         )
         with self.assertLogs("tug.invocations", level="INFO"):
             response = self.client(
-                TUG_BEDROCK_MODELS='{"sonnet":{"model_id":"fixture-sonnet"}}'
+                TUG_BEDROCK_MODELS='{"sonnet":{"model_id":"fixture-sonnet"}}',
+                TUG_DEFAULT_MODEL="sonnet",
             ).post(
                 "/invocations",
                 json={"prompt": PROMPT, "model": "sonnet"},

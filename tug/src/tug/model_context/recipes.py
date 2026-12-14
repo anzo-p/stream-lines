@@ -21,11 +21,14 @@ class Recipe:
 
 RECIPES = (
     Recipe(
-        "Latest regular-session 30-minute bar of one ticker: its UTC start time, close and VWAP",
+        "Latest regular-session 30-minute bar of one ticker: its UTC start time, close and VWAP. "
+        "The latest session can be days ago, so read the last ten days, not only today. Only when "
+        "the question names a past date, use that date and the day after it as the bounds",
         {"prices": PRICES},
         """SELECT market_timestamp, closing_price, volume_weighted_avg_price
 FROM {prices}
-WHERE ticker = 'NVDA' AND regular_trading_hours = true AND market_timestamp >= DATE '{recent}'
+WHERE ticker = 'NVDA' AND regular_trading_hours = true
+  AND market_timestamp >= DATE '{recent}' AND market_timestamp < DATE '{day_after_end}'
 ORDER BY market_timestamp DESC
 LIMIT 1""",
     ),
@@ -83,7 +86,8 @@ ORDER BY new_york_date""",
     ),
     Recipe(
         "Returns of all tickers from the first close to the last close in the dates, ranked. To "
-        "include the first day's own move, start from the session before it",
+        "include the first day's own move, start from the session before it. The index works the "
+        "same way in its own table",
         {"daily": DAILY},
         """SELECT ticker, 100.0 * (MAX_BY(price_change_close, market_timestamp)
     / MIN_BY(price_change_close, market_timestamp) - 1) AS return_pct,
@@ -95,19 +99,73 @@ ORDER BY return_pct DESC
 LIMIT 10""",
     ),
     Recipe(
-        "Biggest gainers of the latest session, against the index",
-        {"daily": DAILY, "index": INDEX},
-        """WITH latest AS (
-  SELECT MAX(market_timestamp) AS session_date FROM {index} WHERE market_timestamp >= DATE '{recent}'
+        "Daily close-to-close returns of one ticker: their number, average and sample standard "
+        "deviation (volatility). The first day only gives the close that the next one starts from",
+        {"daily": DAILY},
+        """WITH returns AS (
+  SELECT market_timestamp, 100.0 * (price_change_close
+    / LAG(price_change_close) OVER (ORDER BY market_timestamp) - 1) AS return_pct
+  FROM {daily}
+  WHERE ticker = 'NVDA'
+    AND market_timestamp >= DATE '{start}' AND market_timestamp < DATE '{end}'
 )
-SELECT d.ticker, d.company, d.market_timestamp AS session_date,
-  100.0 * (d.price_change_avg / d.prev_price_change_avg - 1) AS change_pct,
-  100.0 * (i.price_change_avg / i.prev_price_change_avg - 1) AS index_change_pct
-FROM {daily} d
-JOIN {index} i ON i.market_timestamp = d.market_timestamp
-JOIN latest ON latest.session_date = d.market_timestamp
-WHERE d.market_timestamp >= DATE '{recent}' AND i.market_timestamp >= DATE '{recent}'
-ORDER BY change_pct DESC
+SELECT COUNT(return_pct) AS returns, AVG(return_pct) AS avg_return_pct,
+  STDDEV_SAMP(return_pct) AS stddev_pct,
+  MIN(market_timestamp) AS from_close_of, MAX(market_timestamp) AS to_close_of
+FROM returns""",
+    ),
+    Recipe(
+        "Biggest gainers of the latest session from close to close, against the index. LAG needs the "
+        "previous session, so for a given day also read the ten days before it, and filter the day "
+        "only in the outer SELECT",
+        {"daily": DAILY, "index": INDEX},
+        """WITH changes AS (
+  SELECT ticker, company, market_timestamp, 100.0 * (price_change_close / LAG(price_change_close)
+    OVER (PARTITION BY ticker ORDER BY market_timestamp) - 1) AS change_pct
+  FROM {daily}
+  WHERE market_timestamp >= DATE '{recent}' AND market_timestamp < DATE '{day_after_end}'
+), index_changes AS (
+  SELECT market_timestamp, 100.0 * (price_change_close / LAG(price_change_close)
+    OVER (ORDER BY market_timestamp) - 1) AS change_pct
+  FROM {index}
+  WHERE market_timestamp >= DATE '{recent}' AND market_timestamp < DATE '{day_after_end}'
+)
+SELECT c.ticker, c.company, c.market_timestamp AS session_date, c.change_pct,
+  i.change_pct AS index_change_pct
+FROM changes c
+JOIN index_changes i ON i.market_timestamp = c.market_timestamp
+WHERE c.market_timestamp = (SELECT MAX(market_timestamp) FROM index_changes)
+  AND c.change_pct IS NOT NULL
+ORDER BY c.change_pct DESC
+LIMIT 10""",
+    ),
+    Recipe(
+        "Which companies drove the index over the dates: each one's contribution in percentage "
+        "points, and the index's own change, which all contributions add up to. It goes from "
+        "average price to average price, as the index itself does. For the biggest drags, order "
+        "ascending",
+        {"daily": DAILY, "index": INDEX},
+        """WITH members AS (
+  SELECT ticker, company, market_timestamp, price_change_avg / prev_price_change_avg - 1 AS change,
+    COUNT(*) OVER (PARTITION BY market_timestamp) AS members
+  FROM {daily}
+  WHERE market_timestamp >= DATE '{start}' AND market_timestamp < DATE '{end}'
+    AND price_change_avg <> prev_price_change_avg
+), index_days AS (
+  SELECT market_timestamp, prev_price_change_avg AS index_before,
+    FIRST_VALUE(prev_price_change_avg) OVER (ORDER BY market_timestamp) AS index_start,
+    100.0 * (MAX_BY(price_change_avg, market_timestamp) OVER ()
+      / MIN_BY(prev_price_change_avg, market_timestamp) OVER () - 1) AS index_change_pct
+  FROM {index}
+  WHERE market_timestamp >= DATE '{start}' AND market_timestamp < DATE '{end}'
+)
+SELECT m.ticker, m.company,
+  SUM(100.0 * i.index_before * m.change / m.members / i.index_start) AS contribution_pct_points,
+  MAX(i.index_change_pct) AS index_change_pct
+FROM members m
+JOIN index_days i ON i.market_timestamp = m.market_timestamp
+GROUP BY m.ticker, m.company
+ORDER BY contribution_pct_points DESC
 LIMIT 10""",
     ),
 )

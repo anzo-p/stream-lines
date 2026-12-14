@@ -2,7 +2,7 @@ import logging
 import unittest
 from time import monotonic
 from typing import Any, cast
-from unittest.mock import MagicMock, Mock
+from unittest.mock import MagicMock, Mock, patch
 
 from botocore.exceptions import ClientError
 from fixtures import bars_catalog, published_glue
@@ -340,6 +340,35 @@ class QueryLimitsTests(unittest.TestCase):
         self.assertNotIn("error", results_by_id["tool-sql"]["content"][0]["json"])
         self.assertEqual(results_by_id["tool-python"]["content"][0]["json"]["output"], "Result: 40")
 
+    def test_a_throttled_model_call_is_retried(self) -> None:
+        throttled = ClientError({"Error": {"Code": "ThrottlingException"}}, "Converse")
+        self.tables.query.return_value = query_result("query-1")
+        answer = {
+            "stopReason": "end_turn",
+            "output": {"message": {"content": [{"text": "40 bars."}]}},
+        }
+        self.client.converse.side_effect = [throttled, throttled, tool_turn("query"), answer]
+
+        with patch("tug.aws.bedrock.sleep") as sleep:
+            outcome, _ = self.answer(max_query_attempts=2, max_model_turns=3)
+
+        self.assertEqual(outcome, "answered")
+        self.assertEqual(sleep.call_count, 2)
+
+    def test_a_throttled_model_call_is_not_retried_past_the_deadline(self) -> None:
+        self.client.converse.side_effect = ClientError(
+            {"Error": {"Code": "ThrottlingException"}}, "Converse"
+        )
+        conversation = Bedrock(self.client).start_conversation(
+            "Question", "Instructions", [], model=BedrockModel("fixture")
+        )
+
+        with patch("tug.aws.bedrock.sleep") as sleep, self.assertRaises(ClientError):
+            conversation.next_turn(monotonic() + 0.5)
+
+        sleep.assert_not_called()
+        self.client.converse.assert_called_once()
+
     def test_python_stops_the_session_after_an_aws_error(self) -> None:
         aws = Mock()
         aws.start_code_interpreter_session.return_value = {"sessionId": "session1"}
@@ -351,3 +380,32 @@ class QueryLimitsTests(unittest.TestCase):
             result = interpreter.run("print(1)", {}, monotonic() + 10, self.invocation)
         self.assertIn("error", result)
         aws.stop_code_interpreter_session.assert_called_once()
+
+    def test_sql_that_athena_cannot_parse_goes_back_to_the_model(self) -> None:
+        def refuse(code: str) -> ClientError:
+            response = {
+                "Error": {"Code": "InvalidRequestException", "Message": "line 1:25: mismatched"},
+                "AthenaErrorCode": code,
+            }
+            return ClientError(cast(Any, response), "StartQueryExecution")
+
+        client = Mock()
+        athena = Athena(client, workgroup="test", logger=logging.getLogger("test"))
+
+        def execute() -> dict[str, Any]:
+            return athena.execute(
+                f"SELECT {client.start_query_execution.call_count}",
+                monotonic() + 10,
+                Invocation(),
+                database="markets",
+                catalog="AwsDataCatalog",
+                max_rows=10,
+                max_result_bytes=1000,
+            )
+
+        client.start_query_execution.side_effect = refuse("MALFORMED_QUERY")
+        with self.assertRaisesRegex(ValueError, "line 1:25: mismatched"):
+            execute()
+        client.start_query_execution.side_effect = refuse("INVALID_INPUT")
+        with self.assertRaises(ClientError):
+            execute()

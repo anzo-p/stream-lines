@@ -93,18 +93,29 @@ class ModelContextTests(unittest.TestCase):
         for table in catalog.tables:
             section = context.split(f"## {catalog.database}.{table.name}\n")[1].split("\n\n")[0]
             self.assertIn(f"Key: {', '.join(table.key)}.", section)
-            self.assertIn("from 2016-01-01 through 2026-01-01.", section)
+            self.assertIn("The oldest starts on 2016-01-01, the newest on 2026-01-01.", section)
+            self.assertIn(table.partition_description, section)
             for source in table.derived_from:
-                self.assertIn(f"Built from {catalog.database}.{source.source}, matching", section)
+                self.assertIn(f"Built from {catalog.database}.{source.source}, joined on", section)
             for column in table.columns:
                 self.assertIn(f"- {column.name} {column.glue_type}: ", context)
         self.assertIn("13 per full session", context)
-        self.assertIn("so prices for the same security can be compared directly", context)
-        self.assertIn("start of a calendar month,", context)
-        self.assertIn("start of a calendar year,", context)
+        self.assertIn("so prices of the same security can be compared directly", context)
+        self.assertIn("one partition per calendar month.", context)
+        self.assertIn("one partition per calendar year.", context)
         self.assertIn("Today's UTC date is 2026-12-14.", context)
         self.assertIn("75 rows per query.", context)
         self.assertIn("up to 8 SQL attempts", context)
+
+    def test_daily_rows_join_30_minute_bars_by_new_york_date(self) -> None:
+        self.assertIn(
+            "joined on securities_daily_change_regular_hours.ticker = "
+            "securities_semi_hourly_prices.ticker "
+            "AND CAST(securities_daily_change_regular_hours.market_timestamp AS DATE) = "
+            "CAST(at_timezone(with_timezone(securities_semi_hourly_prices.market_timestamp, 'UTC'), "
+            "'America/New_York') AS DATE).",
+            self.context(load_catalog()),
+        )
 
     def test_system_context_uses_column_names_instead_of_protocol_properties(self) -> None:
         catalog = load_catalog()

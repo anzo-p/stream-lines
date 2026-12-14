@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 
 from sqlglot import exp, parse
-from sqlglot.errors import ErrorLevel, SqlglotError
+from sqlglot.errors import ErrorLevel, ParseError, SqlglotError
 from sqlglot.optimizer.scope import traverse_scope
 
 from ..catalog import Catalog
@@ -71,4 +71,11 @@ def read_only_sql(
             limit.set("expression", exp.Literal.number(MAX_ROWS))
         return query.sql(dialect="trino", comments=False, unsupported_level=ErrorLevel.RAISE)
     except SqlglotError as error:
-        raise ValueError("Use valid Athena engine 3 SQL.") from error
+        raise ValueError(f"Use valid Athena engine 3 SQL.{_parse_problem(error)}") from error
+
+
+def _parse_problem(error: SqlglotError) -> str:
+    if not isinstance(error, ParseError) or not error.errors:
+        return ""
+    problem = error.errors[0]
+    return f" Line {problem['line']}, column {problem['col']}: {problem['description']}"

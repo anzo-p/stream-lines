@@ -10,7 +10,12 @@ from ..deadline import require_time_remaining
 from ..invocation import Invocation
 
 QUERY_TIMEOUT = 30
+MALFORMED_QUERY = "MALFORMED_QUERY"
 TERMINAL_QUERY_STATES = {"SUCCEEDED", "FAILED", "CANCELLED"}
+
+
+class MalformedQuery(ValueError):
+    """Athena refused to start the query because it cannot parse the SQL."""
 
 
 class Athena:
@@ -32,11 +37,17 @@ class Athena:
     ) -> dict[str, Any]:
         require_time_remaining(deadline)
         invocation.submit_sql(sql)
-        execution_id = self.client.start_query_execution(
-            QueryString=sql,
-            QueryExecutionContext={"Catalog": catalog, "Database": database},
-            WorkGroup=self.workgroup,
-        )["QueryExecutionId"]
+        try:
+            execution_id = self.client.start_query_execution(
+                QueryString=sql,
+                QueryExecutionContext={"Catalog": catalog, "Database": database},
+                WorkGroup=self.workgroup,
+            )["QueryExecutionId"]
+        except ClientError as error:
+            if error.response.get("AthenaErrorCode") != MALFORMED_QUERY:
+                raise
+            reason = error.response.get("Error", {}).get("Message", MALFORMED_QUERY)
+            raise MalformedQuery(f"Athena cannot parse the SQL: {reason[:1000]}") from error
         invocation.record_query(execution_id)
         poll_deadline = min(deadline, monotonic() + QUERY_TIMEOUT)
         status: dict[str, Any] = {}

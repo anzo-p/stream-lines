@@ -2,14 +2,15 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:stream-lines:market-data:price-aggregate:v1",
   "title": "Security Price Aggregate",
-  "description": "This is an aggregation of all trades that took place for the given ticker during one aggregation window. The dataset that uses this schema defines the window length (aggregationPeriod) and how marketTimestamp identifies the window. Prices are adjusted for splits, reverse splits and spin-offs, but not for dividends, so prices for the same security can be compared directly over time. After such an event, the prices for that ticker will have to be reloaded from start.",
+  "$comment": "The dataset that uses this schema defines the window length (aggregationPeriod) and how marketTimestamp identifies the window. After a split, reverse split or spin-off, reload the ticker's prices from the start.",
+  "description": "All trades of one security during one aggregation window. Prices are adjusted for splits, reverse splits and spin-offs, but not for dividends, so prices of the same security can be compared directly over time, and returns leave dividends out.",
   "type": "object",
   "properties": {
     "marketTimestamp": {
       "type": "string",
       "format": "date-time",
       "pattern": "(Z|\\+00:00)$",
-      "description": "Market timestamp as a UTC RFC 3339 instant."
+      "description": "Market time in UTC."
     },
     "ticker": {
       "type": "string",

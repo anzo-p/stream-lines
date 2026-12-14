@@ -29,6 +29,7 @@ def bars_catalog() -> Catalog:
         key=("market_timestamp", "ticker"),
         partition_key="partition_start",
         partition_period=PartitionPeriod.parse("P1M"),
+        partition_description="UTC date on which the partition starts.",
         columns=columns,
         timestamp_semantics="UTC start of the window.",
         session_semantics="New York session date.",

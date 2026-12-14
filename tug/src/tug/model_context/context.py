@@ -6,7 +6,7 @@ from datetime import date, datetime, timezone
 from typing import Any
 
 from . import instructions
-from .catalog import Catalog, Table
+from .catalog import Catalog, Derivation, Table
 from .partitions import Partitions
 from .recipes import example_queries
 from .tools import RUN_PYTHON_TOOL
@@ -62,8 +62,8 @@ def _describe(
     if table.regular_hours_semantics:
         lines.append(f"Regular trading hours: {table.regular_hours_semantics}")
     lines.extend(
-        f"Built from {catalog.database}.{source.source}, matching "
-        f"{', '.join(f'{own} = {other}' for own, other in source.on)}: {source.description}"
+        f"Built from {catalog.database}.{source.source}, joined on {_join(table, source)}. "
+        f"{source.description}"
         for source in table.derived_from
     )
 
@@ -78,10 +78,24 @@ def _describe(
         lines.append("Columns:")
         lines.extend(f"- {c.name} {c.glue_type}: {c.description}" for c in table.columns)
     lines.append(
-        f"Partition key: {table.partition_key} string, the YYYY-MM-DD start of a {span}, "
-        f"from {partitions.first} through {partitions.latest}."
+        f"Partition key: {table.partition_key} string, YYYY-MM-DD, one partition per {span}. "
+        f"The oldest starts on {partitions.first}, the newest on {partitions.latest}. "
+        f"{table.partition_description}"
     )
     return _with_column_names("\n".join(lines), catalog, table)
+
+
+def _join(table: Table, derivation: Derivation) -> str:
+    """The join condition in SQL."""
+    own, source = table.name, derivation.source
+    return " AND ".join(
+        [f"{own}.{column} = {source}.{other}" for column, other in derivation.on]
+        + [
+            f"CAST({own}.{column} AS DATE) = CAST(at_timezone(with_timezone("
+            f"{source}.{other}, 'UTC'), 'America/New_York') AS DATE)"
+            for column, other in derivation.on_new_york_date
+        ]
+    )
 
 
 def _with_column_names(text: str, catalog: Catalog, table: Table) -> str:

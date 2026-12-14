@@ -60,6 +60,14 @@ QUESTIONS = (
         GROUP BY ticker HAVING count(*) = 2 ORDER BY change DESC LIMIT 3""",
     ),
     Question(
+        "biggest-gainers",
+        "Which three tickers gained the most on 2026-12-11, from the previous regular-session close "
+        f"to that day's close? List them from highest to lowest with their gains. {SIGNED}",
+        f"""{SESSIONS} SELECT ticker, 100 * (arg_max(close, day) / arg_min(close, day) - 1) AS change
+        FROM sessions WHERE day IN ('2026-12-10', '2026-12-11')
+        GROUP BY ticker HAVING count(*) = 2 ORDER BY change DESC LIMIT 3""",
+    ),
+    Question(
         "average-daily-range",
         "Which three tickers had the highest average daily regular-session range, as a percentage "
         "of the day's open, from 2026-11-02 through 2026-11-30? List them from highest to lowest "
@@ -92,6 +100,27 @@ QUESTIONS = (
           / arg_min(price_change_close, market_timestamp) - 1)
         FROM index_daily WHERE timezone('UTC', market_timestamp)::DATE
           IN ('2026-09-30', '2026-10-30')""",
+    ),
+    Question(
+        "index-drivers",
+        "Which three companies pulled the index down the most in regular hours from 2026-11-16 "
+        "through 2026-11-30? List their tickers from the biggest drag to the smallest, with their "
+        f"contributions in percentage points of the index's change. {SIGNED}",
+        """WITH members AS (
+          SELECT ticker, market_timestamp, prev_price_change_avg AS before, price_change_avg AS after,
+            count(*) OVER (PARTITION BY market_timestamp) AS members
+          FROM securities_daily WHERE price_change_avg <> prev_price_change_avg
+            AND timezone('UTC', market_timestamp)::DATE BETWEEN '2026-11-16' AND '2026-11-30'
+        ), days AS (
+          SELECT market_timestamp, prev_price_change_avg AS before,
+            first(prev_price_change_avg) OVER (ORDER BY market_timestamp) AS start
+          FROM index_daily
+          WHERE timezone('UTC', market_timestamp)::DATE BETWEEN '2026-11-16' AND '2026-11-30'
+        )
+        SELECT ticker, sum(100 * days.before / start * (after / members.before - 1) / members)
+          AS contribution
+        FROM members JOIN days USING (market_timestamp)
+        GROUP BY ticker ORDER BY contribution LIMIT 3""",
     ),
     Question(
         "volatility",

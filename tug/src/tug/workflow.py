@@ -202,7 +202,7 @@ class MarketDataWorkflow:
         try:
             result = self._execute_athena_tool(tool, published, deadline, invocation)
         except ValueError as error:
-            state.last_failure = f"Tug rejected the generated SQL. {error}"
+            state.last_failure = f"The generated SQL was rejected. {error}"
             self.logger.warning(
                 "Rejected generated Athena SQL (request_id=%s)", invocation.request_id
             )
@@ -246,7 +246,7 @@ class MarketDataWorkflow:
             elif sql_exhausted:
                 instruction = PYTHON_AFTER_SQL_LIMIT
             with invocation.measure("bedrock"):
-                turn = conversation.next_turn(instruction=instruction)
+                turn = conversation.next_turn(deadline, instruction=instruction)
                 invocation.record_stop_reason(turn.stop_reason)
             require_time_remaining(deadline)
             if not turn.needs_tools:

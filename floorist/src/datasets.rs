@@ -593,7 +593,7 @@ mod tests {
         assert!(
             dataset
                 .description
-                .starts_with("One scheduled 30-minute aggregate per security.")
+                .starts_with("One scheduled 30-minute aggregate per security,")
         );
         let timestamp_note = dataset_note(SEMI_HOURLY_PRICES, "timestampSemantics");
         assert!(dataset.columns[0].comment.ends_with(&timestamp_note));

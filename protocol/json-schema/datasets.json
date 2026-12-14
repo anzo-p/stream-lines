@@ -3,19 +3,19 @@
     "securities-semi-hourly-prices": {
       "schema": "price-aggregate.v1.schema.json",
       "aggregationPeriod": "PT30M",
-      "grain": "One scheduled 30-minute aggregate per security.",
+      "grain": "One scheduled 30-minute aggregate per security, from its trades on all US exchanges.",
       "timestampSemantics": "UTC instant at the start of the aggregation window.",
       "key": [
         "marketTimestamp",
         "ticker"
       ],
-      "sessionSemantics": "The session date is the America/New_York date of marketTimestamp, which is assumed as the timezone for New York Stock Exchange (NYSE). Regular-hours windows start from 09:30 to 15:30 New York time, 13 per full session, or to 12:30 on early-close days, when the session closes at 13:00, and always fall on the session's UTC date. Extended-hours windows start from 04:00 to 19:30 New York time; in winter (EST) those from 19:00 fall on the next UTC date.",
-      "coverageSemantics": "A window has a row only if the security traded in it. Weekends, market holidays and windows without trades have no rows, rather than zero values.",
+      "sessionSemantics": "The session date is the America/New_York date of marketTimestamp. Regular hours, holidays and early closes follow the New York Stock Exchange (NYSE). Regular-hours windows start from 09:30 to 15:30 New York time, 13 per full session, or to 12:30 on early-close days, when the session closes at 13:00, and always fall on the session's UTC date. The closing auction prints at the close, in the first window after regular hours, so the last regular close is the last trade before it and can differ slightly from the official close, and regular-hours trading value leaves the auction out. Extended-hours windows start from 04:00 to 19:30 New York time; in winter (EST) those from 19:00 fall on the next UTC date. Overnight windows exist since Sunday 2026-12-06 and start from 21:00 to 03:30 New York time, from Sunday evening to Friday morning. They are not regular hours, and before that date there are only a few stray ones.",
+      "coverageSemantics": "A window has a row only if the security traded in it. Windows without trades have no rows, rather than zero values. Weekends and market holidays have no rows in regular hours; overnight trading starts on Sunday evening.",
       "influx": {
         "measurement": "securities-semi-hourly-bars-raw",
         "mapping": "price-aggregate-v1"
       },
-      "regularTradingHoursSemantics": "Classified by whether regular trading hours are open at the start of the aggregation window.",
+      "regularTradingHoursSemantics": "True for windows that start in regular trading hours. False for pre-market, after-hours and overnight windows.",
       "athena": {
         "catalog": "AwsDataCatalog",
         "catalogService": "AWS Glue",
@@ -107,7 +107,7 @@
             "name": "partition_start",
             "glueType": "string",
             "format": "yyyy-MM-dd",
-            "description": "UTC date of the start of the published partition, supplied by the catalog projection."
+            "description": "UTC date on which the partition starts. It says nothing about the last date with data: new rows are added to the end of the newest partition, so a partition whose period contains the current date is still open and holds the days published so far."
           }
         ]
       }
@@ -125,22 +125,24 @@
     "securities-daily-change-regular-hours": {
       "schema": "price-change.v1.schema.json",
       "aggregationPeriod": "P1D",
-      "grain": "One daily index-normalized price change per index member security.",
+      "grain": "One row per index member security and day: its prices as cumulative change since the start of the index.",
       "timestampSemantics": "UTC midnight at the start of the index date.",
       "regularTradingHoursSemantics": "Regular trading hours only.",
       "key": [
         "marketTimestamp",
         "ticker"
       ],
-      "sessionSemantics": "The index date is the New York session date. Its row covers the regular session, 09:30 to 16:00 New York time, or to 13:00 on early-close days.",
+      "sessionSemantics": "The index date is the New York session date. Its row covers the regular session, 09:30 to 16:00 New York time, or to 13:00 on early-close days. The closing auction is not included.",
       "coverageSemantics": "One row per security and session date on which it traded in regular hours. Weekends, market holidays and days without trades have no rows.",
       "derivedFrom": {
         "securities-semi-hourly-prices": {
           "on": [
-            "ticker",
+            "ticker"
+          ],
+          "onNewYorkDate": [
             "marketTimestamp"
           ],
-          "description": "Each row rolls up the same ticker's regular-hours windows of the session date, 13 on a full session, and index-normalizes them: open from the first window, close from the last, high and low from the extremes, average price from the VWAPs weighted by share volume and trading value from the sum. Match marketTimestamp by session date."
+          "description": "Each row rolls up the same ticker's regular-hours windows of the session date, 13 on a full session, and turns them into cumulative change since the start of the index: open from the first window, close from the last, high and low from the extremes, average price from the VWAPs weighted by share volume and trading value from the sum. Match the index date with the New York date of the window, not marketTimestamp with marketTimestamp: the index date is a UTC midnight, which is still the evening before in New York."
         }
       },
       "influx": {
@@ -245,7 +247,7 @@
             "name": "partition_start",
             "glueType": "string",
             "format": "yyyy-MM-dd",
-            "description": "UTC date of the start of the published partition, supplied by the catalog projection."
+            "description": "UTC date on which the partition starts. It says nothing about the last date with data: new rows are added to the end of the newest partition, so a partition whose period contains the current date is still open and holds the days published so far."
           }
         ]
       }
@@ -253,22 +255,24 @@
     "securities-daily-change-extended-hours": {
       "schema": "price-change.v1.schema.json",
       "aggregationPeriod": "P1D",
-      "grain": "One daily index-normalized price change per index member security.",
+      "grain": "One row per index member security and day: its prices as cumulative change since the start of the index.",
       "timestampSemantics": "UTC midnight at the start of the index date.",
       "regularTradingHoursSemantics": "Includes extended trading hours.",
       "key": [
         "marketTimestamp",
         "ticker"
       ],
-      "sessionSemantics": "The index date is the New York calendar date. Its row covers every 30-minute window of that date, including pre-market and after-hours trading.",
+      "sessionSemantics": "The index date is the New York calendar date. Its row covers every 30-minute window of that date, including pre-market, after-hours and overnight trading. Overnight windows on a Sunday evening are in no row.",
       "coverageSemantics": "One row per security and New York date on which it traded. Weekends, market holidays and days without trades have no rows.",
       "derivedFrom": {
         "securities-semi-hourly-prices": {
           "on": [
-            "ticker",
+            "ticker"
+          ],
+          "onNewYorkDate": [
             "marketTimestamp"
           ],
-          "description": "Each row rolls up the same ticker's windows of the New York date, regular and extended hours, and index-normalizes them: open from the first window, close from the last, high and low from the extremes, average price from the VWAPs weighted by share volume and trading value from the sum. Match marketTimestamp by New York date."
+          "description": "Each row rolls up the same ticker's windows of the New York date, regular and extended hours, and turns them into cumulative change since the start of the index: open from the first window, close from the last, high and low from the extremes, average price from the VWAPs weighted by share volume and trading value from the sum. Match the index date with the New York date of the window, not marketTimestamp with marketTimestamp: the index date is a UTC midnight, which is still the evening before in New York."
         }
       },
       "influx": {
@@ -279,21 +283,21 @@
     "index-daily-change-regular-hours": {
       "schema": "price-change.v1.schema.json",
       "aggregationPeriod": "P1D",
-      "grain": "One daily value of the equally weighted index, rebalanced daily: each day it moves by the mean change of its members. Ticker and company are INDEX.",
+      "grain": "One row per day for this project's own index of the securities in these datasets. It is equally weighted and rebalanced daily: each day it moves by the mean change of its members. It follows the broad market only loosely, and is not the S&P 500 or a copy of it. Its purpose is to trace its development back to the companies behind it. Ticker and company are INDEX.",
       "timestampSemantics": "UTC midnight at the start of the index date.",
       "regularTradingHoursSemantics": "Regular trading hours only.",
       "key": [
         "marketTimestamp",
         "ticker"
       ],
-      "sessionSemantics": "The index date is the New York session date. Its row covers the regular session, 09:30 to 16:00 New York time, or to 13:00 on early-close days.",
+      "sessionSemantics": "The index date is the New York session date. Its row covers the regular session, 09:30 to 16:00 New York time, or to 13:00 on early-close days. The closing auction is not included.",
       "coverageSemantics": "One row per session date on which any member traded in regular hours. Weekends and market holidays have no rows.",
       "derivedFrom": {
         "securities-daily-change-regular-hours": {
           "on": [
             "marketTimestamp"
           ],
-          "description": "Each price field is the previous index value times the mean over the same date's member rows of that field / prevPriceChangeAvg, so every member weighs the same. A member counts from its second day. totalTradingValue is the sum over all member rows."
+          "description": "Each price field is the previous index value times the mean over the same date's member rows of that field / prevPriceChangeAvg, so every member weighs the same. A member counts from its second day; on its first, priceChangeAvg equals prevPriceChangeAvg. A member's contribution to the index's move of a day, in index points, is the index's prevPriceChangeAvg * (priceChangeAvg / prevPriceChangeAvg - 1) / the number of members that count. The contributions add up to the index's priceChangeAvg - prevPriceChangeAvg, and those of several days can be summed. totalTradingValue is the sum over all member rows."
         }
       },
       "influx": {
@@ -398,7 +402,7 @@
             "name": "partition_start",
             "glueType": "string",
             "format": "yyyy-MM-dd",
-            "description": "UTC date of the start of the published partition, supplied by the catalog projection."
+            "description": "UTC date on which the partition starts. It says nothing about the last date with data: new rows are added to the end of the newest partition, so a partition whose period contains the current date is still open and holds the days published so far."
           }
         ]
       }
@@ -406,21 +410,21 @@
     "index-daily-change-extended-hours": {
       "schema": "price-change.v1.schema.json",
       "aggregationPeriod": "P1D",
-      "grain": "One daily value of the equally weighted index, rebalanced daily: each day it moves by the mean change of its members. Ticker and company are INDEX.",
+      "grain": "One row per day for this project's own index of the securities in these datasets. It is equally weighted and rebalanced daily: each day it moves by the mean change of its members. It follows the broad market only loosely, and is not the S&P 500 or a copy of it. Its purpose is to trace its development back to the companies behind it. Ticker and company are INDEX.",
       "timestampSemantics": "UTC midnight at the start of the index date.",
       "regularTradingHoursSemantics": "Includes extended trading hours.",
       "key": [
         "marketTimestamp",
         "ticker"
       ],
-      "sessionSemantics": "The index date is the New York calendar date. Its row covers every 30-minute window of that date, including pre-market and after-hours trading.",
+      "sessionSemantics": "The index date is the New York calendar date. Its row covers every 30-minute window of that date, including pre-market, after-hours and overnight trading. Overnight windows on a Sunday evening are in no row.",
       "coverageSemantics": "One row per New York date on which any member traded. Weekends and market holidays have no rows.",
       "derivedFrom": {
         "securities-daily-change-extended-hours": {
           "on": [
             "marketTimestamp"
           ],
-          "description": "Each price field is the previous index value times the mean over the same date's member rows of that field / prevPriceChangeAvg, so every member weighs the same. A member counts from its second day. totalTradingValue is the sum over all member rows."
+          "description": "Each price field is the previous index value times the mean over the same date's member rows of that field / prevPriceChangeAvg, so every member weighs the same. A member counts from its second day; on its first, priceChangeAvg equals prevPriceChangeAvg. A member's contribution to the index's move of a day, in index points, is the index's prevPriceChangeAvg * (priceChangeAvg / prevPriceChangeAvg - 1) / the number of members that count. The contributions add up to the index's priceChangeAvg - prevPriceChangeAvg, and those of several days can be summed. totalTradingValue is the sum over all member rows."
         }
       },
       "influx": {

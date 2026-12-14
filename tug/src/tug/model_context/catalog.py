@@ -36,6 +36,8 @@ class Derivation:
     source: str
     # Pairs of (column, source column) that identify the matching rows.
     on: tuple[tuple[str, str], ...]
+    # Pairs where the date in column equals the New York date of the source column.
+    on_new_york_date: tuple[tuple[str, str], ...]
     description: str
 
 
@@ -51,6 +53,7 @@ class Table:
     key: tuple[str, ...]
     partition_key: str
     partition_period: PartitionPeriod
+    partition_description: str
     columns: tuple[Column, ...]
     timestamp_semantics: str
     session_semantics: str
@@ -230,6 +233,9 @@ def _table(
         key=key,
         partition_key=partition_key,
         partition_period=period,
+        partition_description=_text(
+            partition.get("description"), f"{where} partition key description"
+        ),
         columns=tuple(columns),
         timestamp_semantics=_text(dataset.get("timestampSemantics"), f"{where} timestampSemantics"),
         session_semantics=_text(dataset.get("sessionSemantics"), f"{where} sessionSemantics"),
@@ -258,27 +264,36 @@ def _with_derivations(
             # Tug cannot query a source without an athena section.
             continue
         spec = _object(spec, f"{where} {source_id}")
-        on = []
-        for property_name in _list(spec.get("on"), f"{where} {source_id} on"):
-            pair = tuple(
-                next((c.name for c in side.columns if c.property == property_name), None)
-                for side in (table, source)
-            )
-            if None in pair:
-                raise CatalogError(
-                    f"{where} {source_id} joins on {property_name}, which a side lacks"
-                )
-            on.append((str(pair[0]), str(pair[1])))
-        if not on:
+        on, on_new_york_date = (
+            _column_pairs(spec.get(field, []), table, source, f"{where} {source_id} {field}")
+            for field in ("on", "onNewYorkDate")
+        )
+        if not on and not on_new_york_date:
             raise CatalogError(f"{where} {source_id} must join on at least one property")
         derivations.append(
             Derivation(
                 source=source.name,
-                on=tuple(on),
+                on=on,
+                on_new_york_date=on_new_york_date,
                 description=_text(spec.get("description"), f"{where} {source_id} description"),
             )
         )
     return replace(table, derived_from=tuple(derivations))
+
+
+def _column_pairs(
+    properties: object, table: Table, source: Table, where: str
+) -> tuple[tuple[str, str], ...]:
+    pairs = []
+    for property_name in _list(properties, where):
+        pair = tuple(
+            next((c.name for c in side.columns if c.property == property_name), None)
+            for side in (table, source)
+        )
+        if None in pair:
+            raise CatalogError(f"{where} joins on {property_name}, which a side lacks")
+        pairs.append((str(pair[0]), str(pair[1])))
+    return tuple(pairs)
 
 
 def _object(value: object, what: str) -> Mapping[str, Any]:

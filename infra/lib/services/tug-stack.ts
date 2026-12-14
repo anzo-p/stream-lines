@@ -29,7 +29,6 @@ export class TugStack extends cdk.NestedStack {
       allProtocolDatasetsGlueTables,
       workgroupName
     } = props;
-    const modelId = 'amazon.nova-lite-v1:0';
     const modelProfiles = {
       astra: { model_id: 'global.openai.gpt-6.2-astra', max_tokens: 8192 },
       ergo: { model_id: 'global.amazon.ergo-1.0', max_tokens: 16_384 },
@@ -38,6 +37,7 @@ export class TugStack extends cdk.NestedStack {
       opus: { model_id: 'eu.anthropic.claude-opus-5-5', max_tokens: 8192 },
       sonnet: { model_id: 'eu.anthropic.claude-sonnet-5-5', max_tokens: 8192 }
     };
+    const defaultModel: keyof typeof modelProfiles = 'ergo';
     const runtimeName = 'tug_market_data';
     const interpreter = new agentcore.CfnCodeInterpreterCustom(this, 'CodeInterpreter', {
       name: 'tug_market_data_python',
@@ -127,17 +127,6 @@ export class TugStack extends cdk.NestedStack {
     });
 
     const statements: iam.PolicyStatementProps[] = [
-      {
-        actions: ['bedrock:InvokeModel'],
-        resources: [
-          this.formatArn({
-            service: 'bedrock',
-            account: '',
-            resource: 'foundation-model',
-            resourceName: modelId
-          })
-        ]
-      },
       ...profileStatements,
       {
         actions: [
@@ -207,10 +196,10 @@ export class TugStack extends cdk.NestedStack {
       roleArn: role.roleArn,
       environmentVariables: {
         AWS_REGION: this.region,
-        BEDROCK_MODEL_ID: modelId,
         TUG_ATHENA_WORKGROUP: workgroupName,
         TUG_BEDROCK_MODELS: JSON.stringify(modelProfiles),
         TUG_CODE_INTERPRETER_ID: interpreter.attrCodeInterpreterId,
+        TUG_DEFAULT_MODEL: defaultModel,
         TUG_MAX_MODEL_TURNS: process.env.TUG_MAX_MODEL_TURNS ?? '14',
         TUG_MAX_QUERY_ATTEMPTS: process.env.TUG_MAX_QUERY_ATTEMPTS ?? '12',
         TUG_PROMPT_INJECTION_THRESHOLD: process.env.TUG_PROMPT_INJECTION_THRESHOLD ?? '0.6'

@@ -16,9 +16,13 @@ python3 -m venv .venv
 python -m pip install -e .
 ```
 
-Configure AWS credentials and set `AWS_REGION`, `BEDROCK_MODEL_ID` and `TUG_ATHENA_WORKGROUP`. Then start the Flask development server.
+Configure AWS credentials and set the variables below. `TUG_BEDROCK_MODELS` holds the models a request can name, and `TUG_DEFAULT_MODEL` is the one used when it names none. `infra/lib/services/tug-stack.ts` has the deployed ones.
 
 ```sh
+export AWS_REGION=eu-north-1
+export TUG_ATHENA_WORKGROUP=athenaWorkGroup
+export TUG_BEDROCK_MODELS='{"ergo": {"model_id": "global.amazon.ergo-1.0", "max_tokens": 16384}}'
+export TUG_DEFAULT_MODEL=ergo
 python -m flask --app tug.app run --port 8080
 ```
 

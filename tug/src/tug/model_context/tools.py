@@ -19,7 +19,11 @@ def market_data_tools(
     tools = (
         {
             "name": QUERY_ATHENA_TOOL,
-            "description": f"Run one read-only Athena SQL query over the market-data tables: {tables}.",
+            "description": (
+                f"Run one read-only Athena SQL query over the market-data tables: {tables}. "
+                "Returns columns, rows in column order, a query_id and truncated, which is true "
+                "when rows were cut off. Every value is a string or null, also numbers and dates."
+            ),
             "inputSchema": QUERY_ATHENA_INPUT,
             "outputSchema": QUERY_ATHENA_OUTPUT,
         },

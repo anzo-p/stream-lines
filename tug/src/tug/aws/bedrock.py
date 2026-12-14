@@ -2,11 +2,15 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from random import uniform
+from time import monotonic, sleep
 from typing import Any
 
 from botocore.exceptions import ClientError
 
 _TOOL_USE = "tool_use"
+_BUSY = {"ThrottlingException", "ServiceUnavailableException"}
+_LONGEST_WAITS_WHEN_BUSY = (2, 4, 8, 16, 16)
 
 
 @dataclass(frozen=True)
@@ -75,7 +79,7 @@ class _Conversation:
         self._tool_config = tool_config(tools)
         self._messages: list[dict[str, Any]] = [{"role": "user", "content": [{"text": prompt}]}]
 
-    def next_turn(self, *, instruction: str | None = None) -> ModelTurn:
+    def next_turn(self, deadline: float, *, instruction: str | None = None) -> ModelTurn:
         messages = self._messages.copy()
         if instruction is not None:
             # This user message has yet to be sent. Keep the signed prefix intact.
@@ -84,15 +88,9 @@ class _Conversation:
                 "content": [*messages[-1]["content"], {"text": instruction}],
             }
         try:
-            response = self._client.converse(
-                modelId=self._model_id,
-                system=self._system,
-                messages=messages,
-                toolConfig=self._tool_config,
-                inferenceConfig=self._inference_config,
-            )
+            response = self._converse(messages, deadline)
         except ClientError as error:
-            code = error.response.get("Error", {}).get("Code")
+            code = _error_code(error)
             if code in {"AccessDeniedException", "ResourceNotFoundException"}:
                 raise ModelUnavailable(code) from error
             raise
@@ -117,6 +115,28 @@ class _Conversation:
         text = "\n".join(block["text"] for block in message["content"] if "text" in block)
         return ModelTurn(stop_reason, text=text)
 
+    def _converse(self, messages: list[dict[str, Any]], deadline: float) -> dict[str, Any]:
+        waits = iter(_LONGEST_WAITS_WHEN_BUSY)
+        while True:
+            try:
+                response: dict[str, Any] = self._client.converse(
+                    modelId=self._model_id,
+                    system=self._system,
+                    messages=messages,
+                    toolConfig=self._tool_config,
+                    inferenceConfig=self._inference_config,
+                )
+                return response
+            except ClientError as error:
+                longest = next(waits, None)
+                if _error_code(error) not in _BUSY or longest is None:
+                    raise
+                # Random, so that requests throttled together do not all return together.
+                wait = uniform(longest / 2, longest)
+                if monotonic() + wait >= deadline:
+                    raise
+                sleep(wait)
+
     def add_tool_results(self, results: Sequence[tuple[str, dict[str, Any]]]) -> None:
         self._messages.append(
             {
@@ -124,6 +144,10 @@ class _Conversation:
                 "content": [tool_result(call_id, result) for call_id, result in results],
             }
         )
+
+
+def _error_code(error: ClientError) -> str | None:
+    return error.response.get("Error", {}).get("Code")
 
 
 def tool_config(tools: Sequence[dict[str, Any]]) -> dict[str, Any]:

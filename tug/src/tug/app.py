@@ -35,9 +35,9 @@ def create_app() -> Flask:
     )
     models = {
         alias: BedrockModel(**config)
-        for alias, config in json.loads(os.environ.get("TUG_BEDROCK_MODELS", "{}")).items()
+        for alias, config in json.loads(os.environ["TUG_BEDROCK_MODELS"]).items()
     }
-    models["default"] = BedrockModel(os.environ["BEDROCK_MODEL_ID"], temperature=0)
+    models["default"] = models[os.environ["TUG_DEFAULT_MODEL"]]
     guardrails = Guardrails(
         boto3.client(
             "bedrock-runtime",

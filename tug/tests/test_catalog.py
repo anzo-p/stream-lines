@@ -55,13 +55,17 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(len(prices.columns), 10)
         self.assertEqual(prices.derived_from, ())
         self.assertEqual(
-            catalog.dataset(SECURITIES_DAILY).derived_from[0].on,
-            (("ticker", "ticker"), ("market_timestamp", "market_timestamp")),
+            catalog.dataset(SECURITIES_DAILY).derived_from[0].on, (("ticker", "ticker"),)
+        )
+        self.assertEqual(
+            catalog.dataset(SECURITIES_DAILY).derived_from[0].on_new_york_date,
+            (("market_timestamp", "market_timestamp"),),
         )
         derivation = catalog.dataset(INDEX_DAILY).derived_from[0]
         self.assertIsInstance(derivation, Derivation)
         self.assertEqual(derivation.source, "securities_daily_change_regular_hours")
         self.assertEqual(derivation.on, (("market_timestamp", "market_timestamp"),))
+        self.assertEqual(derivation.on_new_york_date, ())
 
     def rejects(
         self, change: Callable[[dict[str, Any], dict[str, Any]], None], message: str

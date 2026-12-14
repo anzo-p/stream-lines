@@ -92,16 +92,23 @@ def main() -> None:
         results.extend(answered)
         for result in answered:
             print(
-                f"{'ok  ' if not result['problems'] else 'FAIL'} {model:8} {result['question']:22} "
+                f"{_verdict(result)} {model:8} {result['question']:22} "
                 f"{result['elapsed_ms'] / 1000:5.1f}s {result['sql_query_attempts']} sql  "
                 f"{'; '.join(result['problems'])}"
             )
-        right = sum(not result["problems"] for result in answered)
-        print(f"{model}: {right} of {len(answered)} right\n")
+        replies = [result for result in answered if result["answer"] is not None]
+        right = sum(not result["problems"] for result in replies)
+        print(f"{model}: {right} of {len(replies)} right, {len(answered) - len(replies)} failed\n")
 
     file = OUTPUT / f"{datetime.now():%Y-%m-%dT%H%M%S}.json"
     file.write_text(json.dumps(results, indent=2))
     print(f"Answers: {file}")
+
+
+def _verdict(result: dict[str, Any]) -> str:
+    if result["answer"] is None:
+        return "ERR "
+    return "FAIL" if result["problems"] else "ok  "
 
 
 def _sql(athena: Any, query_id: str) -> str:

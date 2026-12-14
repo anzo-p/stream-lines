@@ -2,24 +2,25 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:stream-lines:market-data:price-change:v1",
   "title": "Security Price Change",
-  "description": "Daily prices of one security, or of the index itself, normalized to an equally weighted index. A member joins on its first day with trades: its prices are divided by its VWAP that day and multiplied by the index value at that time. This factor stays fixed, so ratios and returns between one security's rows equal those of its actual prices, while the levels are not prices in currency. Members are never removed. The index is rebalanced daily, so every member weighs the same in each day's index change. The dataset entry defines whether extended trading hours are included.",
+  "$comment": "A member's prices are divided by its VWAP on its first day with trades and multiplied by the index value at that time. That factor stays fixed. The dataset that uses this schema defines whether the rows are securities or the index, and whether extended trading hours are included.",
+  "description": "Cumulative price change since the start of the index, as a multiple of the index's starting value 1.0 on 2016-01-04: 1.25 means 25% above the start, so 100 * (value - 1) is the percentage change since the start. The values are neither prices in currency nor the change of a single day. For the percentage change between two days, use 100 * (later value / earlier value - 1). For a security this equals the return of its actual prices. A security that first traded after the start joined at the index value of that day, so its values continue from there and only its own later returns can be read from them. Members are never removed. The index is rebalanced daily, so every member weighs the same in each day's index change.",
   "type": "object",
   "properties": {
     "marketTimestamp": {
       "type": "string",
       "format": "date-time",
       "pattern": "(Z|\\+00:00)$",
-      "description": "Market timestamp as a UTC RFC 3339 instant."
+      "description": "Market time in UTC."
     },
     "ticker": {
       "type": "string",
       "minLength": 1,
-      "description": "Security ticker symbol, or INDEX for the index row."
+      "description": "Security ticker symbol. Always INDEX in the index datasets, and never in the securities datasets."
     },
     "company": {
       "type": "string",
       "minLength": 1,
-      "description": "Company name associated with the ticker, or INDEX for the index row."
+      "description": "Company name associated with the ticker. Always INDEX in the index datasets."
     },
     "regularTradingHours": {
       "type": "boolean",
@@ -27,31 +28,31 @@
     },
     "priceChangeOpen": {
       "type": "number",
-      "description": "Index-normalized opening price of the day."
+      "description": "Cumulative change since the start of the index at the day's opening price, as a multiple."
     },
     "priceChangeClose": {
       "type": "number",
-      "description": "Index-normalized closing price of the day."
+      "description": "Cumulative change since the start of the index at the day's closing price, as a multiple. Compare it between days for close-to-close returns."
     },
     "priceChangeHigh": {
       "type": "number",
-      "description": "Index-normalized highest price of the day."
+      "description": "Cumulative change since the start of the index at the day's highest price, as a multiple."
     },
     "priceChangeLow": {
       "type": "number",
-      "description": "Index-normalized lowest price of the day."
+      "description": "Cumulative change since the start of the index at the day's lowest price, as a multiple."
     },
     "priceChangeAvg": {
       "type": "number",
-      "description": "Index-normalized volume-weighted average price of the day, from its 30-minute VWAPs weighted by share volume. For the index row this is the index value."
+      "description": "Cumulative change since the start of the index at the day's volume-weighted average price, as a multiple. Not the close. In the index datasets, the index value that the next day continues from."
     },
     "prevPriceChangeAvg": {
       "type": "number",
-      "description": "priceChangeAvg of the same security on its previous day with trades; on the day it joined, that day's own. For the index row, the previous index value, so priceChangeAvg / prevPriceChangeAvg - 1 is the day's index change."
+      "description": "priceChangeAvg of the previous day with trades, or the day's own on a security's first day. It is not the previous close, so do not use it for close-to-close returns. In the index datasets, the previous index value."
     },
     "totalTradingValue": {
       "type": "number",
-      "description": "Traded notional for the day in quote currency, summed over its 30-minute windows. For the index row, the sum over its members."
+      "description": "Traded notional for the day in quote currency, summed over its 30-minute windows. In the index datasets, the sum over the members."
     }
   },
   "required": [

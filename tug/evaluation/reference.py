@@ -16,6 +16,7 @@ from .questions import Question
 FIRST_PARTITION = "2026-01-01"
 VIEWS = {
     "prices": "securities-semi-hourly-prices",
+    "securities_daily": "securities-daily-change-regular-hours",
     "index_daily": "index-daily-change-regular-hours",
 }
 
