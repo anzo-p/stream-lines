@@ -1,0 +1,31 @@
+name: Tug CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "tug/**"
+      - "protocol/json-schema/**"
+      - "!**/*.md"
+  pull_request:
+    branches: [main]
+    paths:
+      - "tug/**"
+      - "protocol/json-schema/**"
+      - ".github/workflows/ci-tug.yaml"
+      - ".github/workflows/service.yaml"
+      - "!**/*.md"
+  workflow_dispatch:
+
+jobs:
+  tug:
+    uses: ./.github/workflows/service.yaml
+    with:
+      service: tug
+      python: "3.12"
+      checks: |
+        pip install -e ".[dev]"
+        ruff check .
+        ruff format --check .
+        mypy
+        python -m unittest discover -s tests

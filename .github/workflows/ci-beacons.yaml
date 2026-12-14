@@ -1,0 +1,33 @@
+name: Beacons CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "beacons/**"
+      - "protocol/json-schema/**"
+      - "protocol/companies.yaml"
+      - "!**/*.md"
+  pull_request:
+    branches: [main]
+    paths:
+      - "beacons/**"
+      - "protocol/json-schema/**"
+      - "protocol/companies.yaml"
+      - ".github/workflows/ci-beacons.yaml"
+      - ".github/workflows/service.yaml"
+      - "!**/*.md"
+  workflow_dispatch:
+
+jobs:
+  beacons:
+    uses: ./.github/workflows/service.yaml
+    with:
+      service: beacons
+      python: "3.11"
+      checks: |
+        pip install -e ".[dev]"
+        ruff check .
+        ruff format --check .
+        mypy
+        pytest
