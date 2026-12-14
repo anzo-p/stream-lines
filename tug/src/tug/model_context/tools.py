@@ -2,8 +2,6 @@ from typing import Any
 
 from .catalog import Catalog
 from .schemas import (
-    LATEST_VWAP_INPUT,
-    LATEST_VWAP_OUTPUT,
     QUERY_ATHENA_INPUT,
     QUERY_ATHENA_OUTPUT,
     RUN_PYTHON_INPUT,
@@ -11,7 +9,6 @@ from .schemas import (
 )
 
 QUERY_ATHENA_TOOL = "query_athena"
-LATEST_VWAP_TOOL = "latest_regular_bar_vwap"
 RUN_PYTHON_TOOL = "run_python"
 
 
@@ -25,16 +22,6 @@ def market_data_tools(
             "description": f"Run one read-only Athena SQL query over the market-data tables: {tables}.",
             "inputSchema": QUERY_ATHENA_INPUT,
             "outputSchema": QUERY_ATHENA_OUTPUT,
-        },
-        {
-            "name": LATEST_VWAP_TOOL,
-            "description": (
-                "Return the latest regular-session 30-minute bar's VWAP and UTC start time for one ticker. "
-                "Use this tool by itself for a single ticker's latest closing-bar VWAP and time, "
-                "including requests for end-of-day VWAP and the time of the bar."
-            ),
-            "inputSchema": LATEST_VWAP_INPUT,
-            "outputSchema": LATEST_VWAP_OUTPUT,
         },
     )
     if not python_enabled:

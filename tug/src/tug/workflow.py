@@ -19,7 +19,6 @@ from .model_context.publication import published_partitions
 from .model_context.sql.guard import MAX_ROWS
 from .model_context.sql.tables import AthenaTables
 from .model_context.tools import (
-    LATEST_VWAP_TOOL,
     QUERY_ATHENA_TOOL,
     RUN_PYTHON_TOOL,
     market_data_tools,
@@ -92,10 +91,6 @@ class MarketDataWorkflow:
     ) -> dict[str, Any]:
         execute = partial(self.athena.execute, deadline=deadline, invocation=invocation)
         with invocation.measure("athena"):
-            if tool.name == LATEST_VWAP_TOOL:
-                return self.tables.latest_regular_bar_vwap(
-                    tool.arguments.get("ticker"), published, execute=execute
-                )
             return self.tables.query(
                 tool.arguments.get("sql"), execute=execute, published=published
             )
@@ -116,10 +111,7 @@ class MarketDataWorkflow:
             if tool.name == RUN_PYTHON_TOOL and self.interpreter is not None:
                 python_calls.append(tool)
                 continue
-            if (
-                tool.name in (QUERY_ATHENA_TOOL, LATEST_VWAP_TOOL)
-                and state.sql_attempts < self.max_query_attempts
-            ):
+            if tool.name == QUERY_ATHENA_TOOL and state.sql_attempts < self.max_query_attempts:
                 result = self._run_query(tool, state, published, deadline, invocation)
             else:
                 result = {"error": unavailable}
@@ -136,47 +128,6 @@ class MarketDataWorkflow:
                 result = {"error": unavailable}
             results.append((tool.id, result))
         return results
-
-    def _latest_vwap(
-        self,
-        tool: ToolCall,
-        published: Mapping[str, Partitions],
-        deadline: float,
-        invocation: Invocation,
-    ) -> tuple[str, dict[str, Any]]:
-        try:
-            result = self._execute_athena_tool(tool, published, deadline, invocation)
-        except ValueError as error:
-            return "no_evidence", {"answer": str(error), "query_ids": []}
-        if "error" in result:
-            failure = self._query_failure(result, invocation)
-            return "no_evidence", {
-                "answer": f"I couldn't verify an answer. {failure}",
-                "query_ids": [],
-            }
-
-        query_ids = [result["query_id"]]
-        status = result["status"]
-        ticker = result["ticker"]
-        if status == "no_bar":
-            return "no_data", {
-                "answer": f"No regular-session bars were found for {ticker}.",
-                "query_ids": query_ids,
-            }
-
-        timestamp = result["bar_start_utc"]
-        bar = f"The latest regular-session 30-minute bar for {ticker} started at {timestamp} UTC."
-        if status == "missing_vwap":
-            return "no_data", {"answer": f"{bar} Its VWAP is missing.", "query_ids": query_ids}
-        if status == "conflicting_vwap":
-            return "ambiguous_data", {
-                "answer": f"{bar} The source returned conflicting VWAPs.",
-                "query_ids": query_ids,
-            }
-        return "answered", {
-            "answer": f"{bar} Its VWAP was {result['vwap']}.",
-            "query_ids": query_ids,
-        }
 
     def _prompt_is_allowed(self, prompt: str, deadline: float, invocation: Invocation) -> bool:
         require_time_remaining(deadline)
@@ -251,18 +202,16 @@ class MarketDataWorkflow:
         try:
             result = self._execute_athena_tool(tool, published, deadline, invocation)
         except ValueError as error:
-            state.last_failure = str(error)
-            if tool.name == QUERY_ATHENA_TOOL:
-                state.last_failure = f"Tug rejected the generated SQL. {error}"
-                self.logger.warning(
-                    "Rejected generated Athena SQL (request_id=%s)", invocation.request_id
-                )
+            state.last_failure = f"Tug rejected the generated SQL. {error}"
+            self.logger.warning(
+                "Rejected generated Athena SQL (request_id=%s)", invocation.request_id
+            )
             return {"error": str(error)}
 
         query_id = result["query_id"]
         if "error" in result:
             state.last_failure = self._query_failure(result, invocation)
-        elif tool.name == LATEST_VWAP_TOOL or result["rows"]:
+        elif result["rows"]:
             state.evidence[query_id] = result
         else:
             state.empty_query_ids.append(query_id)
@@ -316,10 +265,9 @@ class MarketDataWorkflow:
 
             if final_turn:
                 break
-            calls = turn.tool_calls
-            if turn_index == 0 and len(calls) == 1 and calls[0].name == LATEST_VWAP_TOOL:
-                return self._latest_vwap(calls[0], published, deadline, invocation)
-            tool_results = self._execute_tool_calls(calls, state, published, deadline, invocation)
+            tool_results = self._execute_tool_calls(
+                turn.tool_calls, state, published, deadline, invocation
+            )
             conversation.add_tool_results(tool_results)
 
         if state.evidence:

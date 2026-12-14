@@ -1,3 +1,6 @@
+"""The system prompt: the tables as protocol/json-schema describes them, the rules and examples."""
+
+import re
 from collections.abc import Mapping, Sequence
 from datetime import date, datetime, timezone
 from typing import Any
@@ -5,7 +8,7 @@ from typing import Any
 from . import instructions
 from .catalog import Catalog, Table
 from .partitions import Partitions
-from .schemas import describe_columns
+from .recipes import example_queries
 from .tools import RUN_PYTHON_TOOL
 
 PERIODS = {"MONTHS": "calendar month", "YEARS": "calendar year"}
@@ -22,33 +25,71 @@ def market_data_context(
     today: date | None = None,
 ) -> str:
     today = today or datetime.now(timezone.utc).date()
-    python_context = (
-        instructions.python_analysis(max_python_attempts)
-        if any(tool["name"] == RUN_PYTHON_TOOL for tool in tools)
-        else ""
+    sections = [instructions.TOOL_SELECTION]
+    if any(tool["name"] == RUN_PYTHON_TOOL for tool in tools):
+        sections.append(instructions.python_analysis(max_python_attempts))
+    sections.append("# Tables")
+    sections.extend(
+        _describe(catalog, table, published[table.name], catalog.tables[:index])
+        for index, table in enumerate(catalog.tables)
     )
-    tables = "".join(
-        _describe(catalog.database, table, published[table.name]) for table in catalog.tables
+    sections.append(f"# Writing SQL\n\nToday's UTC date is {today.isoformat()}.")
+    sections.append(
+        instructions.SQL_RULES.format(max_rows=max_rows, max_query_attempts=max_query_attempts)
     )
-    return (
-        f"{instructions.TOOL_SELECTION}"
-        f"{python_context}"
-        f"The tables are: {tables}"
-        f"{instructions.TIMESTAMPS}"
-        f"Today's UTC date is {today.isoformat()}. {instructions.PARTITION_FILTERS}"
-        f"{instructions.REGULAR_SESSION_METRICS}"
-        f"{instructions.QUERY_AND_ANSWER.format(max_rows=max_rows, max_query_attempts=max_query_attempts)}"
-    )
+    examples = [
+        f"{question}:\n```sql\n{sql}\n```" for question, sql in example_queries(catalog, today)
+    ]
+    if examples:
+        sections.extend([f"# Example queries\n\n{instructions.EXAMPLES}", *examples])
+    sections.append(f"# Answering\n\n{instructions.ANSWER}")
+    return "\n\n".join(sections)
 
 
-def _describe(database: str, table: Table, partitions: Partitions) -> str:
-    columns = [(column.name, column.glue_type) for column in table.columns]
-    columns.append((table.partition_key, "string"))
+def _describe(
+    catalog: Catalog, table: Table, partitions: Partitions, earlier: Sequence[Table]
+) -> str:
     period = partitions.period
     span = PERIODS.get(period.unit, f"{period.length} days")
-    return (
-        f"{database}.{table.name}, with columns {describe_columns(columns)}. {table.grain} "
-        f"{table.timestamp}: {table.timestamp_semantics} "
-        f"The published {table.partition_key} keys are YYYY-MM-DD strings from {partitions.first} "
-        f"through {partitions.latest}, one per {span}. "
+    lines = [
+        f"## {catalog.database}.{table.name}",
+        table.grain,
+        f"Key: {', '.join(table.key)}.",
+        f"{table.timestamp}: {table.timestamp_semantics}",
+        f"Sessions: {table.session_semantics}",
+        f"Coverage: {table.coverage_semantics}",
+    ]
+    if table.regular_hours_semantics:
+        lines.append(f"Regular trading hours: {table.regular_hours_semantics}")
+    lines.extend(
+        f"Built from {catalog.database}.{source.source}, matching "
+        f"{', '.join(f'{own} = {other}' for own, other in source.on)}: {source.description}"
+        for source in table.derived_from
     )
+
+    twin = next(
+        (t for t in earlier if (t.description, t.columns) == (table.description, table.columns)),
+        None,
+    )
+    if twin:
+        lines.append(f"Meaning and columns: the same as {catalog.database}.{twin.name}.")
+    else:
+        lines.append(f"Meaning: {table.description}")
+        lines.append("Columns:")
+        lines.extend(f"- {c.name} {c.glue_type}: {c.description}" for c in table.columns)
+    lines.append(
+        f"Partition key: {table.partition_key} string, the YYYY-MM-DD start of a {span}, "
+        f"from {partitions.first} through {partitions.latest}."
+    )
+    return _with_column_names("\n".join(lines), catalog, table)
+
+
+def _with_column_names(text: str, catalog: Catalog, table: Table) -> str:
+    """The protocol writes about properties, such as marketTimestamp. SQL needs their columns."""
+    names = {
+        column.property: column.name
+        for described in (*catalog.tables, table)
+        for column in described.columns
+    }
+    words = "|".join(sorted(map(re.escape, names), key=len, reverse=True))
+    return re.sub(rf"\b(?:{words})\b", lambda match: names[match[0]], text)

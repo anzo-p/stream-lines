@@ -198,7 +198,7 @@ class PartitionTests(unittest.TestCase):
         )
         first_call, second_call = bedrock_client.converse.call_args_list
         self.assertIn(
-            "market_timestamp timestamp, ticker string, partition_start string",
+            "- ticker string: Security ticker symbol.",
             first_call.kwargs["system"][0]["text"],
         )
         self.assertEqual(first_call.kwargs["modelId"], "fixture")

@@ -1,5 +1,3 @@
-from collections.abc import Iterable
-
 QUERY_ATHENA_INPUT = {
     "type": "object",
     "properties": {"sql": {"type": "string"}},
@@ -34,32 +32,6 @@ QUERY_ATHENA_OUTPUT = {
     ],
 }
 
-LATEST_VWAP_INPUT = {
-    "type": "object",
-    "properties": {"ticker": {"type": "string"}},
-    "required": ["ticker"],
-    "additionalProperties": False,
-}
-
-LATEST_VWAP_OUTPUT = {
-    "type": "object",
-    "oneOf": [
-        {
-            "properties": {
-                "ticker": {"type": "string"},
-                "query_id": {"type": "string"},
-                "status": {"enum": ["found", "no_bar", "missing_vwap", "conflicting_vwap"]},
-                "bar_start_utc": {"type": ["string", "null"]},
-                "vwap": {"type": ["string", "null"]},
-            },
-            "required": ["ticker", "query_id", "status", "bar_start_utc", "vwap"],
-            "additionalProperties": False,
-        },
-        _QUERY_ERROR,
-    ],
-}
-
-
 RUN_PYTHON_INPUT = {
     "type": "object",
     "properties": {
@@ -89,7 +61,3 @@ RUN_PYTHON_OUTPUT = {
         },
     ],
 }
-
-
-def describe_columns(columns: Iterable[tuple[str, str]]) -> str:
-    return ", ".join(f"{name} {type_name}" for name, type_name in columns)

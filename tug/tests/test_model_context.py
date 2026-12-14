@@ -1,38 +1,40 @@
 import unittest
+from dataclasses import replace
 from datetime import date
 
 from fixtures import bars_catalog
+from sqlglot import parse_one
+from sqlglot.optimizer.qualify import qualify
 
 from tug.aws.bedrock import tool_config, tool_result
-from tug.model_context.catalog import load_catalog
+from tug.model_context.catalog import Catalog, load_catalog
 from tug.model_context.context import market_data_context
 from tug.model_context.partitions import PartitionPeriod, Partitions
-from tug.model_context.schemas import LATEST_VWAP_OUTPUT, QUERY_ATHENA_OUTPUT, RUN_PYTHON_OUTPUT
+from tug.model_context.recipes import INDEX, RECIPES, example_queries
+from tug.model_context.schemas import QUERY_ATHENA_OUTPUT, RUN_PYTHON_OUTPUT
+from tug.model_context.sql.guard import read_only_sql
 from tug.model_context.tools import (
-    LATEST_VWAP_TOOL,
     QUERY_ATHENA_TOOL,
     RUN_PYTHON_TOOL,
     market_data_tools,
 )
 
+TODAY = date(2026, 12, 14)
+
 
 class ModelContextTests(unittest.TestCase):
     def test_tool_definitions_and_bedrock_envelopes(self) -> None:
         tools = market_data_tools(bars_catalog())
-        self.assertEqual(len(tools), 2)
-        for tool, name, argument in zip(
-            tools, ("query_athena", "latest_regular_bar_vwap"), ("sql", "ticker")
-        ):
-            self.assertEqual(tool["name"], name)
-            self.assertEqual(
-                tool["inputSchema"],
-                {
-                    "type": "object",
-                    "properties": {argument: {"type": "string"}},
-                    "required": [argument],
-                    "additionalProperties": False,
-                },
-            )
+        self.assertEqual([tool["name"] for tool in tools], ["query_athena"])
+        self.assertEqual(
+            tools[0]["inputSchema"],
+            {
+                "type": "object",
+                "properties": {"sql": {"type": "string"}},
+                "required": ["sql"],
+                "additionalProperties": False,
+            },
+        )
         self.assertIn("markets.bars", tools[0]["description"])
         self.assertEqual(
             tool_config(tools),
@@ -65,42 +67,89 @@ class ModelContextTests(unittest.TestCase):
             output_schemas,
             {
                 QUERY_ATHENA_TOOL: QUERY_ATHENA_OUTPUT,
-                LATEST_VWAP_TOOL: LATEST_VWAP_OUTPUT,
                 RUN_PYTHON_TOOL: RUN_PYTHON_OUTPUT,
             },
         )
         for tool in tool_config(tools)["tools"]:
             self.assertNotIn("outputSchema", tool["toolSpec"])
 
-    def test_system_context_describes_every_table_and_its_partitions(self) -> None:
-        catalog = load_catalog()
+    def context(self, catalog: Catalog) -> str:
         published = {
             table.name: Partitions(table.partition_period, date(2016, 1, 1), date(2026, 1, 1))
             for table in catalog.tables
         }
-        context = market_data_context(
+        return market_data_context(
             catalog,
             published,
             tools=market_data_tools(catalog),
             max_rows=75,
             max_query_attempts=8,
-            today=date(2026, 12, 6),
+            today=TODAY,
         )
+
+    def test_system_context_describes_every_table_from_the_protocol(self) -> None:
+        catalog = load_catalog()
+        context = self.context(catalog)
         for table in catalog.tables:
-            self.assertIn(
-                f"{catalog.database}.{table.name}, with columns market_timestamp timestamp", context
-            )
-        self.assertIn(
-            "ticker string, company string, regular_trading_hours boolean, opening_price double",
-            context,
-        )
-        self.assertIn("total_trading_value double, partition_start string.", context)
-        self.assertIn("2016-01-01 through 2026-01-01, one per calendar month.", context)
-        self.assertIn("2016-01-01 through 2026-01-01, one per calendar year.", context)
-        self.assertIn("market_timestamp: UTC midnight at the start of the index date.", context)
-        self.assertIn("Today's UTC date is 2026-12-06.", context)
+            section = context.split(f"## {catalog.database}.{table.name}\n")[1].split("\n\n")[0]
+            self.assertIn(f"Key: {', '.join(table.key)}.", section)
+            self.assertIn("from 2016-01-01 through 2026-01-01.", section)
+            for source in table.derived_from:
+                self.assertIn(f"Built from {catalog.database}.{source.source}, matching", section)
+            for column in table.columns:
+                self.assertIn(f"- {column.name} {column.glue_type}: ", context)
+        self.assertIn("13 per full session", context)
+        self.assertIn("so prices for the same security can be compared directly", context)
+        self.assertIn("start of a calendar month,", context)
+        self.assertIn("start of a calendar year,", context)
+        self.assertIn("Today's UTC date is 2026-12-14.", context)
         self.assertIn("75 rows per query.", context)
         self.assertIn("up to 8 SQL attempts", context)
+
+    def test_system_context_uses_column_names_instead_of_protocol_properties(self) -> None:
+        catalog = load_catalog()
+        context = self.context(catalog)
+        for table in catalog.tables:
+            for column in table.columns:
+                if column.property != column.name:
+                    self.assertNotRegex(context, rf"\b{column.property}\b")
+        self.assertIn("that field / prev_price_change_avg", context)
+
+    def test_tables_that_share_a_schema_describe_their_columns_once(self) -> None:
+        context = self.context(load_catalog())
+        self.assertEqual(context.count("- price_change_avg double:"), 1)
+        self.assertIn("Meaning and columns: the same as", context)
+
+    def test_example_queries_pass_the_sql_guard_and_use_existing_columns(self) -> None:
+        catalog = load_catalog()
+        published = {
+            table.name: Partitions(table.partition_period, date(2016, 1, 1), date(2026, 1, 1))
+            for table in catalog.tables
+        }
+        schema = {
+            catalog.database: {
+                table.name: {column.name: column.glue_type for column in table.columns}
+                for table in catalog.tables
+            }
+        }
+        examples = list(example_queries(catalog, TODAY))
+        self.assertEqual(len(examples), len(RECIPES))
+        for question, sql in examples:
+            with self.subTest(question):
+                self.assertIn(sql, self.context(catalog))
+                self.assertIn("partition_start", read_only_sql(sql, catalog, published))
+                qualify(
+                    parse_one(sql, read="trino"),
+                    schema=schema,
+                    dialect="trino",
+                    validate_qualify_columns=True,
+                )
+
+    def test_example_queries_are_left_out_without_their_tables(self) -> None:
+        catalog = load_catalog()
+        only_index = replace(catalog, tables=(catalog.dataset(INDEX),))
+        self.assertEqual(list(example_queries(only_index, TODAY)), [])
+        self.assertNotIn("# Example queries", self.context(only_index))
 
     def test_python_guidance_follows_the_advertised_tools(self) -> None:
         for python_enabled in (False, True):

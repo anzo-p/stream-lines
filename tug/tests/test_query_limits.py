@@ -1,6 +1,5 @@
 import logging
 import unittest
-from datetime import date
 from time import monotonic
 from typing import Any, cast
 from unittest.mock import MagicMock, Mock
@@ -14,9 +13,8 @@ from tug.aws.code_interpreter import CodeInterpreter
 from tug.aws.guardrails import Guardrails
 from tug.invocation import Invocation
 from tug.model_context.instructions import FINAL_ANSWER, PYTHON_AFTER_SQL_LIMIT
-from tug.model_context.partitions import PartitionPeriod, Partitions
 from tug.model_context.sql.tables import AthenaTables
-from tug.model_context.tools import LATEST_VWAP_TOOL, QUERY_ATHENA_TOOL, RUN_PYTHON_TOOL
+from tug.model_context.tools import QUERY_ATHENA_TOOL, RUN_PYTHON_TOOL
 from tug.workflow import MarketDataWorkflow
 
 
@@ -67,7 +65,6 @@ class QueryLimitsTests(unittest.TestCase):
         max_query_attempts: int,
         max_model_turns: int,
         interpreter: CodeInterpreter | None = None,
-        tables: AthenaTables | None = None,
     ) -> tuple[str, dict[str, Any]]:
         workflow = MarketDataWorkflow(
             athena=cast(Athena, self.athena),
@@ -77,7 +74,7 @@ class QueryLimitsTests(unittest.TestCase):
             guardrail_threshold=0.6,
             max_query_attempts=max_query_attempts,
             max_model_turns=max_model_turns,
-            tables=tables if tables is not None else cast(AthenaTables, self.tables),
+            tables=cast(AthenaTables, self.tables),
             logger=logging.getLogger("test-tug-query-limits"),
             interpreter=interpreter,
         )
@@ -151,121 +148,6 @@ class QueryLimitsTests(unittest.TestCase):
             [f"query {index}" for index in range(4)],
         )
         self.assertEqual(self.client.converse.call_count, 5)
-
-    def test_latest_vwap_fast_path_formats_each_finding_without_another_model_call(self) -> None:
-        tables = AthenaTables(bars_catalog())
-        timestamp = "2026-12-04 20:30:00"
-        bar = f"The latest regular-session 30-minute bar for NVDA started at {timestamp} UTC."
-        cases: tuple[tuple[list[list[str | None]], str, str], ...] = (
-            ([], "no_data", "No regular-session bars were found for NVDA."),
-            ([[timestamp, None, None]], "no_data", f"{bar} Its VWAP is missing."),
-            (
-                [[timestamp, "138.32277", "139.01"]],
-                "ambiguous_data",
-                f"{bar} The source returned conflicting VWAPs.",
-            ),
-            ([[timestamp, "138.32277", "138.32277"]], "answered", f"{bar} Its VWAP was 138.32277."),
-        )
-        for rows, expected_outcome, expected_answer in cases:
-            with self.subTest(outcome=expected_outcome, rows=rows):
-                self.client.converse.reset_mock()
-                self.client.converse.side_effect = [
-                    tools_turn(("vwap", LATEST_VWAP_TOOL, {"ticker": "nvda"}))
-                ]
-                self.athena.execute.return_value = {"rows": rows, "query_id": "vwap-1"}
-                self.invocation = Invocation()
-
-                outcome, reply = self.answer(max_query_attempts=1, max_model_turns=3, tables=tables)
-
-                self.assertEqual(outcome, expected_outcome)
-                self.assertEqual(reply, {"answer": expected_answer, "query_ids": ["vwap-1"]})
-                self.client.converse.assert_called_once()
-
-    def test_latest_vwap_fast_path_preserves_athena_failure_details(self) -> None:
-        tables = AthenaTables(bars_catalog())
-        self.client.converse.side_effect = [
-            tools_turn(("vwap", LATEST_VWAP_TOOL, {"ticker": "NVDA"}))
-        ]
-        self.athena.execute.return_value = {
-            "error": "Source unavailable",
-            "failure_code": "FAILED",
-            "failure_summary": "The Athena query failed.",
-            "query_id": "vwap-1",
-        }
-
-        outcome, reply = self.answer(max_query_attempts=1, max_model_turns=3, tables=tables)
-
-        self.assertEqual(outcome, "no_evidence")
-        self.assertEqual(
-            reply,
-            {
-                "answer": "I couldn't verify an answer. The Athena query failed. Query ID vwap-1.",
-                "query_ids": [],
-            },
-        )
-        self.client.converse.assert_called_once()
-
-    def test_vwap_falls_back_when_latest_partition_is_empty(self) -> None:
-        tables = AthenaTables(bars_catalog())
-        timestamp = "2026-11-30 20:30:00"
-        execute = Mock(
-            side_effect=[
-                {"query_id": "latest", "rows": []},
-                {"query_id": "history", "rows": [[timestamp, "138.32", "138.32"]]},
-            ]
-        )
-
-        published = {
-            "bars": Partitions(PartitionPeriod.parse("P1M"), date(2026, 6, 1), date(2026, 12, 1))
-        }
-        result = tables.latest_regular_bar_vwap("nvda", published, execute=execute)
-
-        self.assertEqual(
-            result,
-            {
-                "status": "found",
-                "ticker": "NVDA",
-                "bar_start_utc": timestamp,
-                "vwap": "138.32",
-                "query_id": "history",
-            },
-        )
-        self.assertIn("partition_start = '2026-12-01'", execute.call_args_list[0].args[0])
-        self.assertNotIn("partition_start", execute.call_args_list[1].args[0])
-
-    def test_latest_vwap_is_available_in_a_later_mixed_tool_batch(self) -> None:
-        tables = AthenaTables(bars_catalog())
-        self.athena.execute.side_effect = [
-            query_result("query-1"),
-            {"query_id": "vwap-1", "rows": [["2026-12-04 20:30:00", "138.32277", "138.32277"]]},
-            query_result("query-2"),
-        ]
-        self.client.converse.side_effect = [
-            tool_turn("SELECT COUNT(*) FROM bars"),
-            tools_turn(
-                ("vwap", LATEST_VWAP_TOOL, {"ticker": "NVDA"}),
-                ("count", QUERY_ATHENA_TOOL, {"sql": "SELECT COUNT(ticker) FROM bars"}),
-            ),
-            {"stopReason": "end_turn", "output": {"message": {"content": [{"text": "Summary."}]}}},
-        ]
-
-        outcome, reply = self.answer(max_query_attempts=3, max_model_turns=5, tables=tables)
-
-        self.assertEqual(outcome, "answered")
-        self.assertEqual(reply["query_ids"], ["query-1", "vwap-1", "query-2"])
-        self.assertEqual(self.invocation.summary(200)["sql_query_attempts"], 3)
-        messages = self.client.converse.call_args.kwargs["messages"]
-        result = messages[-1]["content"][0]["toolResult"]["content"][0]["json"]
-        self.assertEqual(
-            result,
-            {
-                "status": "found",
-                "ticker": "NVDA",
-                "bar_start_utc": "2026-12-04 20:30:00",
-                "vwap": "138.32277",
-                "query_id": "vwap-1",
-            },
-        )
 
     def test_python_can_finish_after_the_sql_budget(self) -> None:
         interpreter = Mock()
