@@ -23,6 +23,7 @@ def create_app() -> Flask:
     aws_config = Config(connect_timeout=3, read_timeout=8, retries={"total_max_attempts": 2})
     athena = Athena(
         boto3.client("athena", region_name=region, config=aws_config),
+        s3=boto3.client("s3", region_name=region, config=aws_config),
         workgroup=os.environ["TUG_ATHENA_WORKGROUP"],
         logger=app.logger,
     )

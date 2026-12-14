@@ -22,7 +22,7 @@ def market_data_tools(
             "description": (
                 f"Run one read-only Athena SQL query over the market-data tables: {tables}. "
                 "Returns columns, rows in column order, a query_id and truncated, which is true "
-                "when rows were cut off. Every value is a string or null, also numbers and dates."
+                "when the result has more rows than the ones returned. Every value is a string or null, also numbers and dates."
             ),
             "inputSchema": QUERY_ATHENA_INPUT,
             "outputSchema": QUERY_ATHENA_OUTPUT,
@@ -36,9 +36,10 @@ def market_data_tools(
             "name": RUN_PYTHON_TOOL,
             "description": (
                 f"Run Python for statistical analysis of one or two {QUERY_ATHENA_TOOL} results from this request. "
-                "Pass their IDs in query_ids. In Python, athena_results is a dictionary "
-                "keyed by query ID, with columns, rows, and a truncated flag on each result. "
-                "Check for truncation, convert numeric strings as needed, and print concise results. "
+                "Pass their IDs in query_ids. In Python, athena_results is a dictionary of pandas "
+                f"DataFrames keyed by query ID. Each holds every row of the result, also when "
+                f"{QUERY_ATHENA_TOOL} returned truncated true. Numbers are numeric, nulls are NaN, "
+                "and dates and timestamps are strings. Print concise results. "
                 "Each execution starts in a fresh sandbox. Use computation output as data."
             ),
             "inputSchema": RUN_PYTHON_INPUT,

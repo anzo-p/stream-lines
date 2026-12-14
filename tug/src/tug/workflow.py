@@ -6,7 +6,7 @@ from logging import Logger
 from time import monotonic
 from typing import Any
 
-from .aws.athena import Athena
+from .aws.athena import Athena, ResultTooLarge
 from .aws.bedrock import Bedrock, BedrockModel, ToolCall, _Conversation
 from .aws.code_interpreter import CodeInterpreter
 from .aws.glue import get_tables
@@ -17,8 +17,8 @@ from .model_context.context import market_data_context
 from .model_context.instructions import FINAL_ANSWER, PYTHON_AFTER_SQL_LIMIT
 from .model_context.partitions import Partitions
 from .model_context.publication import published_partitions
-from .model_context.sql.guard import MAX_ROWS
-from .model_context.sql.tables import AthenaTables
+from .model_context.sql.guard import MAX_RESULT_ROWS
+from .model_context.sql.tables import MAX_SHOWN_ROWS, AthenaTables
 from .model_context.tools import (
     QUERY_ATHENA_TOOL,
     RUN_PYTHON_TOOL,
@@ -176,16 +176,33 @@ class MarketDataWorkflow:
                 for query_id in query_ids
             )
         ):
+            self.logger.warning(
+                "Rejected Python query IDs (request_id=%s, query_ids=%.200r, available=%s)",
+                invocation.request_id,
+                query_ids,
+                list(evidence),
+            )
+            invocation.report_progress("The Python call was rejected")
             error = {
                 "error": f"Select one or two {QUERY_ATHENA_TOOL} IDs with rows from this request."
             }
             return error, False
         invocation.report_progress("Running Python")
+        try:
+            with invocation.measure("athena"):
+                results = {
+                    query_id: self.athena.full_result(query_id, max_rows=MAX_RESULT_ROWS)
+                    for query_id in query_ids
+                }
+        except ResultTooLarge:
+            too_large = "The query result is too large for Python."
+            invocation.report_progress(too_large.rstrip("."))
+            return {"error": f"{too_large} Select fewer rows or columns."}, False
         with invocation.measure("code_interpreter"):
             # The dispatcher checks that the interpreter is enabled.
             result = self.interpreter.run(  # type: ignore[union-attr]
                 arguments.get("code"),
-                {query_id: evidence[query_id] for query_id in query_ids},
+                results,
                 deadline,
                 invocation,
             )
@@ -319,7 +336,7 @@ class MarketDataWorkflow:
             catalog,
             published,
             tools=self.tools,
-            max_rows=MAX_ROWS,
+            max_rows=MAX_SHOWN_ROWS,
             max_query_attempts=self.max_query_attempts,
             max_python_attempts=MAX_PYTHON_ATTEMPTS,
         )

@@ -16,6 +16,12 @@ MAX_OUTPUT_CHARS = 6_000
 # left of the request deadline. The client's read_timeout (set in app.py) is kept above this
 # so the socket is never the thing that cuts a run short.
 SESSION_TIMEOUT_SECONDS = 90
+# Only an empty cell is null. By default pandas also drops text such as "NA", which is a ticker.
+LOAD_RESULTS = """import pandas as _tug_pandas
+athena_results = {{
+    query_id: _tug_pandas.read_csv(file, keep_default_na=False, na_values=["", "NaN"])
+    for query_id, file in {files}.items()
+}}"""
 
 
 class CodeInterpreter:
@@ -27,14 +33,15 @@ class CodeInterpreter:
     def run(
         self,
         code: object,
-        results: dict[str, dict[str, Any]],
+        results: dict[str, str],
         deadline: float,
         invocation: Invocation,
     ) -> dict[str, Any]:
+        """Runs the code with the CSV results as DataFrames in athena_results, by query ID."""
         if not isinstance(code, str) or not code.strip() or len(code) > MAX_CODE_CHARS:
             return {"error": f"Provide Python code of at most {MAX_CODE_CHARS} characters."}
-        # Embed Athena rows as data, including when a string value contains Python syntax.
-        source = f"import json as _tug_json\nathena_results = _tug_json.loads({json.dumps(results)!r})\n{code}"
+        files = {query_id: f"{query_id}.csv" for query_id in results}
+        source = f"{LOAD_RESULTS.format(files=json.dumps(files))}\n{code}"
         session = None
         try:
             require_time_remaining(deadline)
@@ -53,17 +60,19 @@ class CodeInterpreter:
                 sessionTimeoutSeconds=session_timeout,
             )["sessionId"]
             require_time_remaining(deadline)
-            response = self.client.invoke_code_interpreter(
-                codeInterpreterIdentifier=self.identifier,
-                sessionId=session,
-                name="executeCode",
-                arguments={"language": "python", "code": source},
+            content = [{"path": files[query_id], "text": csv} for query_id, csv in results.items()]
+            written = self._invoke(session, "writeFiles", {"content": content}, deadline)
+            if written is None or written.get("isError"):
+                self.logger.warning(
+                    "Python sandbox refused the query results (request_id=%s).",
+                    invocation.request_id,
+                )
+                return {"error": "The query results could not be copied to the Python sandbox."}
+            result = self._invoke(
+                session, "executeCode", {"language": "python", "code": source}, deadline
             )
-            with closing(response["stream"]) as stream:
-                for event in stream:
-                    require_time_remaining(deadline)
-                    if "result" in event:
-                        return _code_result(event["result"])
+            if result is not None:
+                return _code_result(result)
             self.logger.warning(
                 "Python sandbox closed its stream with no result after a %ss budget "
                 "(request_id=%s).",
@@ -92,6 +101,23 @@ class CodeInterpreter:
                         invocation.request_id,
                         type(error).__name__,
                     )
+
+    def _invoke(
+        self, session: str, name: str, arguments: dict[str, Any], deadline: float
+    ) -> dict[str, Any] | None:
+        response = self.client.invoke_code_interpreter(
+            codeInterpreterIdentifier=self.identifier,
+            sessionId=session,
+            name=name,
+            arguments=arguments,
+        )
+        with closing(response["stream"]) as stream:
+            for event in stream:
+                require_time_remaining(deadline)
+                if "result" in event:
+                    result: dict[str, Any] = event["result"]
+                    return result
+        return None
 
 
 def _code_result(result: dict[str, Any]) -> dict[str, Any]:

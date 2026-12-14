@@ -143,7 +143,7 @@ class PartitionTests(unittest.TestCase):
             }
         }
         logger = logging.getLogger("test-tug")
-        athena = Athena(client, workgroup="fixture", logger=logger)
+        athena = Athena(client, s3=Mock(), workgroup="fixture", logger=logger)
         glue = published_glue(bars_catalog())
         bedrock_client = Mock()
         assistant_message = {

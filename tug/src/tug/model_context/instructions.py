@@ -44,7 +44,9 @@ PYTHON_AFTER_SQL_LIMIT = (
 def python_analysis(max_attempts: int | None) -> str:
     guidance = (
         f"Fetch and aggregate data with {QUERY_ATHENA_TOOL} first. "
-        f"Use {RUN_PYTHON_TOOL} for statistical calculations that are impractical in SQL."
+        f"Use {RUN_PYTHON_TOOL} for statistical calculations that are impractical in SQL. "
+        f"It gets every row of a query, also the rows that {QUERY_ATHENA_TOOL} leaves out, so let "
+        "the query select all the rows the calculation needs."
     )
     if max_attempts is not None:
         guidance += f" You have up to {max_attempts} {RUN_PYTHON_TOOL} attempts."

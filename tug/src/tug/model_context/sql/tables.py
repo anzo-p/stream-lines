@@ -5,9 +5,11 @@ from typing import Any
 
 from ..catalog import Catalog
 from ..partitions import Partitions
-from .guard import MAX_ROWS, read_only_sql
+from .guard import read_only_sql
 
-MAX_RESULT_BYTES = 24_000
+# What the model sees of a result. Python gets all of it.
+MAX_SHOWN_ROWS = 100
+MAX_SHOWN_BYTES = 24_000
 
 
 class AthenaTables:
@@ -26,6 +28,6 @@ class AthenaTables:
             validated_sql,
             database=self.catalog.database,
             catalog=self.catalog.catalog,
-            max_rows=MAX_ROWS,
-            max_result_bytes=MAX_RESULT_BYTES,
+            max_shown_rows=MAX_SHOWN_ROWS,
+            max_shown_bytes=MAX_SHOWN_BYTES,
         )

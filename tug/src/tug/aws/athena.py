@@ -1,8 +1,10 @@
 import json
 import re
+from contextlib import closing
 from logging import Logger
 from time import monotonic, sleep
 from typing import Any
+from urllib.parse import urlparse
 
 from botocore.exceptions import BotoCoreError, ClientError
 
@@ -10,6 +12,7 @@ from ..deadline import require_time_remaining
 from ..invocation import Invocation
 
 QUERY_TIMEOUT = 30
+MAX_RESULT_BYTES = 30_000_000
 MALFORMED_QUERY = "MALFORMED_QUERY"
 TERMINAL_QUERY_STATES = {"SUCCEEDED", "FAILED", "CANCELLED"}
 
@@ -18,9 +21,14 @@ class MalformedQuery(ValueError):
     """Athena refused to start the query because it cannot parse the SQL."""
 
 
+class ResultTooLarge(Exception):
+    """The full result is more than Python can get."""
+
+
 class Athena:
-    def __init__(self, client: Any, *, workgroup: str, logger: Logger) -> None:
+    def __init__(self, client: Any, *, s3: Any, workgroup: str, logger: Logger) -> None:
         self.client = client
+        self.s3 = s3
         self.workgroup = workgroup
         self.logger = logger
 
@@ -32,8 +40,8 @@ class Athena:
         *,
         database: str,
         catalog: str,
-        max_rows: int,
-        max_result_bytes: int,
+        max_shown_rows: int,
+        max_shown_bytes: int,
     ) -> dict[str, Any]:
         require_time_remaining(deadline)
         invocation.submit_sql(sql)
@@ -103,16 +111,18 @@ class Athena:
                 "query_id": execution_id,
             }
 
+        # Two more than are shown: the column headings, and a row that tells whether there are more.
         results = self.client.get_query_results(
-            QueryExecutionId=execution_id, MaxResults=max_rows + 1
+            QueryExecutionId=execution_id, MaxResults=max_shown_rows + 2
         )
         require_time_remaining(deadline)
         result_set = results["ResultSet"]
         columns = [column["Name"] for column in result_set["ResultSetMetadata"]["ColumnInfo"]]
         rows = []
-        bytes_left = max_result_bytes - len(json.dumps(columns))
-        truncated = "NextToken" in results
-        for row in result_set["Rows"][1:]:  # Athena's first row contains the column headings.
+        bytes_left = max_shown_bytes - len(json.dumps(columns))
+        found = result_set["Rows"][1:]  # Athena's first row contains the column headings.
+        truncated = len(found) > max_shown_rows
+        for row in found[:max_shown_rows]:
             values = [cell.get("VarCharValue") for cell in row["Data"]]
             bytes_left -= len(json.dumps(values)) + 2
             if bytes_left < 0:
@@ -127,3 +137,17 @@ class Athena:
                 "query_id": execution_id,
             }
         return {"columns": columns, "rows": rows, "truncated": truncated, "query_id": execution_id}
+
+    def full_result(self, query_id: str, *, max_rows: int) -> str:
+        """Every row of a finished query, as the CSV file that Athena wrote to S3."""
+        execution = self.client.get_query_execution(QueryExecutionId=query_id)["QueryExecution"]
+        location = urlparse(execution["ResultConfiguration"]["OutputLocation"])
+        file = self.s3.get_object(Bucket=location.netloc, Key=location.path.lstrip("/"))
+        with closing(file["Body"]) as body:
+            if file["ContentLength"] > MAX_RESULT_BYTES:
+                raise ResultTooLarge
+            csv: str = body.read().decode()
+        # The headings take one line. A result that fills the SQL limit may lack rows.
+        if csv.count("\n") > max_rows:
+            raise ResultTooLarge
+        return csv

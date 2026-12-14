@@ -10,7 +10,7 @@ from ..catalog import Catalog
 from ..partitions import Partitions
 from .partition_filters import Layout, enforce_partition_filters
 
-MAX_ROWS = 100
+MAX_RESULT_ROWS = 500_000
 
 
 def read_only_sql(
@@ -59,7 +59,7 @@ def read_only_sql(
 
         limit = query.args.get("limit")
         if limit is None:
-            query = query.limit(MAX_ROWS)
+            query = query.limit(MAX_RESULT_ROWS)
         elif (
             not isinstance(limit, exp.Limit)
             or not isinstance(limit.expression, exp.Literal)
@@ -67,8 +67,8 @@ def read_only_sql(
             or int(limit.expression.this) < 1
         ):
             raise ValueError("Use LIMIT with a positive integer.")
-        elif int(limit.expression.this) > MAX_ROWS:
-            limit.set("expression", exp.Literal.number(MAX_ROWS))
+        elif int(limit.expression.this) > MAX_RESULT_ROWS:
+            limit.set("expression", exp.Literal.number(MAX_RESULT_ROWS))
         return query.sql(dialect="trino", comments=False, unsupported_level=ErrorLevel.RAISE)
     except SqlglotError as error:
         raise ValueError(f"Use valid Athena engine 3 SQL.{_parse_problem(error)}") from error

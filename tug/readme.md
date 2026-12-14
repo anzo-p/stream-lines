@@ -73,7 +73,10 @@ tool when that variable points to a sandbox and its AWS identity can start,
 invoke, and stop sessions on that interpreter.
 
 Each Python call gets a fresh session and up to two successful Athena results
-from the current request. The sandbox has no execution role or storage mounts.
+from the current request. The model sees at most 100 rows of a result. Python gets
+all of them: Tug copies the CSV file that Athena wrote to S3 into the sandbox, and
+loads it as a pandas DataFrame. A result can have up to 500,000 rows and 30 MB.
+The sandbox has no execution role or storage mounts.
 Tug stops the session after execution and allows up to two Python attempts
 within the request's research limits.
 

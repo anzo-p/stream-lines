@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, Mock, patch
 from botocore.exceptions import ClientError
 from fixtures import bars_catalog, published_glue
 
-from tug.aws.athena import Athena
+from tug.aws.athena import Athena, ResultTooLarge
 from tug.aws.bedrock import Bedrock, BedrockModel
 from tug.aws.code_interpreter import CodeInterpreter
 from tug.aws.guardrails import Guardrails
@@ -54,6 +54,7 @@ class QueryLimitsTests(unittest.TestCase):
         self.invocation = Invocation()
         self.client = Mock()
         self.athena = Mock()
+        self.athena.full_result.return_value = '"count"\n"40"\n'
         self.tables = Mock(catalog=bars_catalog())
         self.glue = published_glue(bars_catalog())
         self.guardrails = Mock()
@@ -226,7 +227,7 @@ class QueryLimitsTests(unittest.TestCase):
 
         aws = Mock()
         aws.start_code_interpreter_session.return_value = {"sessionId": "session1"}
-        streams = [stream_with("Result: 40"), stream_with("Result: 41")]
+        streams = [stream_with(text) for text in ("Written", "Result: 40", "Written", "Result: 41")]
         aws.invoke_code_interpreter.side_effect = [{"stream": stream} for stream in streams]
         interpreter = CodeInterpreter(aws, "interpreter", logging.getLogger("test-tug-python"))
         self.tables.query.return_value = query_result("query-1")
@@ -234,7 +235,7 @@ class QueryLimitsTests(unittest.TestCase):
         call = python_turn["output"]["message"]["content"][0]["toolUse"]
         call.update(
             name="run_python",
-            input={"query_ids": ["query-1"], "code": "print(athena_results['query-1']['rows'])"},
+            input={"query_ids": ["query-1"], "code": "print(athena_results['query-1'])"},
         )
         self.client.converse.side_effect = [
             python_turn,  # Rejected: query-1 doesn't exist yet. Must not spend an attempt.
@@ -260,10 +261,14 @@ class QueryLimitsTests(unittest.TestCase):
         self.assertEqual(aws.stop_code_interpreter_session.call_count, 2)
         for stream in streams:
             stream.close.assert_called_once()
-        request = aws.invoke_code_interpreter.call_args_list[0].kwargs
-        self.assertEqual(request["name"], "executeCode")
-        self.assertEqual(request["arguments"]["language"], "python")
-        self.assertIn('"rows": [["40"]]', request["arguments"]["code"])
+        write, execute = [call.kwargs for call in aws.invoke_code_interpreter.call_args_list[:2]]
+        self.assertEqual(write["name"], "writeFiles")
+        self.assertEqual(
+            write["arguments"], {"content": [{"path": "query-1.csv", "text": '"count"\n"40"\n'}]}
+        )
+        self.assertEqual(execute["name"], "executeCode")
+        self.assertEqual(execute["arguments"]["language"], "python")
+        self.assertIn('{"query-1": "query-1.csv"}', execute["arguments"]["code"])
         first_result = self.client.converse.call_args_list[3].kwargs["messages"][-1]
         self.assertEqual(
             first_result["content"][0]["toolResult"]["content"][0]["json"]["output"],
@@ -284,7 +289,7 @@ class QueryLimitsTests(unittest.TestCase):
         aws = Mock()
         aws.start_code_interpreter_session.return_value = {"sessionId": "session1"}
         stream = MagicMock()
-        stream.__iter__.return_value = iter(
+        stream.__iter__.side_effect = lambda: iter(
             [{"result": {"content": [{"type": "text", "text": "Result: 40"}]}}]
         )
         aws.invoke_code_interpreter.return_value = {"stream": stream}
@@ -304,7 +309,7 @@ class QueryLimitsTests(unittest.TestCase):
                                 "name": "run_python",
                                 "input": {
                                     "query_ids": ["query-1"],
-                                    "code": "print(athena_results['query-1']['rows'])",
+                                    "code": "print(athena_results['query-1'])",
                                 },
                             }
                         },
@@ -414,6 +419,24 @@ class QueryLimitsTests(unittest.TestCase):
         sleep.assert_not_called()
         self.client.converse.assert_called_once()
 
+    def test_a_result_too_large_for_python_goes_back_to_the_model(self) -> None:
+        interpreter = Mock()
+        self.tables.query.return_value = query_result("query-1")
+        self.athena.full_result.side_effect = ResultTooLarge
+        self.client.converse.side_effect = [
+            tool_turn("query"),
+            tools_turn(("python", RUN_PYTHON_TOOL, {"code": "print(1)", "query_ids": ["query-1"]})),
+            {"stopReason": "end_turn", "output": {"message": {"content": [{"text": "40 bars."}]}}},
+        ]
+
+        self.answer(
+            max_query_attempts=4, max_model_turns=4, interpreter=cast(CodeInterpreter, interpreter)
+        )
+
+        interpreter.run.assert_not_called()
+        sent = self.client.converse.call_args.kwargs["messages"][-1]["content"][0]
+        self.assertIn("too large", sent["toolResult"]["content"][0]["json"]["error"])
+
     def test_python_stops_the_session_after_an_aws_error(self) -> None:
         aws = Mock()
         aws.start_code_interpreter_session.return_value = {"sessionId": "session1"}
@@ -435,7 +458,7 @@ class QueryLimitsTests(unittest.TestCase):
             return ClientError(cast(Any, response), "StartQueryExecution")
 
         client = Mock()
-        athena = Athena(client, workgroup="test", logger=logging.getLogger("test"))
+        athena = Athena(client, s3=Mock(), workgroup="test", logger=logging.getLogger("test"))
 
         def execute() -> dict[str, Any]:
             return athena.execute(
@@ -444,8 +467,8 @@ class QueryLimitsTests(unittest.TestCase):
                 Invocation(),
                 database="markets",
                 catalog="AwsDataCatalog",
-                max_rows=10,
-                max_result_bytes=1000,
+                max_shown_rows=10,
+                max_shown_bytes=1000,
             )
 
         client.start_query_execution.side_effect = refuse("MALFORMED_QUERY")
