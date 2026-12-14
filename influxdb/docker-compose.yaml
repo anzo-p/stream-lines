@@ -1,5 +1,3 @@
-version: "3"
-
 services:
   influxdb:
     image: influxdb:2.0
@@ -9,6 +7,29 @@ services:
     volumes:
       - influxdb-data:/var/lib/influxdb2
     env_file: .env
+    healthcheck:
+      test: ["CMD", "influx", "ping"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+  # Creates the buckets that are still missing, and exits.
+  create-buckets:
+    image: influxdb:2.0
+    depends_on:
+      influxdb:
+        condition: service_healthy
+    env_file: .env
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        export INFLUX_HOST=http://influxdb:8086
+        export INFLUX_ORG="$$DOCKER_INFLUXDB_INIT_ORG"
+        export INFLUX_TOKEN="$$DOCKER_INFLUXDB_INIT_ADMIN_TOKEN"
+        existing="$$(influx bucket list --hide-headers | cut -f2)"
+        for bucket in stream-lines-market-data-historical stream-lines-market-data-realtime stream-lines-training-data; do
+          grep -qx "$$bucket" <<< "$$existing" || influx bucket create --name "$$bucket" --retention 0
+        done
 
 volumes:
   influxdb-data:

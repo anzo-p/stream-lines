@@ -1,122 +1,110 @@
-## Installation
+# InfluxDB
 
-Push to own respository and avoid dockerhub throttling. Image contains Botocore which will also be required.
+Keeps the market data, the index and the training data. See the [example queries](queries/example_queries.flux) and [dashboards](dashboards).
 
-```
-docker build -t influxdb-botocore:2.7 .
+## Run locally
 
-aws ecr get-login-password --region <region> | docker login --username AWS --password-stdin <account-no>.dkr.ecr.<aws-region>.amazonaws.com
+Create `.env` with a new password and admin token. This leaves an existing `.env` as it is:
 
-docker tag influxdb-botocore:2.7 <account-no>.dkr.ecr.<region>.amazonaws.com/stream-lines-influxdb:latest
-
-docker push <account-no>.dkr.ecr.<region>.amazonaws.com/stream-lines-influxdb:latest
-```
-
-## Kickstart fully accessible baseline db for local development
-
-From influx CLI
-```
-influx setup \
-  --org <organisation> \
-  --bucket <bucket> \
-  --username <uname> \
-  --password <password> \
-  --token <token> \
-  --retention 0 \
-  --force
+```bash
+[ -e .env ] || (umask 077; cat > .env <<END
+DOCKER_INFLUXDB_INIT_MODE=setup
+DOCKER_INFLUXDB_INIT_USERNAME=stream-lines
+DOCKER_INFLUXDB_INIT_PASSWORD=$(openssl rand -hex 16)
+DOCKER_INFLUXDB_INIT_ORG=stream-lines
+DOCKER_INFLUXDB_INIT_BUCKET=stream-lines-market-data-historical
+DOCKER_INFLUXDB_INIT_RETENTION=0
+DOCKER_INFLUXDB_INIT_ADMIN_TOKEN=$(openssl rand -hex 32)
+END
+)
 ```
 
-Via docker-compose ENVs
-```
-services:
-  influxdb:
-    ..
-    environment:
-      - INFLUXDB_DB=<db name>
-      - DOCKER_INFLUXDB_INIT_MODE=setup
-      - DOCKER_INFLUXDB_INIT_USERNAME=<uname>
-      - DOCKER_INFLUXDB_INIT_PASSWORD=<password> 
-      - DOCKER_INFLUXDB_INIT_ORG=<organisation> 
-      - DOCKER_INFLUXDB_INIT_BUCKET=<bucket>
-      - DOCKER_INFLUXDB_INIT_RETENTION=0 # forever
-      - DOCKER_INFLUXDB_INIT_ADMIN_TOKEN=<token>
+Then start it. This also creates the buckets that the services use, if they are missing:
+
+```bash
+docker compose up -d
 ```
 
-## Couple helpful commands to get you going
+It answers on http://localhost:8086, or `http://host.docker.internal:8086` from another container. Give the services the organization `stream-lines`, and the admin token from `.env` as `INFLUXDB_TOKEN`. In Gather it is called `influxdb.token`.
 
-#### Using InfluxDB CLI
-```
-influx auth list
-influx auth create --org <organisation> --write-bucket <bucket-id>
+Without `INFLUXDB_TOKEN`, Narwhal, Currents and Ripples fetch the token of the InfluxDB on AWS.
 
-influx bucket create --org <org> --token '<token>' --name <name> --retention <number of days>d
-influx bucket list --org <org> --token '<token>'
+## Choose local or AWS
 
-influx query -o <organisation> 'from(bucket: "<bucket>") |> range(start: -1h)'
+The commands below read these variables. The token goes straight into the environment, so you never see or copy it.
 
-# delete data from a measurement - deleting over full range, max 1970-2100, removes entire measurement
-influx delete --org <org> --token <token> --bucket <bucket> \
-  --start YYYY-MM-DDTHH:MM:SSZ --stop YYYY-MM-DDTHH:MM:SSZ \
-  --predicate '_measurement="<measurement>" AND <tag>=<value>'
+Local:
+
+```bash
+export INFLUX_HOST=http://localhost:8086 INFLUX_ORG=stream-lines
+export INFLUX_TOKEN="$(grep '^DOCKER_INFLUXDB_INIT_ADMIN_TOKEN=' .env | cut -d= -f2-)"
 ```
 
-#### Using REST API
-InfluxDB can be controlled remotely via REST API as in this example that deletes data from a measurement.
-```
-curl -X POST \
-  "http://localhost:8086/api/v2/delete?org=<organization>&bucket=<bucket>" \
-  -H "Authorization: Token <token>" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "start": "YYYY-MM-DDTHH:MM:SSZ",
-    "stop":  "YYYY-MM-DDTHH:MM:SSZ",
-    "predicate": "_measurement=\"<measurement>\" AND ticker=<ticker>"
-  }'
-```
-REST API Commands works also through SSH port forwarding, when connecting to InfluxDB through a Jump Bastion.  
+AWS, after [opening the tunnel](../infra/readme.md#open-influxdb):
 
-## Access InfluxDB machine running on EC2 instance through Jump Bastion
-
-1. Create and assigng key
-```
-ssh-keygen -t rsa -b 4096 -C "<key name>" -f ~/.ssh/<key file name>
-
-base64 < ~/.ssh/<key file name>.pub | tr -d '\n' > ~/.ssh/<key file name>.pub.b64
-
-aws ec2 import-key-pair \
-  --key-name <key name> \
-  --public-key-material file://~/.ssh/<key file name>.pub.b64
+```bash
+export INFLUX_HOST=http://localhost:8086 INFLUX_ORG=stream-lines
+export INFLUX_TOKEN="$(aws secretsmanager get-secret-value --region eu-north-1 \
+  --secret-id prod/influxdb/market-data-historical/read-write \
+  --query SecretString --output text | jq -er '."influxdb.token"')"
 ```
 
-2. Add key to InfluxDB EC2 instance through CDK
-```
-new ec2.Instance(this, 'InfluxDbEc2Instance', {
-  keyName: <key name>,
-  ..
+This token only covers the historical bucket. The [infra readme](../infra/readme.md#set-up-a-new-account) lists the others. To manage buckets and tokens, use `prod/influxdb/admin-token/init`, which is plain text, so leave out the `| jq` part.
+
+**Both use port 8086, so run only one at a time,** and check which one it is before you delete anything.
+
+## Commands
+
+Install the CLI with `brew install influxdb-cli`.
+
+```bash
+# buckets
+influx bucket list
+influx bucket create --name <name> --retention 30d     # 0 keeps the data forever
+influx bucket delete --name <name>
+
+# tokens
+influx auth list                                       # shows the tokens
+influx auth create --description "read" --read-buckets
+influx auth create --description "read and write" --read-buckets --write-buckets
+influx auth create --description "one bucket" --read-bucket <bucket id> --write-bucket <bucket id>
+
+# query
+influx query 'from(bucket: "stream-lines-market-data-historical") |> range(start: -1h)'
+
+# delete one ticker from one measurement. Leave out the ticker to delete the whole measurement
+influx delete --bucket stream-lines-market-data-historical \
+  --start 2016-01-01T00:00:00Z --stop 2099-12-31T00:00:00Z \
+  --predicate '_measurement="<measurement>" AND ticker="<ticker>"'
 ```
 
-3. ~/.ssh/config
-```
-Host bastion
-    HostName <BASTION_PUBLIC_IP>
-    User ec2-user
-    IdentityFile ~/.ssh/<bastion key name>
+To set up an empty InfluxDB that was started without `.env`:
 
-Host influx
-    HostName <INFLUX_PRIVATE_IP>
-    User ec2-user
-    IdentityFile ~/.ssh/<influx key name>
-    ProxyJump bastion
+```bash
+influx setup --org stream-lines --bucket stream-lines-market-data-historical \
+  --username <name> --password <password> --token <token> --retention 0 --force
 ```
 
-4. Port forward into InfluxDB on remote
-```
-ssh -L 8086:localhost:8086 influx
+The same delete over the REST API:
+
+```bash
+curl --fail-with-body -X POST \
+  "$INFLUX_HOST/api/v2/delete?org=$INFLUX_ORG&bucket=stream-lines-market-data-historical" \
+  -H "Authorization: Token $INFLUX_TOKEN" \
+  -H 'Content-Type: application/json' \
+  --data '{"start":"2016-01-01T00:00:00Z","stop":"2099-12-31T00:00:00Z","predicate":"_measurement=\"<measurement>\" AND ticker=\"<ticker>\""}'
 ```
 
-5. Connect to InfluxDB machine
-```
-ssh influx
+## The image for AWS
+
+AWS runs our own image: InfluxDB 2.7 with Botocore added. It comes from our own repository, which also avoids the download limits of Docker Hub. CI does not build it.
+
+```bash
+export AWS_DEFAULT_REGION=eu-north-1
+REGISTRY="$(aws sts get-caller-identity --query Account --output text).dkr.ecr.eu-north-1.amazonaws.com"
+aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY"
+docker build --platform linux/arm64 -t "$REGISTRY/stream-lines-influxdb:2.7" -t "$REGISTRY/stream-lines-influxdb:latest" .
+docker push --all-tags "$REGISTRY/stream-lines-influxdb"
 ```
 
-if [ "$(id -un)" != "ec2-user" ]; then ssh -L 8086:localhost:8086 influx; else echo "already there"; fi
+The machine on AWS downloads it only when it first starts, so a new image needs a [new machine](../infra/readme.md#set-up-a-new-account).

@@ -38,10 +38,13 @@ object InfluxConfig extends LocalJsonSerializer {
     val org     = sys.env.getOrThrow("INFLUXDB_ORG", "INFLUXDB_ORG is not set")
 
     InfluxConfig(
-      sourceUrl      = new URL(baseUrl),
-      sinkUrl        = new URL(s"$baseUrl/api/v2/write?org=$org"),
-      org            = org,
-      readWriteToken = getSecret("prod/influxdb/market-data-historical/read-write", "influxdb.token"),
+      sourceUrl = new URL(baseUrl),
+      sinkUrl   = new URL(s"$baseUrl/api/v2/write?org=$org"),
+      org       = org,
+      readWriteToken = sys
+        .env
+        .getNonEmpty("INFLUXDB_TOKEN")
+        .getOrElse(getSecret("prod/influxdb/market-data-historical/read-write", "influxdb.token")),
       bucket = sys
         .env
         .getOrThrow("INFLUXDB_BUCKET_MARKET_DATA_HISTORICAL", "INFLUXDB_BUCKET_MARKET_DATA_HISTORICAL is not set"),
