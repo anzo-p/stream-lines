@@ -20,7 +20,9 @@ on:
 jobs:
   currents:
     uses: ./.github/workflows/service.yaml
-    secrets: inherit
+    permissions:
+      contents: read
+      id-token: write # to log in to AWS
     with:
       service: currents
       java: "11"

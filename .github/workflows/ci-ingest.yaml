@@ -20,7 +20,9 @@ on:
 jobs:
   ingest:
     uses: ./.github/workflows/service.yaml
-    secrets: inherit
+    permissions:
+      contents: read
+      id-token: write # to log in to AWS
     with:
       service: ingest
       rust: "1.80"

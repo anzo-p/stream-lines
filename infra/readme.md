@@ -1,15 +1,16 @@
 # Infra
 
-The AWS side of stream-lines, as two CDK stacks:
+The AWS side of stream-lines, as three CDK stacks:
 
 - **StreamLines-Infra** stays up: the network, InfluxDB on its own machine, and a bastion to reach it.
 - **StreamLines-Services** comes and goes: the services, Athena, and [Tug](../tug/readme.md).
+- **StreamLines-GitHub** is deployed once: the role that lets GitHub Actions upload images and restart services, without stored keys.
 
 Data lives outside the stacks, the InfluxDB drive, in S3, and DynamoDB, so it survives when they are removed.
 
 ## Deploy the services
 
-Log in to AWS, and start Docker, which builds the Tug image. Then in `infra/`:
+Log in to AWS. Then in `infra/`:
 
 ```bash
 npm ci
@@ -34,17 +35,21 @@ A new stack gives Tug a new address, shown as `TugRuntimeArn` after the deploy. 
 
 ## Update a service
 
-A push to `main` tests the service and uploads its image to ECR, tagged `latest` and with the commit ID. Gather in `slim` mode and Narwhal use it on their next run. The others need a restart, here Currents:
+A push to `main` tests the service and uploads its image to ECR, tagged `latest` and with the commit ID. Gather in `slim` mode and Narwhal use it on their next run, and CI restarts Currents. The others need a restart by hand, here Ripples:
 
 ```bash
 export AWS_DEFAULT_REGION=eu-north-1
 CLUSTER="$(aws ecs list-clusters --query "clusterArns[?contains(@, 'StreamLines')] | [0]" --output text)"
-SERVICE="$(aws ecs list-services --cluster "$CLUSTER" --query "serviceArns[?contains(@, 'Currents')] | [0]" --output text)"
+SERVICE="$(aws ecs list-services --cluster "$CLUSTER" --query "serviceArns[?contains(@, 'Ripples')] | [0]" --output text)"
 
 aws ecs update-service --cluster "$CLUSTER" --service "$SERVICE" --force-new-deployment
 ```
 
-Tug has no image in ECR to update. Deploy the services again instead.
+A new stack starts Tug from `latest`. To update a running Tug, deploy with a commit ID:
+
+```bash
+npx cdk deploy StreamLines-Services -c runMode=slim -c tugImageTag=<commit ID>
+```
 
 To go back to an older image, point `latest` at its commit ID, and restart the service if needed:
 
@@ -163,7 +168,16 @@ Later on, always run `npx cdk diff StreamLines-Infra` first. If it wants to repl
 
 **5. Create the InfluxDB buckets and tokens.** [Open InfluxDB](#open-influxdb), and log in with `INFLUXDB_INIT_USERNAME` and `INFLUXDB_INIT_PASSWORD`. Create the buckets named in `.env`, and one token for each secret above.
 
-**6. Upload the images.** Run the CI/CD workflow of each service on `main` in GitHub. They need the repository secrets `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_REGION`.
+**6. Let GitHub in, and upload the images.** Deploy the role, and save its address as a variable on GitHub:
+
+```bash
+npx cdk deploy StreamLines-GitHub
+gh variable set AWS_ROLE_ARN --body "$(aws cloudformation describe-stacks \
+  --region eu-north-1 --stack-name StreamLines-GitHub \
+  --query 'Stacks[0].Outputs[?OutputKey==`GitHubActionsRoleArn`].OutputValue' --output text)"
+```
+
+Only runs on `main` can use the role. If the repository moves or gets a new name, change it in `bin/infra.ts`. Then run the CI/CD workflow of each service on `main`.
 
 Then [deploy the services](#deploy-the-services).
 

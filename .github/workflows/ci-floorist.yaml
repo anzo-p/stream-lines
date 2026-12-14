@@ -1,4 +1,4 @@
-name: Floorist CI
+name: Floorist CI/CD
 
 on:
   push:
@@ -20,6 +20,9 @@ on:
 jobs:
   floorist:
     uses: ./.github/workflows/service.yaml
+    permissions:
+      contents: read
+      id-token: write # to log in to AWS
     with:
       service: floorist
       rust: "1.100"
@@ -27,3 +30,4 @@ jobs:
         cargo fmt --check
         cargo clippy --locked --all-targets
         cargo test --locked
+      upload-image: true

@@ -39,9 +39,6 @@ on:
         description: "Part of the name of an ECS service that runs all the time, to move it to the new image"
         type: string
 
-permissions:
-  contents: read
-
 jobs:
   check-and-upload:
     runs-on: ${{ inputs.platform == 'linux/amd64' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
@@ -99,9 +96,8 @@ jobs:
         if: inputs.upload-image && github.ref == 'refs/heads/main'
         uses: aws-actions/configure-aws-credentials@v6
         with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: ${{ secrets.AWS_REGION }}
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: eu-north-1
 
       - name: Log in to Amazon ECR
         if: inputs.upload-image && github.ref == 'refs/heads/main'

@@ -1,4 +1,4 @@
-name: Beacons CI
+name: Beacons CI/CD
 
 on:
   push:
@@ -22,6 +22,9 @@ on:
 jobs:
   beacons:
     uses: ./.github/workflows/service.yaml
+    permissions:
+      contents: read
+      id-token: write # to log in to AWS
     with:
       service: beacons
       python: "3.11"
@@ -31,3 +34,4 @@ jobs:
         ruff format --check .
         mypy
         pytest
+      upload-image: true

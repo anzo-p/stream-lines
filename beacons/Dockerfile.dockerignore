@@ -1,0 +1,12 @@
+**
+!beacons/
+!beacons/pyproject.toml
+!beacons/README.md
+!beacons/src/
+!beacons/src/**
+!protocol/
+!protocol/companies.yaml
+!protocol/json-schema/
+!protocol/json-schema/*.json
+**/__pycache__
+**/*.egg-info
