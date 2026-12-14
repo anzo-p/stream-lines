@@ -35,12 +35,12 @@ A new stack gives Tug a new address, shown as `TugRuntimeArn` after the deploy. 
 
 ## Update a service
 
-A push to `main` tests the service and uploads its image to ECR, tagged `latest` and with the commit ID. Gather in `slim` mode and Narwhal use it on their next run, and CI restarts Currents. The others need a restart by hand, here Ripples:
+A push to `main` tests the service and uploads its image to ECR, tagged `latest` and with the commit ID. Scheduled tasks use it on their next run, and CI restarts the services that run all the time. To restart one by hand, here Currents:
 
 ```bash
 export AWS_DEFAULT_REGION=eu-north-1
 CLUSTER="$(aws ecs list-clusters --query "clusterArns[?contains(@, 'StreamLines')] | [0]" --output text)"
-SERVICE="$(aws ecs list-services --cluster "$CLUSTER" --query "serviceArns[?contains(@, 'Ripples')] | [0]" --output text)"
+SERVICE="$(aws ecs list-services --cluster "$CLUSTER" --query "serviceArns[?contains(@, 'Currents')] | [0]" --output text)"
 
 aws ecs update-service --cluster "$CLUSTER" --service "$SERVICE" --force-new-deployment
 ```

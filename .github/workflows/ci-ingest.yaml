@@ -33,3 +33,4 @@ jobs:
       upload-image: true
       image-context: ingest
       platform: linux/amd64
+      restart-ecs-service: Ingest

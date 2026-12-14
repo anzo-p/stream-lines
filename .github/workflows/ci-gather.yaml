@@ -31,3 +31,4 @@ jobs:
       jvm-build-tool: gradle
       checks: ./gradlew test --no-daemon
       upload-image: true
+      restart-ecs-service: Gather
