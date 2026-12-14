@@ -13,7 +13,7 @@ import time
 ISSUER = "https://brook.local"
 AUDIENCE = "https://brook.local/api"
 CLIENT_ID = "brook-local"
-LIFETIME_SECONDS = 365 * 24 * 60 * 60
+LIFETIME_SECONDS = 24 * 60 * 60
 FILES = ("signing-key.pem", "public-key.pem", "access-token")
 
 

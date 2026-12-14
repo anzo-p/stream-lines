@@ -53,11 +53,11 @@ async fn main() -> Result<()> {
         .context("set AWS_REGION or configure an AWS profile region")?;
     let chat =
         clients::bedrock::BedrockChat::new(aws_sdk_bedrockruntime::Client::new(&aws), model_id);
-    let tug = match env::var("BROOK_TUG_RUNTIME_ARN") {
+    let tug = match env::var("TUG_RUNTIME_ARN") {
         Ok(runtime_arn) => {
             ensure!(
                 !runtime_arn.trim().is_empty(),
-                "BROOK_TUG_RUNTIME_ARN must be nonempty"
+                "TUG_RUNTIME_ARN must be nonempty"
             );
             // The SDK drops a stream after a few silent seconds, but a model call takes longer.
             // InsightsChat has its own deadline.
@@ -71,7 +71,7 @@ async fn main() -> Result<()> {
             ))
         }
         Err(env::VarError::NotPresent) => None,
-        Err(error) => return Err(error).context("read BROOK_TUG_RUNTIME_ARN"),
+        Err(error) => return Err(error).context("read TUG_RUNTIME_ARN"),
     };
     let tug_configured = tug.is_some();
     let listener = TcpListener::bind(address)

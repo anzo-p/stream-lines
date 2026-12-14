@@ -76,21 +76,21 @@ make
 ### 3.1. CDK deploy commands
 
 1. Bootsrap once
-```
+```bash
 npm install -g aws-cdk
 npm install
 npx cdk bootstrap aws://<account>/<region>
 ```
 
 2. Initial provisioning of infra and basics requires SSM for things in private isolated to initialize
-```
+```bash
 npm run cdk deploy StreamLines-Infra -c enableBootstrapSsm=true
 # on successful deploy remove SSM by calling redeploy without that flag
 npm run cdk deploy StreamLines-Infra
 ```
 
 3. Provisioning of services
-```
+```bash
 # automatic teardown outside NySe regular hours 9:30 - 16:00
 npm run cdk deploy StreamLines-Services
 
@@ -102,7 +102,7 @@ npm run cdk destroy StreamLines-Services
 ### 3.2. Accessing the services
 
 Restart a service from a. latest cfn template and b. newest container image
-```
+```bash
 aws ecs update-service \
   --cluster <cluster-arn> \
   --service <service-arn> \
@@ -110,7 +110,7 @@ aws ecs update-service \
 ```
 
 Exec into a container
-```
+```bash
 aws ecs execute-command \
   --cluster <cluster-arn> \
   --task <task-arn> \
@@ -120,7 +120,7 @@ aws ecs execute-command \
 ```
 
 Run an ECS Task manually. This example covers the optional Gather deployment as a task.
-```
+```bash
 # obtain applicable subnet ids, this fetches the PRIVATE_WITH_EGRESS via NAT
 aws ec2 describe-route-tables \
   --filters \
@@ -137,7 +137,7 @@ aws ec2 describe-security-groups \
 
 aws ecs run-task \
   --cluster <cluster-arn> \
-  --task-definition GatherTaskDefinition \
+  --task-definition GatherTaskTaskDefinition \
   --launch-type FARGATE \
   --network-configuration 'awsvpcConfiguration={subnets=[subnet-...],securityGroups=[sg-...],assignPublicIp=DISABLED}' \
   --overrides '{
@@ -179,7 +179,7 @@ Use ssh or Session Manager to connect into the EC2
 4. Inside the EC2 isnstance (sudo) docker exec into the influxdb container  and issue tokens
 
 Prefer separate tokens for read and write
-```
+```bash
 influx auth create \
   --host http://localhost:8086 \
   --org <organization> \
@@ -191,7 +191,7 @@ influx auth create \
 
 5. Pass those tokens to the client services via ENVs, enable those services and redeploy CDK.
 
-6. **Or if you have the bastion running**, just port-forward the influx port via `ssh` and navigate to `http://localhost:8086´. Then login with the credentials given as envs at influx stack and manage the buckets and tokens in the provided _Influx Data Explorer_ UI.
+6. **Or if you have the bastion running**, just [open the tunnel](#41-access-influxdb-from-your-own-computer) and navigate to `http://localhost:8086`. Then login with the credentials given as envs at influx stack and manage the buckets and tokens in the provided _Influx Data Explorer_ UI.
 
 #### 3.3.1. Troubleshooting InfluxDB host service
 
@@ -214,40 +214,31 @@ The stack to inlude a Cloudfront is an experimental layer to this system which r
 
 A much sleeker and cost-effective version of the app would be to access the data using InfluxDB's embedded `Data Explorer UI`. (Alternatively use [Grafana OSS](https://grafana.com/oss/grafana/?plcmt=oss-nav) with a read tokens). This would deploy everyhting up to InfluxDB so VPC, Kinesis upstream, Ingest, Ripples, InfluxDB and a means to access the data securely, eg. via an ALB or Bastion. (Only none of the API Gateway, Lambdas, Kinesis downstream, ALBs, Backend, Dashboard, CloudFront, ACM Certifications etc. are deployed.)
 
-### 4.1. Access InfluxDb form open internet
+### 4.1. Access InfluxDB from your own computer
 
-1. Generate ssh keys
-```
-ssh-keygen -t rsa -b 4096 -C "stream-lines-bastion" -f ~/.ssh/stream-lines-bastion
-```
+InfluxDB has no public address. Reach it through the bastion with AWS SSM, which needs no SSH keys or open ports. Install the [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html) first.
 
-2. Make base64 formats for AWS out of the public keys
+```bash
+export AWS_DEFAULT_REGION=eu-north-1
+BASTION="$(aws ec2 describe-instances \
+  --filters Name=tag:Name,Values=influx-ssh-bastion Name=instance-state-name,Values=running \
+  --query 'Reservations[0].Instances[0].InstanceId' --output text)"
+INFLUX="$(aws ec2 describe-instances \
+  --filters Name=tag:Name,Values='*/InfluxDbEc2Instance' Name=instance-state-name,Values=running \
+  --query 'Reservations[0].Instances[0].PrivateIpAddress' --output text)"
 
-```
-# Linux
-base64 -w0 ~/.ssh/stream-lines-bastion.pub > ~/.ssh/stream-lines-bastion.pub.b64
-
-# Mac
-base64 < ~/.ssh/stream-lines-bastion.pub | tr -d '\n' > ~/.ssh/stream-lines-bastion.pub.b64
-```
-
-3. Import the public key into AWS EC2
-```
-aws ec2 import-key-pair \
-  --key-name stream-lines-bastion \
-  --public-key-material file://~/.ssh/stream-lines-bastion.pub.b64
+aws ssm start-session \
+  --target "$BASTION" \
+  --document-name AWS-StartPortForwardingSessionToRemoteHost \
+  --parameters "host=$INFLUX,portNumber=8086,localPortNumber=8086"
 ```
 
-4. Access via AWS SSM tunnel 
+Keep it running, and open http://localhost:8086.
+
+The CDK stacks also need two EC2 key pairs, named in `KEY_NAME_BASTION` and `KEY_NAME_INFLUXDB`. In a new account, create each one:
+
+```bash
+(umask 077; aws ec2 create-key-pair --key-name <name> --query KeyMaterial --output text > ~/.ssh/<name>.pem)
 ```
-# ~/.aws/cli/alias
-[toplevel]
-influx-tunnel = ssm start-session
-    --target <bastion-ec2-instance-id>
-    --document-name AWS-StartPortForwardingSessionToRemoteHost
-    --parameters host=<INFLUX_PRIVATE_IP>,portNumber=8086,localPortNumber=8086
-```
-...and then
-```
-aws influx-tunnel
-```
+
+The tunnel does not use them. Keep the InfluxDB one for logging in to that machine, with `portNumber=22,localPortNumber=2222` in the command above and then `ssh -p 2222 -i ~/.ssh/<name>.pem ec2-user@localhost`.

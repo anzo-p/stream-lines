@@ -38,7 +38,7 @@ impl AppError {
             Self::Busy(message) => ("busy", message),
             Self::TugNotConfigured => (
                 "tug_not_configured",
-                "Set BROOK_TUG_RUNTIME_ARN and restart Brook",
+                "Set TUG_RUNTIME_ARN and restart Brook",
             ),
             Self::UnsupportedTugModel => ("unsupported_model", "Choose an enabled Tug model alias"),
             Self::TugModelUnavailable => (

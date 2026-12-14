@@ -1,98 +1,93 @@
-
-## Gather - a data fetcher
-
-A small exercise in Kotlin, Spring Boot, InfluxDB, DynamoDB in awssdk, and Webclient.
-
-## Economical Indicators from Fred
-
-[Fred](https://fred.stlouisfed.org/) provides a large collection of economical indicators. For now it is used as a source for VIX - the Volatility Index by Chicago Board Options Exchange.
-
-## Historical prices from Alpaca
-
-Acquires [historical bar data from Alpaca](https://docs.alpaca.markets/reference/stockbars-1) for the [n most valuable companies in the S&P 500 index](../protocol/companies.yaml).
-
-## Calculate a synthetix index to mimic the S&P 500
-
-Calculate an *equally weighted index with a daily rebalance* to loosely mimic the S&P 500 index. This effort potentially allows to search for [insights about trends in price development and money flows](influxdb/queries/example_queries.flux), and to discover curious patterns for possible trading signals.
-
-...
-- Resolution is 1 (one) bank day
-- Each ticker gets an equal weight and all weights are rebalanced every day
-- The calculation pays no attention to either dividends or brokering fees that would occur of trading and holding those shares.
+# Gather
 
 | From aggregated index value..               | to a breakdown of underlying development, and beyond..|
 |---------------------------------------------|-------------------------------------------------------|
 | ![](doc/images/index_trend_logarithmic.jpg) | ![](doc/images/securities_trend_logarithmic.jpg)      |
 
-### Equally weighted index
+Gather fetches historical market data and calculates a synthetic index that loosely follows the S&P 500. The purpose is to peek into the developments behind that index, not to follow it with the highest fidelity.
 
-All securities start with the same weight. Securities that are added over time will be added at an equal weight to the index value at the start of that day.
+- **Prices** from [Alpaca](https://docs.alpaca.markets/reference/stockbars-1), as 30-minute bars since 2016
+- **VIX**, the volatility index, from [Fred](https://fred.stlouisfed.org/)
 
-### Daily rebalance
+Everything goes to InfluxDB. See the [example queries](../influxdb/queries/example_queries.flux) for what to look for.
 
-Adjusts the weights daily to maintain equal weight distribution among securities. All securities begin each day with equal opportunity to move the index while historical gains remain mostly affected by best performers.
+## The index
 
-### Maintaining the list of companies
+Every company gets an equal weight, and the weights are rebalanced every day. So each company has the same chance to move the index each day, while the best performers still show in the long run. A new company joins at the index value of that day. Dividends and brokerage fees are left out.
 
-Ideally we would run eithe a somewhat stable subset of n out of S&P 500 but still evolving within some parameters or we would include the full set of S&P 500.
-See [fja05680/sp500](https://github.com/fja05680/sp500/tree/master) for one approach.
+## Run locally
 
-### Recovering after stock event
+Use Java 17, log in to AWS for the API keys, and start [InfluxDB](../influxdb/readme.md). Set these in `.env`:
 
-Splits and merges will immediately change the quotations of their shares with the same multiple as the stock event took place. This service fetches historical prices as adjusted to those historical events.
-
-- let a few days pass so that Alpaca internal operations has time to reflect the stock event into historical prices
-- run `./gradlew alpacaPriceTest`. It asks Alpaca whether the price corrections in [companies.yaml](../protocol/companies.yaml) are still right, and names the lines to change if not. It needs AWS access to read the Alpaca API key.
-- delete entire entries from db using command below
-- the next round(s) of automatical fetching and index processing will settle the stock event effcts into that sewcurity and the entire index
-
-Delete query
-```
-curl --request POST \
-  "$INFLUX_URL/api/v2/delete?org=$ORG&bucket=stream-lines-market-data-historical" \
-  --header "Authorization: Token $INFLUX_TOKEN" \
-  --header "Content-Type: application/json" \
-  --data '{
-    "start": "2016-01-01T00:00:00Z",
-    "stop": "2099-12-31T00:00:00Z",
-    "predicate": "_measurement=\"<securities-...-raw>\" AND ticker=\"<ticker>\""
-  }'
+```bash
+AWS_REGION=eu-north-1
+GATHER_DYNAMODB_TABLE_NAME=
+INFLUXDB_URL=http://localhost:8086
+INFLUXDB_ORG=stream-lines
+INFLUXDB_BUCKET_MARKET_DATA_HISTORICAL=stream-lines-market-data-historical
+influxdb.token=
 ```
 
-### Recovering after ticker rename
-
-1. Materialize new entries with the new ticker symbol for all securities-daily-change-... -measurements
-```
-curl --request POST \
-  "$INFLUX_URL/api/v2/query?org=$ORG" \
-  --header "Authorization: Token $INFLUX_TOKEN" \
-  --header "Content-Type: application/vnd.flux" \
-  --data-binary '
-from(bucket: "stream-lines-market-data-historical")
-  |> range(
-    start: 2016-01-01T00:00:00Z,
-    stop: 2099-12-31T00:00:00Z
-  )
-  |> filter(fn: (r) =>
-    r._measurement == "<measurement>" and
-    r.ticker == "<old ticker>"
-  )
-  |> map(fn: (r) => ({r with ticker: "<new ticker>"}))
-  |> to(bucket: "stream-lines-market-data-historical")
-'
+```bash
+./gradlew bootRun
 ```
 
-2. Query for the new values, eg in Influxdb Data Explorer
+It starts fetching right away, and then every hour on weekdays. The DynamoDB table remembers the state of the index, so use another table than the one on AWS.
 
-3. Delete entries of the old ticker symbol form all securities-daily-change-... -measurements
+## Run as an ECS Task
+
+Deployed with `runMode=slim`, Gather runs as a task scheduled by AWS. To start one at once:
+
+```bash
+export AWS_DEFAULT_REGION=eu-north-1
+CLUSTER="$(aws ecs list-clusters --query "clusterArns[?contains(@, 'StreamLines')] | [0]" --output text)"
+SUBNET="$(aws ec2 describe-route-tables --filters Name=route.nat-gateway-id,Values='nat-*' \
+  --query 'RouteTables[0].Associations[0].SubnetId' --output text)"
+GROUP="$(aws ec2 describe-security-groups --filters Name=group-name,Values='*Gather*' \
+  --query 'SecurityGroups[0].GroupId' --output text)"
+
+aws ecs run-task \
+  --cluster "$CLUSTER" \
+  --task-definition GatherTaskTaskDefinition \
+  --launch-type FARGATE \
+  --network-configuration "awsvpcConfiguration={subnets=[$SUBNET],securityGroups=[$GROUP],assignPublicIp=DISABLED}" \
+  --overrides '{"containerOverrides":[{"name":"GatherContainer","environment":[{"name":"GATHER_JOB_NAME","value":"fetch_and_process_index"}]}]}'
 ```
-curl --request POST \
-  "$INFLUX_URL/api/v2/delete?org=$ORG&bucket=stream-lines-market-data-historical" \
-  --header "Authorization: Token $INFLUX_TOKEN" \
-  --header "Content-Type: application/json" \
-  --data '{
-    "start": "2016-01-01T00:00:00Z",
-    "stop": "2099-12-31T00:00:00Z",
-    "predicate": "_measurement=\"<measurement>\" AND ticker=\"<old ticker>\""
-  }'
+
+This run mode does not serve out the `GET /market-data/total-trading-volumes`.
+
+## The schema decides
+
+[protocol/json-schema](../protocol/json-schema) decides what Gather stores in InfluxDB:
+
+- `datasets.json` names the measurements, and maps each value to a tag or a field.
+- `price-aggregate.v1.schema.json` gives the shape of `BarData`, the fetched bars.
+- `price-change.v1.schema.json` gives the shape of `PriceChange`, the daily changes of the companies and the index.
+
+Gather refuses to start if its classes do not match. Renaming a measurement does not move the data already stored. VIX is not in the schema yet.
+
+## When tickers change
+
+Companies are listed in [companies.yaml](../protocol/companies.yaml). After any change, Gather fetches the missing history and recalculates the index by itself.
+
+- **New company:** add it to the list, and push a new image.
+- **Renamed ticker:** change it in the list, delete the old ticker, and push a new image right after.
+- **Split or merger:** wait a few days for Alpaca to adjust its history. Run `./gradlew alpacaPriceTest`, which tells if the price corrections in the list need a change. Then delete the ticker.
+
+Delete a ticker:
+
+```bash
+curl --fail-with-body -X POST \
+  "$INFLUXDB_URL/api/v2/delete?org=$INFLUXDB_ORG&bucket=$INFLUXDB_BUCKET_MARKET_DATA_HISTORICAL" \
+  -H "Authorization: Token $INFLUXDB_TOKEN" \
+  -H 'Content-Type: application/json' \
+  --data '{"start":"2016-01-01T00:00:00Z","stop":"2099-12-31T00:00:00Z","predicate":"ticker=\"<ticker>\""}'
+```
+
+Finally rebuild the Athena tables with [Floorist](../floorist/README.md), because the history has changed.
+
+## Check
+
+```bash
+./gradlew test
 ```
