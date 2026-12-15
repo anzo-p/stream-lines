@@ -43,7 +43,7 @@ function parseRunMode(runModeStr: string | undefined): RunMode {
 function runModeDetailsFor(runMode: RunMode): RunModeDetails {
   /*
     slim - only the pipeline for historical data, ecs tasks when applicable
-    budget - also the streaming pipelibe for real-time qupotation and trades
+    budget - also the streaming pipeline for real-time quotations and trades
     core - all services on demand
   */
   return {
@@ -178,7 +178,7 @@ export class ServicesStack extends cdk.Stack {
       influxBucketTrainingData: settings.influx.trainingDataBucket,
       influxOrg,
       influxUrl,
-      serviceSecurityGroup: narwhalSg
+      securityGroup: narwhalSg
     });
 
     new DrawdownSagemakerStack(this, 'SagemakerStack', {

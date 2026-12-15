@@ -11,7 +11,7 @@ export type IngestStackProps = cdk.NestedStackProps & {
   kinesisMarketDataUpstream: kinesis.IStream;
   maxTickerCount: string;
   maxWebsocketReadsPerSec: string;
-  runAsOndemand?: boolean;
+  runAsOndemand: boolean;
   securityGroup: ec2.ISecurityGroup;
   tickersOverride: string;
   topTickersApi: string;
@@ -27,7 +27,7 @@ export class IngestStack extends cdk.NestedStack {
       kinesisMarketDataUpstream,
       maxTickerCount,
       maxWebsocketReadsPerSec,
-      runAsOndemand = false,
+      runAsOndemand,
       securityGroup,
       tickersOverride,
       topTickersApi

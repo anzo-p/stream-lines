@@ -67,7 +67,11 @@ export function defineEcsWorkload(scope: Construct, props: EcsWorkloadProps): Ec
     retention: logs.RetentionDays.ONE_WEEK
   });
 
-  const ecrRepository = ecr.Repository.fromRepositoryName(scope, 'EcrRepository', `stream-lines-${lowercaseName}`);
+  const ecrRepository = ecr.Repository.fromRepositoryName(
+    scope,
+    `${constructIdPrefix}EcrRepository`,
+    `stream-lines-${lowercaseName}`
+  );
 
   const containerName = `${serviceName}Container`;
   taskDefinition.addContainer(containerName, {

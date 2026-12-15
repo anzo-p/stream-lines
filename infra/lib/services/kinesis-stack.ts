@@ -7,7 +7,7 @@ export type KinesisStreamsStackProps = cdk.NestedStackProps & {
 };
 
 export class KinesisStreamsStack extends cdk.NestedStack {
-  readonly marketDataUpstream: cdk.aws_kinesis.Stream;
+  readonly marketDataUpstream: kinesis.Stream;
 
   constructor(scope: Construct, id: string, props: KinesisStreamsStackProps) {
     super(scope, id, props);

@@ -17,7 +17,7 @@ export type NarwhalStackProps = cdk.NestedStackProps & {
   influxBucketTrainingData: string;
   influxOrg: string;
   influxUrl: string;
-  serviceSecurityGroup: ec2.ISecurityGroup;
+  securityGroup: ec2.ISecurityGroup;
 };
 
 const narwhalJobSchedule: Record<string, scheduler.ScheduleExpression> = {
@@ -50,22 +50,21 @@ export class NarwhalStack extends cdk.NestedStack {
       influxBucketTrainingData,
       influxOrg,
       influxUrl,
-      serviceSecurityGroup
+      securityGroup
     } = props;
 
     const narwhal = defineEcsWorkload(this, {
       cpu: 256,
       environment: {
-        AWS_REGION: cdk.Stack.of(this).region,
         INFLUXDB_BUCKET_MARKET_DATA_HISTORICAL: influxBucketMarketDataHistorical,
         INFLUXDB_BUCKET_MARKET_DATA_REALTIME: influxBucketMarketDataRealtime,
         INFLUXDB_BUCKET_TRAINING_DATA: influxBucketTrainingData,
         INFLUXDB_ORG: influxOrg,
         INFLUXDB_URL: influxUrl,
         S3_DATA_BUCKET: appBucket.bucketName,
-        S3_MODELS_LATEST_KEY: `${drawdownModelsLatestDirname}`,
-        S3_MODELS_RUNS_KEY: `${drawdownModelsRunsDirname}`,
-        S3_TRAINING_KEY: `${drawdownTrainingDataDirname}`
+        S3_MODELS_LATEST_KEY: drawdownModelsLatestDirname,
+        S3_MODELS_RUNS_KEY: drawdownModelsRunsDirname,
+        S3_TRAINING_KEY: drawdownTrainingDataDirname
       },
       memoryLimitMiB: 512,
       readableSecrets: [
@@ -88,7 +87,7 @@ export class NarwhalStack extends cdk.NestedStack {
         jobName,
         schedule
       })),
-      securityGroup: serviceSecurityGroup
+      securityGroup
     });
   }
 }

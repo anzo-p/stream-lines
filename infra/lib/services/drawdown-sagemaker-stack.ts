@@ -11,7 +11,7 @@ import * as path from 'path';
 import { Construct } from 'constructs';
 import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
 
-export type DrawdownSagemakerStackProps = cdk.StackProps & {
+export type DrawdownSagemakerStackProps = cdk.NestedStackProps & {
   appBucket: s3.IBucket;
   modelsLatestDirname: string;
   modelsRunsDirname: string;
