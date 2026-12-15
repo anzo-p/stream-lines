@@ -30,3 +30,4 @@ jobs:
         cargo test --locked
       upload-image: true
       image-context: brook
+      provenance: false

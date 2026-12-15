@@ -8,6 +8,8 @@ FROM debian:bookworm-slim
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/*
+# On Lambda the adapter passes requests to Brook's port and streams the replies back. Elsewhere it is idle.
+COPY --from=public.ecr.aws/awsguru/aws-lambda-adapter:1.1.0@sha256:17cfd08eff1dfea3f6a9a1e9c65fdac80aa4919b6085e746615530f43f57d2f1 /lambda-adapter /opt/extensions/lambda-adapter
 COPY --from=build /app/target/release/brook /usr/local/bin/brook
 ENV BROOK_LISTEN_ADDR=0.0.0.0:8080
 EXPOSE 8080

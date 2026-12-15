@@ -11,6 +11,8 @@ aws-config = "1"
 aws-lc-rs = "1"
 aws-sdk-bedrockagentcore = "1"
 aws-sdk-bedrockruntime = "1"
+aws-sdk-secretsmanager = "1"
+aws-sdk-ssm = "1"
 axum = "0.8"
 hex = "0.4"
 jsonwebtoken = { version = "12", features = ["aws_lc_rs"] }

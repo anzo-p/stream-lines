@@ -1,10 +1,11 @@
 # Infra
 
-The AWS side of stream-lines, as four CDK stacks:
+The AWS side of stream-lines, as six CDK stacks:
 
 - **StreamLines-Infra** stays up: the network, InfluxDB on its own machine, and a bastion to reach it.
 - **StreamLines-Parthenon** stays up: the Glue database and the Athena workgroup. Termination protection keeps it from being deleted.
 - **StreamLines-Services** comes and goes: the services and [Tug](../tug/readme.md).
+- **StreamLines-Brook** stays up: [Brook](../brook/README.md) on Lambda behind CloudFront, at your domain. **StreamLines-BrookEdge** holds its certificate and firewall in us-east-1, where CloudFront needs them.
 - **StreamLines-GitHub** is deployed once: the role that lets GitHub Actions upload images and restart services, without stored keys.
 
 Data lives outside the stacks, the InfluxDB drive, in S3, and DynamoDB, so it survives when they are removed.
@@ -33,7 +34,31 @@ The deploy also creates or updates StreamLines-Parthenon.
 npx cdk destroy StreamLines-Services
 ```
 
-A new stack gives Tug a new address, shown as `TugRuntimeArn` after the deploy. [Brook](../brook/README.md) needs it.
+A new stack gives Tug a new address, shown as `TugRuntimeArn` after the deploy. The deployed Brook finds it by itself.
+
+## Deploy Brook
+
+Once, bootstrap us-east-1, and make the key pair that signs your tokens:
+
+```bash
+npx cdk bootstrap aws://<account>/us-east-1
+python3 ../brook/scripts/auth.py --domain brook.example.com
+```
+
+Add to `.env` your domain and its Route 53 hosted zone:
+
+```bash
+BROOK_DOMAIN_NAME=brook.example.com
+BROOK_HOSTED_ZONE_NAME=example.com
+```
+
+Then deploy. It also deploys StreamLines-BrookEdge.
+
+```bash
+npx cdk deploy StreamLines-Brook
+```
+
+CloudFront and its firewall are on the free flat-rate plan. To update Brook, deploy with `-c brookImageTag=<commit ID>`.
 
 ## Update a service
 
