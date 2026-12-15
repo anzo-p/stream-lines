@@ -20,4 +20,4 @@ RUN pip install --no-cache-dir --upgrade pip \
 
 ENV PYTHONPATH=/app/src
 
-CMD ["uvicorn", "narwhal.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["python", "-m", "narwhal.scheduler"]

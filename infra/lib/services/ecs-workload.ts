@@ -13,7 +13,6 @@ import { Construct } from 'constructs';
 export type ReadableSecret = { id: string; name: string };
 
 export type EcsWorkloadProps = {
-  command?: string[];
   cpu: number;
   cpuArchitecture?: ecs.CpuArchitecture;
   environment: Record<string, string>;
@@ -34,7 +33,6 @@ export type EcsWorkload = {
 
 export function defineEcsWorkload(scope: Construct, props: EcsWorkloadProps): EcsWorkload {
   const {
-    command,
     cpu,
     cpuArchitecture = ecs.CpuArchitecture.ARM64,
     environment,
@@ -76,7 +74,6 @@ export function defineEcsWorkload(scope: Construct, props: EcsWorkloadProps): Ec
 
   const containerName = `${serviceName}Container`;
   taskDefinition.addContainer(containerName, {
-    command,
     cpu,
     environment,
     image: ecs.ContainerImage.fromEcrRepository(ecrRepository, 'latest'),

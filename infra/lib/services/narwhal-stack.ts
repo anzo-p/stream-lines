@@ -57,7 +57,6 @@ export class NarwhalStack extends cdk.NestedStack {
     } = props;
 
     const narwhal = defineEcsWorkload(this, {
-      command: ['python', '-m', 'narwhal.scheduler'],
       cpu: 256,
       environment: {
         AWS_REGION: cdk.Stack.of(this).region,
