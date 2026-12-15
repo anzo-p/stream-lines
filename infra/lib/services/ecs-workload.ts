@@ -1,0 +1,156 @@
+import * as cdk from 'aws-cdk-lib';
+import * as ec2 from 'aws-cdk-lib/aws-ec2';
+import * as ecr from 'aws-cdk-lib/aws-ecr';
+import * as ecs from 'aws-cdk-lib/aws-ecs';
+import * as iam from 'aws-cdk-lib/aws-iam';
+import * as logs from 'aws-cdk-lib/aws-logs';
+import * as scheduler from 'aws-cdk-lib/aws-scheduler';
+import * as schedulerTargets from 'aws-cdk-lib/aws-scheduler-targets';
+import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
+import * as servicediscovery from 'aws-cdk-lib/aws-servicediscovery';
+import { Construct } from 'constructs';
+
+export type ReadableSecret = { id: string; name: string };
+
+export type EcsWorkloadProps = {
+  command?: string[];
+  cpu: number;
+  cpuArchitecture?: ecs.CpuArchitecture;
+  environment: Record<string, string>;
+  executionRole: iam.IRole;
+  constructIdPrefix?: string;
+  memoryLimitMiB: number;
+  port?: number;
+  readableSecrets: ReadableSecret[];
+  serviceName: string;
+};
+
+export type EcsWorkload = {
+  containerName: string;
+  constructIdPrefix: string;
+  taskDefinition: ecs.FargateTaskDefinition;
+  taskRole: iam.Role;
+};
+
+export function defineEcsWorkload(scope: Construct, props: EcsWorkloadProps): EcsWorkload {
+  const {
+    command,
+    cpu,
+    cpuArchitecture = ecs.CpuArchitecture.ARM64,
+    environment,
+    executionRole,
+    memoryLimitMiB,
+    port,
+    readableSecrets,
+    serviceName
+  } = props;
+  const constructIdPrefix = props.constructIdPrefix ?? serviceName;
+  const lowercaseName = serviceName.toLowerCase();
+
+  const taskRole = new iam.Role(scope, `${constructIdPrefix}TaskRole`, {
+    assumedBy: new iam.ServicePrincipal('ecs-tasks.amazonaws.com')
+  });
+
+  for (const { id, name } of readableSecrets) {
+    secretsmanager.Secret.fromSecretNameV2(scope, constructIdPrefix + id, name).grantRead(taskRole);
+  }
+
+  const taskDefinition = new ecs.FargateTaskDefinition(scope, `${constructIdPrefix}TaskDefinition`, {
+    cpu,
+    executionRole,
+    family: `${constructIdPrefix}TaskDefinition`,
+    memoryLimitMiB,
+    runtimePlatform: {
+      cpuArchitecture,
+      operatingSystemFamily: ecs.OperatingSystemFamily.LINUX
+    },
+    taskRole
+  });
+
+  const logGroup = new logs.LogGroup(scope, `${constructIdPrefix}LogGroup`, {
+    removalPolicy: cdk.RemovalPolicy.DESTROY,
+    retention: logs.RetentionDays.ONE_WEEK
+  });
+
+  const ecrRepository = ecr.Repository.fromRepositoryName(scope, 'EcrRepository', `stream-lines-${lowercaseName}`);
+
+  const containerName = `${serviceName}Container`;
+  taskDefinition.addContainer(containerName, {
+    command,
+    cpu,
+    environment,
+    image: ecs.ContainerImage.fromEcrRepository(ecrRepository, 'latest'),
+    logging: ecs.LogDrivers.awsLogs({ logGroup, streamPrefix: lowercaseName }),
+    memoryLimitMiB,
+    portMappings: port === undefined ? undefined : [{ containerPort: port, protocol: ecs.Protocol.TCP }]
+  });
+
+  return { containerName, constructIdPrefix, taskDefinition, taskRole };
+}
+
+export type EcsServiceProps = {
+  cloudMapName?: string;
+  desiredCount: number;
+  ecsCluster: ecs.ICluster;
+  enableExecuteCommand?: boolean;
+  runAsOndemand: boolean;
+  securityGroup: ec2.ISecurityGroup;
+};
+
+export function runAsEcsService(scope: Construct, workload: EcsWorkload, props: EcsServiceProps): ecs.FargateService {
+  const { cloudMapName, desiredCount, ecsCluster, enableExecuteCommand, runAsOndemand, securityGroup } = props;
+
+  return new ecs.FargateService(scope, `${workload.constructIdPrefix}EcsService`, {
+    assignPublicIp: false,
+    capacityProviderStrategies: [{ capacityProvider: runAsOndemand ? 'FARGATE' : 'FARGATE_SPOT', weight: 1 }],
+    cloudMapOptions:
+      cloudMapName === undefined
+        ? undefined
+        : {
+            dnsRecordType: servicediscovery.DnsRecordType.A,
+            dnsTtl: cdk.Duration.seconds(30),
+            name: cloudMapName
+          },
+    cluster: ecsCluster,
+    desiredCount,
+    enableExecuteCommand,
+    securityGroups: [securityGroup],
+    taskDefinition: workload.taskDefinition,
+    vpcSubnets: { subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS }
+  });
+}
+
+export type ScheduledRun = {
+  environmentOverride: Record<string, string>;
+  jobName: string;
+  schedule: scheduler.ScheduleExpression;
+};
+
+export type EcsSchedulesProps = {
+  ecsCluster: ecs.ICluster;
+  scheduledRuns: ScheduledRun[];
+  securityGroup: ec2.ISecurityGroup;
+};
+
+export function runOnSchedules(scope: Construct, workload: EcsWorkload, props: EcsSchedulesProps): void {
+  const { ecsCluster, scheduledRuns, securityGroup } = props;
+
+  for (const { environmentOverride, jobName, schedule } of scheduledRuns) {
+    new scheduler.Schedule(scope, `${workload.constructIdPrefix}Schedule-${jobName}`, {
+      schedule,
+      target: new schedulerTargets.EcsRunFargateTask(ecsCluster, {
+        input: scheduler.ScheduleTargetInput.fromObject({
+          containerOverrides: [
+            {
+              environment: Object.entries(environmentOverride).map(([name, value]) => ({ name, value })),
+              name: workload.containerName
+            }
+          ]
+        }),
+        securityGroups: [securityGroup],
+        taskDefinition: workload.taskDefinition,
+        vpcSubnets: { subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS }
+      })
+    });
+  }
+}
