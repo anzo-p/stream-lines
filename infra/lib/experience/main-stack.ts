@@ -146,16 +146,6 @@ export class ExperienceStack extends cdk.Stack {
     new route53.ARecord(this, 'Ipv4', { zone, recordName: settings.domainName, target: alias });
     new route53.AaaaRecord(this, 'Ipv6', { zone, recordName: settings.domainName, target: alias });
 
-    // CloudFront and its web ACL for $0 a month. Above the allowance AWS may slow requests but never charges.
-    new cdk.CfnResource(this, 'FreePlan', {
-      type: 'AWS::PricingPlanManager::Subscription',
-      properties: {
-        PlanFamily: 'CloudFront',
-        PlanTier: 'FREE',
-        ResourceArns: [distribution.distributionArn, contour.webAclArn]
-      }
-    });
-
     new cdk.CfnOutput(this, 'Url', { value: `https://${settings.domainName}` });
   }
 

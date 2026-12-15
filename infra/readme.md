@@ -59,7 +59,7 @@ Then deploy. It also deploys StreamLines-Contour.
 npx cdk deploy StreamLines-Experience
 ```
 
-CloudFront and its firewall are on the free flat-rate plan. To update Brook, deploy with `-c brookImageTag=<commit ID>`.
+The firewall costs about $7 a month. To update Brook, deploy with `-c brookImageTag=<commit ID>`.
 
 ## Update a service
 
