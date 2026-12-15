@@ -38,7 +38,7 @@ export class GatherStack extends cdk.NestedStack {
       influxOrg,
       influxUrl,
       port,
-      runAsOndemand = false,
+      runAsOndemand,
       securityGroup,
       springProfile
     } = props;

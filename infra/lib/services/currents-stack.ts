@@ -29,7 +29,7 @@ export class CurrentsStack extends cdk.NestedStack {
       influxMeasurement,
       influxOrg,
       influxUrl,
-      runAsOndemand = false,
+      runAsOndemand,
       securityGroup
     } = props;
 

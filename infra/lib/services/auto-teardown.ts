@@ -14,7 +14,7 @@ export interface AutoTeardownStackProps extends cdk.NestedStackProps {
 }
 
 const teardownSchedule = scheduler.ScheduleExpression.cron({
-  hour: '17', // NySe regular hours closing +1h
+  hour: '17', // NYSE regular hours closing +1h
   minute: '00',
   timeZone: cdk.TimeZone.AMERICA_NEW_YORK
 });
@@ -29,7 +29,7 @@ export class AutoTeardownStack extends cdk.NestedStack {
     });
 
     const teardownFn = new NodejsFunction(this, 'TeardownFn', {
-      description: `Automatically tears down entire stack ${props.targetStackName} after NySe has closd for today.`,
+      description: `Automatically tears down entire stack ${props.targetStackName} after NYSE has closed for today.`,
       entry: path.join(__dirname, '../../lambda/teardown.ts'),
       handler: 'handler',
       logGroup,
@@ -42,10 +42,6 @@ export class AutoTeardownStack extends cdk.NestedStack {
         actions: ['cloudformation:DeleteStack', 'cloudformation:DescribeStacks'],
         resources: [props.targetStackArn]
       })
-    );
-
-    teardownFn.role?.addManagedPolicy(
-      iam.ManagedPolicy.fromAwsManagedPolicyName('service-role/AWSLambdaBasicExecutionRole')
     );
 
     const invokeRole = new iam.Role(this, 'SchedulerInvokeRole', {
