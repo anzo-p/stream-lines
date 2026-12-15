@@ -35,7 +35,6 @@ export type ServicesSettings = {
   narwhalTrainingDataPath: string;
   parquetPath: string;
   ripplesFlinkBucketName: string;
-  sagemakerXgboostImage: string;
   tug: TugSettings;
 };
 
@@ -128,7 +127,6 @@ export function readSettings(environment: NodeJS.ProcessEnv = process.env): Sett
       narwhalTrainingDataPath: read.required('NARWHAL_TRAINING_DATA_PATH'),
       parquetPath: read.withDefault('PARQUET_PATH', 'parquet'),
       ripplesFlinkBucketName: read.required('S3_RIPPLES_BUCKET'),
-      sagemakerXgboostImage: read.required('SAGEMAKER_XGBOOST_IMAGE'),
       tug: {
         maxModelTurns: read.withDefault('TUG_MAX_MODEL_TURNS', '20'),
         maxQueryAttempts: read.withDefault('TUG_MAX_QUERY_ATTEMPTS', '12'),

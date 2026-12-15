@@ -28,7 +28,7 @@ Above, the training data spans Aug 2016 – Aug 2024. Until then the prediction 
 
 On AWS, Narwhal runs as a task scheduled on weekdays at 12 and 16 New York time:
 
-1. **:20 `weekdaily_training_job`** writes the training data to InfluxDB, and to S3 as `<training path>/<program>/latest.csv.gz`.
+1. **:20 `weekdaily_training_job`** writes the training data to InfluxDB, and to S3 as `<training path>/<program>/latest/training-data.csv`.
 2. That file starts SageMaker training. The model is saved under `<runs path>/<program>/`, and copied to `<latest path>/<program>/`.
 3. **:40 `weekdaily_intraday_prediction_job`** predicts with the latest model of each program, and writes the predictions to InfluxDB.
 
@@ -72,7 +72,7 @@ curl -X POST localhost:8000/predict
 curl -X POST "localhost:8000/predict?program=<program>&model-id=<model ID>"
 ```
 
-The model ID picks an earlier SageMaker run instead of the latest model.
+The model ID picks an earlier SageMaker run instead of the latest model. Runs before XGBoost 3.2, from before December 2026, no longer load.
 
 ## Run as an ECS Task
 

@@ -1,4 +1,5 @@
 import * as cdk from 'aws-cdk-lib';
+import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as events from 'aws-cdk-lib/aws-events';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
@@ -16,14 +17,17 @@ export type DrawdownSagemakerStackProps = cdk.NestedStackProps & {
   modelsLatestDirname: string;
   modelsRunsDirname: string;
   trainingDirname: string;
-  xgboostImage: string;
 };
+
+// Narwhal loads these models with the same XGBoost: xgboost-cpu in narwhal/pyproject.toml
+const xgboostTrainingImage = '662702820516.dkr.ecr.eu-north-1.amazonaws.com/sagemaker-xgboost:3.2-0';
 
 type TrainPipelineArgs = {
   bucket: s3.IBucket;
   copyTargetDirname: string;
   modelOutputDirname: string;
   name: string;
+  trainingDataDirname: string;
   trainingFileFullPath: string;
 };
 
@@ -31,13 +35,12 @@ function provisionTrainingPipeline(
   scope: Construct,
   args: TrainPipelineArgs,
   eventRole: iam.IRole,
-  sagemakerRole: iam.IRole,
-  xgboostImage: string
+  sagemakerRole: iam.IRole
 ) {
   const trainJob = new tasks.SageMakerCreateTrainingJob(scope, `TrainXGB-${args.name}`, {
     algorithmSpecification: {
-      trainingImage: tasks.DockerImage.fromRegistry(xgboostImage),
-      trainingInputMode: tasks.InputMode.PIPE
+      trainingImage: tasks.DockerImage.fromRegistry(xgboostTrainingImage),
+      trainingInputMode: tasks.InputMode.FILE
     },
     hyperparameters: {
       colsample_bytree: '0.8',
@@ -51,11 +54,10 @@ function provisionTrainingPipeline(
       {
         channelName: 'train',
         contentType: 'text/csv',
-        compressionType: tasks.CompressionType.GZIP,
         dataSource: {
           s3DataSource: {
             s3DataType: tasks.S3DataType.S3_PREFIX,
-            s3Location: tasks.S3Location.fromBucket(args.bucket, args.trainingFileFullPath)
+            s3Location: tasks.S3Location.fromBucket(args.bucket, args.trainingDataDirname)
           }
         }
       }
@@ -65,7 +67,7 @@ function provisionTrainingPipeline(
     },
     resourceConfig: {
       instanceCount: 1,
-      instanceType: new cdk.aws_ec2.InstanceType('m5.large'),
+      instanceType: new ec2.InstanceType('m5.large'),
       volumeSize: cdk.Size.gibibytes(30)
     },
     role: sagemakerRole,
@@ -146,13 +148,33 @@ export class DrawdownSagemakerStack extends cdk.NestedStack {
   constructor(scope: Construct, id: string, props: DrawdownSagemakerStackProps) {
     super(scope, id, props);
 
-    const { appBucket, modelsLatestDirname, modelsRunsDirname, trainingDirname, xgboostImage } = props;
+    const { appBucket, modelsLatestDirname, modelsRunsDirname, trainingDirname } = props;
 
     const sagemakerRole = new iam.Role(this, 'SageMakerTrainingRole', {
       assumedBy: new iam.ServicePrincipal('sagemaker.amazonaws.com')
     });
     appBucket.grantRead(sagemakerRole, `${trainingDirname}/*`);
     appBucket.grantWrite(sagemakerRole, `${modelsRunsDirname}/*`);
+    sagemakerRole.addToPolicy(
+      new iam.PolicyStatement({
+        actions: ['logs:CreateLogGroup', 'logs:CreateLogStream', 'logs:DescribeLogStreams', 'logs:PutLogEvents'],
+        resources: [
+          this.formatArn({
+            arnFormat: cdk.ArnFormat.COLON_RESOURCE_NAME,
+            resource: 'log-group',
+            resourceName: '/aws/sagemaker/TrainingJobs*',
+            service: 'logs'
+          })
+        ]
+      })
+    );
+    sagemakerRole.addToPolicy(
+      new iam.PolicyStatement({
+        actions: ['cloudwatch:PutMetricData'],
+        conditions: { StringEquals: { 'cloudwatch:namespace': '/aws/sagemaker/TrainingJobs' } },
+        resources: ['*']
+      })
+    );
 
     const eventRole = new iam.Role(this, 'EventBridgeStartSfnRole', {
       assumedBy: new iam.ServicePrincipal('events.amazonaws.com')
@@ -162,15 +184,19 @@ export class DrawdownSagemakerStack extends cdk.NestedStack {
       'drawdown-next-bank-day',
       'forward-max-drawdown-two-weeks',
       'forward-max-drawdown-five-weeks'
-    ].map((name) => ({
-      bucket: appBucket,
-      copyTargetDirname: `${modelsLatestDirname}/${name}/`,
-      modelOutputDirname: `${modelsRunsDirname}/${name}/`,
-      name,
-      trainingFileFullPath: `${trainingDirname}/${name}/latest.csv.gz`
-    }));
+    ].map((name) => {
+      const trainingDataDirname = `${trainingDirname}/${name}/latest/`;
+      return {
+        bucket: appBucket,
+        copyTargetDirname: `${modelsLatestDirname}/${name}/`,
+        modelOutputDirname: `${modelsRunsDirname}/${name}/`,
+        name,
+        trainingDataDirname,
+        trainingFileFullPath: `${trainingDataDirname}training-data.csv`
+      };
+    });
 
-    trainPipelineArgs.forEach((args) => provisionTrainingPipeline(this, args, eventRole, sagemakerRole, xgboostImage));
+    trainPipelineArgs.forEach((args) => provisionTrainingPipeline(this, args, eventRole, sagemakerRole));
   }
 }
 

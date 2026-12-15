@@ -185,8 +185,7 @@ export class ServicesStack extends cdk.Stack {
       appBucket,
       modelsLatestDirname: settings.narwhalModelsLatestPath,
       modelsRunsDirname: settings.narwhalModelsRunsPath,
-      trainingDirname: settings.narwhalTrainingDataPath,
-      xgboostImage: settings.sagemakerXgboostImage
+      trainingDirname: settings.narwhalTrainingDataPath
     });
 
     const athena = new AthenaStack(this, 'AthenaStack', {

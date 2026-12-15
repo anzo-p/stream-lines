@@ -1,5 +1,6 @@
 import logging
 import tempfile
+from pathlib import Path
 from typing import Optional
 
 from xgboost import Booster
@@ -20,7 +21,7 @@ class PredictionService:
         with tempfile.TemporaryDirectory() as tmpdir:
             model_file = import_model_file(tmpdir, program_name, model_id)
             model = Booster()
-            model.load_model(model_file)
+            model.load_model(bytearray(Path(model_file).read_bytes()))
             return model
 
     def run(self, program: Optional[str] = None, model_id: Optional[str] = None) -> None:
