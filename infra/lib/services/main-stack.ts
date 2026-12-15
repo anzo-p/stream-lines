@@ -4,9 +4,10 @@ import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import { Construct } from 'constructs';
 import { AutoTeardownStack } from './auto-teardown';
+import { BeaconsStack } from './beacons-stack';
 import { CurrentsStack } from './currents-stack';
 import { DrawdownSagemakerStack } from './drawdown-sagemaker-stack';
-import { AthenaStack } from './athena-stack';
+import { FlooristStack } from './floorist-stack';
 import { GatherStack } from './gather-stack';
 import { GatherTaskStack } from './gather-task-stack';
 import { IngestStack } from './ingest-stack';
@@ -15,10 +16,12 @@ import { NarwhalStack } from './narwhal-stack';
 import { NatGatewayStack } from './nat-gateway-stack';
 import { RipplesStack } from './ripples-stack';
 import { TugStack } from './tug-stack';
+import { ParthenonStack } from '../parthenon/main-stack';
 import { ServicesSettings } from '../settings';
 
 interface ServicesStackProps extends cdk.StackProps {
   ecsCluster: ecs.Cluster;
+  parthenon: ParthenonStack;
   settings: ServicesSettings;
   vpc: ec2.Vpc;
 }
@@ -57,7 +60,7 @@ export class ServicesStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: ServicesStackProps) {
     super(scope, id, props);
 
-    const { ecsCluster, settings, vpc } = props;
+    const { ecsCluster, parthenon, settings, vpc } = props;
 
     const autoTeardownDenied = this.node.tryGetContext('autoTeardown') === 'false';
     const runModeDetails = runModeDetailsFor(parseRunMode(this.node.tryGetContext('runMode')));
@@ -69,17 +72,19 @@ export class ServicesStack extends cdk.Stack {
       { mutable: true }
     );
 
+    const beaconsSg = new ec2.SecurityGroup(this, 'BeaconsSecurityGroup', { vpc, allowAllOutbound: false });
     const currentsSg = new ec2.SecurityGroup(this, 'CurrentsSecurityGroup', { vpc, allowAllOutbound: false });
+    const flooristSg = new ec2.SecurityGroup(this, 'FlooristSecurityGroup', { vpc, allowAllOutbound: false });
     const gatherSg = new ec2.SecurityGroup(this, 'GatherSecurityGroup', { vpc, allowAllOutbound: false });
     const ingestSg = new ec2.SecurityGroup(this, 'IngestSecurityGroup', { vpc, allowAllOutbound: false });
     const narwhalSg = new ec2.SecurityGroup(this, 'NarwhalSecurityGroup', { vpc, allowAllOutbound: false });
     const ripplesSg = new ec2.SecurityGroup(this, 'RipplesSecurityGroup', { vpc, allowAllOutbound: false });
 
-    [currentsSg, gatherSg, ingestSg, narwhalSg, ripplesSg].forEach((sg) => {
+    [beaconsSg, currentsSg, flooristSg, gatherSg, ingestSg, narwhalSg, ripplesSg].forEach((sg) => {
       sg.addEgressRule(ec2.Peer.anyIpv4(), ec2.Port.tcp(443), `${sg.node.id} to internet`);
     });
 
-    [currentsSg, gatherSg, narwhalSg, ripplesSg].forEach((sg) => {
+    [currentsSg, flooristSg, gatherSg, narwhalSg, ripplesSg].forEach((sg) => {
       sg.addEgressRule(influxSg, ec2.Port.tcp(settings.influx.port), `${sg.node.id} to Influx`);
       influxSg.connections.allowFrom(sg, ec2.Port.tcp(settings.influx.port), `From ${sg.node.id}`);
     });
@@ -188,22 +193,32 @@ export class ServicesStack extends cdk.Stack {
       trainingDirname: settings.narwhalTrainingDataPath
     });
 
-    const athena = new AthenaStack(this, 'AthenaStack', {
+    new FlooristStack(this, 'FlooristStack', {
       appBucket,
-      parquetPath: settings.parquetPath
+      ecsCluster,
+      influxBucketMarketDataHistorical,
+      influxOrg,
+      influxUrl,
+      parthenon,
+      securityGroup: flooristSg
+    });
+
+    new BeaconsStack(this, 'BeaconsStack', {
+      appBucket,
+      ecsCluster,
+      parthenon,
+      securityGroup: beaconsSg
     });
 
     const tug = new TugStack(this, 'TugStack', {
       appBucket,
-      parquetPrefix: athena.parquetPrefix,
-      databaseName: athena.databaseName,
-      allProtocolDatasetsGlueTables: athena.allProtocolDatasetsGlueTables,
+      parquetPrefix: parthenon.parquetPrefix,
+      databaseName: parthenon.databaseName,
+      allProtocolDatasetsGlueTables: parthenon.allProtocolDatasetsGlueTables,
       settings: settings.tug,
-      workgroupName: athena.workgroupName
+      workgroupName: parthenon.workgroupName
     });
-    tug.addDependency(athena);
 
-    new cdk.CfnOutput(this, 'AthenaManifestPublisherPolicyArn', { value: athena.manifestPublisherPolicyArn });
     new cdk.CfnOutput(this, 'TugRuntimeArn', { value: tug.runtimeArn });
 
     if (!autoTeardownDenied) {

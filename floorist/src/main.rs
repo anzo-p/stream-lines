@@ -45,7 +45,7 @@ async fn main() -> Result<()> {
                 None => sync::scheduled_cutoff(Utc::now(), lag_minutes, dataset.interval_seconds)?,
             };
             let output = configured_output(target.output)?;
-            let source = Influx::from_env(dataset)?;
+            let source = Influx::from_env(dataset).await?;
             let (archive, aws) = Archive::connect(output, &table).await?;
             sync::run(
                 &source,
@@ -67,7 +67,7 @@ async fn main() -> Result<()> {
             to,
         }) => {
             let output = configured_output(target.output)?;
-            let source = Influx::from_env(dataset)?;
+            let source = Influx::from_env(dataset).await?;
             let (archive, aws) = Archive::connect(output, &table).await?;
             rebuild::run(
                 &source,
@@ -86,7 +86,7 @@ async fn main() -> Result<()> {
         }
         None => {
             let (window, output) = cli::prepare_export(cli.from, cli.to, cli.output, &table)?;
-            let source = Influx::from_env(dataset)?;
+            let source = Influx::from_env(dataset).await?;
             export::run(&source, window, &output).await?;
         }
     }

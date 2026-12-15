@@ -1,9 +1,10 @@
 # Infra
 
-The AWS side of stream-lines, as three CDK stacks:
+The AWS side of stream-lines, as four CDK stacks:
 
 - **StreamLines-Infra** stays up: the network, InfluxDB on its own machine, and a bastion to reach it.
-- **StreamLines-Services** comes and goes: the services, Athena, and [Tug](../tug/readme.md).
+- **StreamLines-Parthenon** stays up: the Glue database and the Athena workgroup. Termination protection keeps it from being deleted.
+- **StreamLines-Services** comes and goes: the services and [Tug](../tug/readme.md).
 - **StreamLines-GitHub** is deployed once: the role that lets GitHub Actions upload images and restart services, without stored keys.
 
 Data lives outside the stacks, the InfluxDB drive, in S3, and DynamoDB, so it survives when they are removed.
@@ -18,11 +19,13 @@ npx cdk diff StreamLines-Services -c runMode=slim
 npx cdk deploy StreamLines-Services -c runMode=slim
 ```
 
-| `runMode`        | What runs                                                                           |
-|------------------|-------------------------------------------------------------------------------------|
-| `slim`           | Historical data only: Gather as a scheduled task, Currents, Narwhal, Athena and Tug |
-| `budget`         | Also real-time data: Ingest, Ripples and Kinesis. Gather runs all the time          |
-| `core` (default) | The same as `budget`, but Gather and Currents don't use the cheaper Spot machines   |
+The deploy also creates or updates StreamLines-Parthenon.
+
+| `runMode`        | What runs                                                                                      |
+|------------------|------------------------------------------------------------------------------------------------|
+| `slim`           | Historical data only: Gather as a scheduled task, Currents, Narwhal, Floorist, Beacons and Tug |
+| `budget`         | Also real-time data: Ingest, Ripples and Kinesis. Gather runs all the time                     |
+| `core` (default) | The same as `budget`, but Gather and Currents don't use the cheaper Spot machines              |
 
 **The stack deletes itself every day at 17:00 one hour after NYSE regular hours**, to save money. This is alright, as gather will recover from where it left off. To keep the services stack, add `-c autoTeardown=false` and remove it yourself later:
 
