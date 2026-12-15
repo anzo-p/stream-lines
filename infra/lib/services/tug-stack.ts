@@ -6,12 +6,14 @@ import * as logs from 'aws-cdk-lib/aws-logs';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as cr from 'aws-cdk-lib/custom-resources';
 import { Construct } from 'constructs';
+import { TugSettings } from '../settings';
 
 interface TugStackProps extends cdk.NestedStackProps {
   appBucket: s3.IBucket;
   parquetPrefix: string;
   databaseName: string;
   allProtocolDatasetsGlueTables: string[];
+  settings: TugSettings;
   workgroupName: string;
 }
 
@@ -26,6 +28,7 @@ export class TugStack extends cdk.NestedStack {
       parquetPrefix: prefix,
       databaseName,
       allProtocolDatasetsGlueTables,
+      settings,
       workgroupName
     } = props;
     const modelProfiles = {
@@ -183,9 +186,9 @@ export class TugStack extends cdk.NestedStack {
         TUG_BEDROCK_MODELS: JSON.stringify(modelProfiles),
         TUG_CODE_INTERPRETER_ID: interpreter.attrCodeInterpreterId,
         TUG_DEFAULT_MODEL: defaultModel,
-        TUG_MAX_MODEL_TURNS: process.env.TUG_MAX_MODEL_TURNS ?? '20',
-        TUG_MAX_QUERY_ATTEMPTS: process.env.TUG_MAX_QUERY_ATTEMPTS ?? '12',
-        TUG_PROMPT_INJECTION_THRESHOLD: process.env.TUG_PROMPT_INJECTION_THRESHOLD ?? '0.6'
+        TUG_MAX_MODEL_TURNS: settings.maxModelTurns,
+        TUG_MAX_QUERY_ATTEMPTS: settings.maxQueryAttempts,
+        TUG_PROMPT_INJECTION_THRESHOLD: settings.promptInjectionThreshold
       },
       lifecycleConfiguration: { idleRuntimeSessionTimeout: 120, maxLifetime: 3600 }
     });

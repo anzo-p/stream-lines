@@ -9,12 +9,12 @@ export class EcsClusterStack extends cdk.NestedStack {
   readonly influxDbRepositoryName: string = 'stream-lines-influxdb';
   readonly ingestRepositoryName: string = 'stream-lines-ingest';
 
-  constructor(scope: Construct, id: string, vpc: ec2.Vpc, props?: cdk.NestedStackProps) {
+  constructor(scope: Construct, id: string, vpc: ec2.Vpc, privateNamespace: string, props?: cdk.NestedStackProps) {
     super(scope, id, props);
 
     this.ecsCluster = new ecs.Cluster(this, 'StreamLinesEcsCluster', {
       defaultCloudMapNamespace: {
-        name: `${process.env.PRIVATE_NAMESPACE}`,
+        name: privateNamespace,
         type: servicediscovery.NamespaceType.DNS_PRIVATE
       },
       vpc

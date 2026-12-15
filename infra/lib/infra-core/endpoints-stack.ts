@@ -25,34 +25,33 @@ export class InterfaceEndpointsStack extends cdk.NestedStack {
 
     vpnEndpointSg.addIngressRule(ec2.Peer.ipv4(vpc.vpcCidrBlock), ec2.Port.tcp(443), 'Allow VPC to reach AWS Services');
 
-    // Whenever you need to pull new images from AWS ECR
-    const ec2EcrEndpints = [
-      { id: 'Ec2Endpoint', service: ec2.InterfaceVpcEndpointAwsService.EC2 },
-      { id: 'EcrApiEndpoint', service: ec2.InterfaceVpcEndpointAwsService.ECR },
-      { id: 'EcrDockerEndpoint', service: ec2.InterfaceVpcEndpointAwsService.ECR_DOCKER }
-    ];
-
-    // Whenever you need to connect into the instance via AWS Session Manager
-    const ssmEnpoints = [
+    const dockerInstallBySsmEndpoints = [
       { id: 'SsmEndpoint', service: ec2.InterfaceVpcEndpointAwsService.SSM },
       { id: 'SsmMessagesEndpoint', service: ec2.InterfaceVpcEndpointAwsService.SSM_MESSAGES },
       { id: 'Ec2MessagesEndpoint', service: ec2.InterfaceVpcEndpointAwsService.EC2_MESSAGES }
     ];
 
-    [
-      ...ec2EcrEndpints,
-      ...ssmEnpoints,
-      { id: 'CloudWatchLogsEndpoint', service: ec2.InterfaceVpcEndpointAwsService.CLOUDWATCH_LOGS },
-      { id: 'KinesisStreamsEndpoint', service: ec2.InterfaceVpcEndpointAwsService.KINESIS_STREAMS }
-    ].forEach(({ id, service }) => {
-      const endpoint = new ec2.InterfaceVpcEndpoint(this, id, {
-        privateDnsEnabled: true,
-        securityGroups: [vpnEndpointSg],
-        service,
-        subnets: { subnetType: ec2.SubnetType.PRIVATE_ISOLATED },
-        vpc
-      });
-      cdk.Tags.of(endpoint).add('Name', id);
-    });
+    const influxImagePullEndpoints = [
+      { id: 'EcrApiEndpoint', service: ec2.InterfaceVpcEndpointAwsService.ECR },
+      { id: 'EcrDockerEndpoint', service: ec2.InterfaceVpcEndpointAwsService.ECR_DOCKER }
+    ];
+
+    const influxAdminTokenEndpoint = {
+      id: 'SecretsManagerEndpoint',
+      service: ec2.InterfaceVpcEndpointAwsService.SECRETS_MANAGER
+    };
+
+    [...dockerInstallBySsmEndpoints, ...influxImagePullEndpoints, influxAdminTokenEndpoint].forEach(
+      ({ id, service }) => {
+        const endpoint = new ec2.InterfaceVpcEndpoint(this, id, {
+          privateDnsEnabled: true,
+          securityGroups: [vpnEndpointSg],
+          service,
+          subnets: { subnetType: ec2.SubnetType.PRIVATE_ISOLATED },
+          vpc
+        });
+        cdk.Tags.of(endpoint).add('Name', id);
+      }
+    );
   }
 }
