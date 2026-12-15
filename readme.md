@@ -1,6 +1,6 @@
 ## Stream Lines
 
-The App literally draws an SVG Polyline onto a dashboard out of a stream of data consumed from a websocket, processed in a Flink DataStream, and then streamed onto that dashboard in a Web App. AWS infra included. Polyglot by choice.
+Collects market data from live streams and REST APIs, computes analytics on it with Flink, trains models on it with SageMaker, and exports it to Parquet so that an agent on Bedrock AgentCore can answer questions about it. AWS infra included. Polyglot by choice.
 
 ```mermaid
 %%{init: {"flowchart": {"htmlLabels": false}} }%%
@@ -8,21 +8,18 @@ flowchart LR
   %% data sources
   alpacaWebSocket[/"Alpaca WebSocket"/]
   alpacaRestApi[/"Alpaca Rest API"/]
-  datajockeyRestApi[/"DataJockey Rest API"/]
+  alphaVantageRestApi[/"Alpha Vantage Rest API"/]
   fredRestApi[/"Fred Rest API"/]
 
-  %% persistence
-  influxdbUpstream[(InfluxDB)]
-  influxdbDownstream[(InfluxDB)]
-  dynamodb[(DynamoDB)]
+  kinesis[AWS Kinesis]
 
-  %% streams
-  kinesisUpstream["AWS Kinesis"]
-  kinesisDownstream["AWS Kinesis"]
+  %% persistence
+  influxDb[(InfluxDB)]
+  athena[(AWS Athena)]
 
   %% AI
   sagemaker["AWS SageMaker"]
-
+  
   %% services
   ingest("`**Ingest**
   Rust`")
@@ -40,79 +37,62 @@ flowchart LR
   Apache Flink`")
 
   beacons("`**Beacons**
-  *Planned..*
-  `")
-  classDef dashedBox stroke-dasharray: 5 5;
-  class beacons dashedBox;
+  Python
+  Parquet, AWS Glue`")
 
   narwhal("`**Narwhal**
   Python
   Numpy, XGBoost`")
 
-  backend("`**Backend**
+  floorist("`**Floorist**
   Rust
-  GraphQL`")
+  Parquet, AWS Glue`")
 
-  %% frontend
-  apigateway["AWS API Gateway
-  WebSocket
-  AWS Lambda
-  TypeScript"]
+  tug("`**Tug**
+  Python`")
 
-  dashboard("`**Dashboard**
-  TypeScript
-  Svelte`")
+  brook("`**Brook**
+  Rust`")
 
   subgraph "data sources"
     alpacaWebSocket
     alpacaRestApi
-    datajockeyRestApi
     fredRestApi
+    alphaVantageRestApi
   end
 
   alpacaWebSocket --> ingest
-  ingest --> kinesisUpstream
-  kinesisUpstream --> ripples
-  ripples --> kinesisDownstream
-  ripples --> influxdbDownstream
+  ingest --> kinesis
+  kinesis --> ripples
+  ripples --> influxDb
 
   alpacaRestApi --> gather
-  datajockeyRestApi --> gather
   fredRestApi --> gather
-  gather --> influxdbUpstream
-  influxdbUpstream --> currents
-  currents --> influxdbDownstream
+  gather --> influxDb
+  influxDb <--> currents
 
-  gather --> dynamodb
-  dynamodb --> beacons
-  influxdbUpstream --> beacons
-  beacons --> influxdbDownstream
-
-  influxdbDownstream --> narwhal
-  narwhal --> sagemaker
-  sagemaker --> narwhal
-  narwhal --> influxdbDownstream
+  alphaVantageRestApi --> beacons
 
   subgraph "analytics"
     ripples
     currents
-    beacons
   end
-
-  subgraph "machine learning"
-    narwhal
+  
+  subgraph ml["Machine Learning"]
+    direction TB
+    narwhal --AWS EventBridge--> sagemaker
   end
+  influxDb <--> ml
 
-  subgraph "real-time path"
-    kinesisDownstream --> apigateway
-  end  
-
-  subgraph "query path"
-    influxdbDownstream --> backend
+  subgraph bedrock["AWS Bedrock AgentCore"]
+    direction TB
+    athena --> tug
   end
-
-  apigateway --> dashboard
-  backend --> dashboard
+  influxDb --> floorist
+  floorist --> bedrock
+  beacons --> bedrock
+  bedrock <--> brook
+  brook <--> frontend
 ```
 
 ### Ingest
@@ -127,27 +107,16 @@ Consumes rest api from an external provider. Currently bar data for historical t
 
 Compute any interesting values ot of the data stream provided by Ingest. These could quickly and easily become many DataStreams and even Flink Apps that feed input to each others to do further, deeper computations.
 
-Importantly Ripples ouputs into two paths:
-
-- InxfluxDB - for diagrams to initialize themselves upon queries
-- Downstream Kinesis - for updates to diagrams without having to re-fetch full dataset.
+Ripples writes its results to InfluxDB.
 
 ### Currents
 
 Compute analytical results out of data provided by Gather.
 
-### Beacons (planned service)
+### Beacons
 
 Becons would compute analytical results from company financials themselves and also from interesting relationships between fundamentals and stock price development.
 
 ### Narwhal
 
 Narwhal commposes learning data for AWS Sagemaker to calculate a model using XGBoost and then uses that model to run predictions.
-
-### Backend
-
-A GraphQL server to provide data from InfluxDB.
-
-### Dashboard
-
-Draw SVG Polylines form the data as well as ruler guides to that data. Some amount of data normalising required.

@@ -3,11 +3,8 @@ import * as ecs from 'aws-cdk-lib/aws-ecs';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import { Construct } from 'constructs';
-// import { AlbStack } from './alb-stack';
 import { AutoTeardownStack } from './auto-teardown';
-// import { BackendStack } from './backend-stack';
 import { CurrentsStack } from './currents-stack';
-// import { DashboardStack } from './dashboard-stack';
 import { DrawdownSagemakerStack } from './drawdown-sagemaker-stack';
 import { EcsTaskExecutionRole } from './ecs-task-exec-role';
 import { AthenaStack } from './athena-stack';
@@ -19,14 +16,13 @@ import { NarwhalStack } from './narwhal-stack';
 import { NatGatewayStack } from './nat-gateway-stack';
 import { RipplesStack } from './ripples-stack';
 import { TugStack } from './tug-stack';
-// import { WebSocketApiGatewayStack } from './api-gateway-stack';
 
 interface ServicesStackProps extends cdk.StackProps {
   ecsCluster: ecs.Cluster;
   vpc: ec2.Vpc;
 }
 
-const RUN_MODES = ['full', 'core', 'budget', 'slim'] as const;
+const RUN_MODES = ['core', 'budget', 'slim'] as const;
 type RunMode = (typeof RUN_MODES)[number];
 
 type RunModeDetails = {
@@ -48,7 +44,6 @@ function runModeDetailsFor(runMode: RunMode): RunModeDetails {
     slim - only the pipeline for historical data, ecs tasks when applicable
     budget - also the streaming pipelibe for real-time qupotation and trades
     core - all services on demand
-    full - also the api gateway and frontend
   */
   return {
     deployStreamingPipeline: runMode !== 'slim',
@@ -73,7 +68,6 @@ export class ServicesStack extends cdk.Stack {
       { mutable: true }
     );
 
-    // const backendSg = new ec2.SecurityGroup(this, 'BackendSecurityGroup', { vpc, allowAllOutbound: true });
     const currentsSg = new ec2.SecurityGroup(this, 'CurrentsSecurityGroup', { vpc, allowAllOutbound: false });
     const gatherSg = new ec2.SecurityGroup(this, 'GatherSecurityGroup', { vpc, allowAllOutbound: false });
     const ingestSg = new ec2.SecurityGroup(this, 'IngestSecurityGroup', { vpc, allowAllOutbound: false });
@@ -96,20 +90,6 @@ export class ServicesStack extends cdk.Stack {
     );
 
     const appBucket = s3.Bucket.fromBucketName(this, 'AppBucket', process.env.S3_APP_BUCKET!);
-
-    /*
-    const wsApigatewayStack = new WebSocketApiGatewayStack(this, 'ApiGatewayStack', {
-      appBucket,
-      acmApigwCertId: process.env.ACM_APIGW_CERT!,
-      wsApiDomainName: process.env.WS_API_DOMAIN_NAME!,
-      wsApiSubdomain: process.env.WS_API_SUBDOMAIN!,
-      wsConnsHandlerLambdaFullPath: process.env.S3_KEY_WS_CONN_HANDLER!,
-      wsConnsTableName: process.env.WS_CONNS_TABLE_NAME!
-    });
-
-    const albStack = new AlbStack(this, 'AlbStack', vpc);
-    */
-
     const taskExecRoleStack = new EcsTaskExecutionRole(this, 'StreamLinesEcsTaskExecRole');
 
     new NatGatewayStack(this, 'NatGatewayStack', vpc);
@@ -147,14 +127,7 @@ export class ServicesStack extends cdk.Stack {
 
     if (runModeDetails.deployStreamingPipeline) {
       const kinesisStack = new KinesisStreamsStack(this, 'KinesisStack', {
-        appBucket,
-        marketDataUpstreamName: process.env.KINESIS_MARKET_DATA_UPSTREAM!,
-        resultsDownStreamName: process.env.KINESIS_RESULTS_DOWNSTREAM!,
-        resultsPusherLambdaFullPath: process.env.S3_KEY_RESULTS_PUSHER!,
-        // wsApiGatewayConnectionsUrl: wsApigatewayStack.wsApiGatewayConnectionsUrl,
-        // wsApiGatewayStageProdArn: wsApigatewayStack.wsApiGatewayStageProdArn,
-        wsConnsBySymbolIndex: process.env.WS_CONNS_BY_SYMBOL_INDEX!,
-        wsConnsTableName: process.env.WS_CONNS_TABLE_NAME!
+        marketDataUpstreamName: process.env.KINESIS_MARKET_DATA_UPSTREAM!
       });
 
       const ripplesStack = new RipplesStack(this, 'RipplesStack', {
@@ -166,7 +139,6 @@ export class ServicesStack extends cdk.Stack {
         influxOrg,
         influxUrl,
         kinesisMarketDataUpstream: kinesisStack.marketDataUpstream,
-        kinesisResultsDownStream: kinesisStack.resultsDownStream,
         runAsOndemand: true,
         securityGroup: ripplesSg
       });
@@ -200,30 +172,6 @@ export class ServicesStack extends cdk.Stack {
       runAsOndemand: runModeDetails.useOnDemand,
       securityGroup: currentsSg
     });
-
-    /*
-    const backendStack = new BackendStack(this, 'BackendStack', {
-      address: process.env.BACKEND_SERVER_ADDRESS!,
-      albListener: albStack.backendAlbListener,
-      ecsCluster,
-      executionRole,
-      influxBucketMarketDataHistorical,
-      influxOrg,
-      influxUrl,
-      port: Number(process.env.BACKEND_SERVER_PORT!),
-      securityGroup: backendSg
-    });
-    backendStack.addDependency(wsApigatewayStack);
-
-    // should frontend be run out of S3 via CloudFront?
-    const dashboardStack = new DashboardStack(this, 'DashboardStack', {
-      dashboardAlbListener: albStack.dashboardAlbListener,
-      ecsCluster,
-      executionRole
-    });
-    dashboardStack.addDependency(wsApigatewayStack);
-    dashboardStack.addDependency(backendStack);
-    */
 
     new NarwhalStack(this, 'NarwhalStack', {
       appBucket,
