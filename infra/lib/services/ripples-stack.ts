@@ -1,7 +1,6 @@
 import * as cdk from 'aws-cdk-lib';
 import * as ecs from 'aws-cdk-lib/aws-ecs';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
-import * as iam from 'aws-cdk-lib/aws-iam';
 import * as kinesis from 'aws-cdk-lib/aws-kinesis';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import { Construct } from 'constructs';
@@ -10,7 +9,6 @@ import { defineEcsWorkload, runAsEcsService } from './ecs-workload';
 export type RipplesStackProps = cdk.StackProps & {
   desiredCount: number;
   ecsCluster: ecs.ICluster;
-  executionRole: iam.IRole;
   flinkBucketName: string;
   influxBucketMarketDataRealtime: string;
   influxOrg: string;
@@ -27,7 +25,6 @@ export class RipplesStack extends cdk.NestedStack {
     const {
       desiredCount,
       ecsCluster,
-      executionRole,
       flinkBucketName,
       influxBucketMarketDataRealtime,
       influxOrg,
@@ -52,7 +49,6 @@ export class RipplesStack extends cdk.NestedStack {
           '--add-opens=java.base/java.util=ALL-UNNAMED'
         ].join(' ')
       },
-      executionRole,
       memoryLimitMiB: 1024,
       readableSecrets: [{ id: 'InfluxRealtimeWrite', name: 'prod/influxdb/market-data-realtime/write' }],
       serviceName: 'Ripples'

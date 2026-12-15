@@ -1,7 +1,6 @@
 import * as cdk from 'aws-cdk-lib';
 import * as ecs from 'aws-cdk-lib/aws-ecs';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
-import * as iam from 'aws-cdk-lib/aws-iam';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import { Construct } from 'constructs';
 import { defineEcsWorkload, runAsEcsService } from './ecs-workload';
@@ -9,7 +8,6 @@ import { defineEcsWorkload, runAsEcsService } from './ecs-workload';
 export type CurrentsStackProps = cdk.NestedStackProps & {
   desiredCount: number;
   ecsCluster: ecs.ICluster;
-  executionRole: iam.IRole;
   flinkBucketName: string;
   influxBucketMarketDataHistorical: string;
   influxMeasurement: string;
@@ -26,7 +24,6 @@ export class CurrentsStack extends cdk.NestedStack {
     const {
       desiredCount,
       ecsCluster,
-      executionRole,
       flinkBucketName,
       influxBucketMarketDataHistorical,
       influxMeasurement,
@@ -51,7 +48,6 @@ export class CurrentsStack extends cdk.NestedStack {
           '--add-opens=java.base/java.util=ALL-UNNAMED'
         ].join(' ')
       },
-      executionRole,
       memoryLimitMiB: 1024,
       readableSecrets: [{ id: 'InfluxHistoricalReadWrite', name: 'prod/influxdb/market-data-historical/read-write' }],
       serviceName: 'Currents'

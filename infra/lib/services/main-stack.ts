@@ -6,7 +6,6 @@ import { Construct } from 'constructs';
 import { AutoTeardownStack } from './auto-teardown';
 import { CurrentsStack } from './currents-stack';
 import { DrawdownSagemakerStack } from './drawdown-sagemaker-stack';
-import { EcsTaskExecutionRole } from './ecs-task-exec-role';
 import { AthenaStack } from './athena-stack';
 import { GatherStack } from './gather-stack';
 import { GatherTaskStack } from './gather-task-stack';
@@ -90,11 +89,9 @@ export class ServicesStack extends cdk.Stack {
     );
 
     const appBucket = s3.Bucket.fromBucketName(this, 'AppBucket', process.env.S3_APP_BUCKET!);
-    const taskExecRoleStack = new EcsTaskExecutionRole(this, 'StreamLinesEcsTaskExecRole');
 
     new NatGatewayStack(this, 'NatGatewayStack', vpc);
 
-    const executionRole = taskExecRoleStack.role;
     const influxOrg = process.env.INFLUXDB_INIT_ORG!;
     const influxUrl = process.env.INFLUXDB_URL!;
     const influxBucketMarketDataHistorical = process.env.INFLUXDB_BUCKET_MARKET_DATA_HISTORICAL!;
@@ -103,7 +100,6 @@ export class ServicesStack extends cdk.Stack {
     const gatherStack = runModeDetails.runGatherAsEcsTasks
       ? new GatherTaskStack(this, 'GatherTaskStack', {
           ecsCluster,
-          executionRole,
           gatherDynamoDbTable: process.env.GATHER_DYNAMODB_TABLE_NAME!,
           influxBucketMarketDataHistorical,
           influxOrg,
@@ -114,7 +110,6 @@ export class ServicesStack extends cdk.Stack {
       : new GatherStack(this, 'GatherStack', {
           desiredCount: 1,
           ecsCluster,
-          executionRole,
           gatherDynamoDbTable: process.env.GATHER_DYNAMODB_TABLE_NAME!,
           influxBucketMarketDataHistorical,
           influxOrg,
@@ -133,7 +128,6 @@ export class ServicesStack extends cdk.Stack {
       const ripplesStack = new RipplesStack(this, 'RipplesStack', {
         desiredCount: 1,
         ecsCluster,
-        executionRole,
         flinkBucketName: process.env.S3_RIPPLES_BUCKET!,
         influxBucketMarketDataRealtime,
         influxOrg,
@@ -147,7 +141,6 @@ export class ServicesStack extends cdk.Stack {
       const ingestStack = new IngestStack(this, 'IngestStack', {
         desiredCount: 1,
         ecsCluster,
-        executionRole,
         kinesisMarketDataUpstream: kinesisStack.marketDataUpstream,
         maxWebsocketReadsPerSec: process.env.INGEST_MAX_WS_READS_PER_SEC!,
         maxTickerCount: process.env.INGEST_MAX_TICKER_COUNT!,
@@ -163,7 +156,6 @@ export class ServicesStack extends cdk.Stack {
     new CurrentsStack(this, 'CurrentsStack', {
       desiredCount: 1,
       ecsCluster,
-      executionRole,
       flinkBucketName: process.env.S3_CURRENTS_BUCKET!,
       influxBucketMarketDataHistorical,
       influxMeasurement: process.env.CURRENTS_INFLUXDB_SOURCE_MEASURE!,
@@ -176,7 +168,6 @@ export class ServicesStack extends cdk.Stack {
     new NarwhalStack(this, 'NarwhalStack', {
       appBucket,
       ecsCluster,
-      executionRole,
       drawdownModelsLatestDirname: process.env.NARWHAL_MODELS_LATEST_PATH!,
       drawdownModelsRunsDirname: process.env.NARWHAL_MODELS_RUNS_PATH!,
       drawdownTrainingDataDirname: process.env.NARWHAL_TRAINING_DATA_PATH!,

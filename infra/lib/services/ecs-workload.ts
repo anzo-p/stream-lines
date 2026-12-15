@@ -16,7 +16,6 @@ export type EcsWorkloadProps = {
   cpu: number;
   cpuArchitecture?: ecs.CpuArchitecture;
   environment: Record<string, string>;
-  executionRole: iam.IRole;
   constructIdPrefix?: string;
   memoryLimitMiB: number;
   port?: number;
@@ -36,7 +35,6 @@ export function defineEcsWorkload(scope: Construct, props: EcsWorkloadProps): Ec
     cpu,
     cpuArchitecture = ecs.CpuArchitecture.ARM64,
     environment,
-    executionRole,
     memoryLimitMiB,
     port,
     readableSecrets,
@@ -55,7 +53,6 @@ export function defineEcsWorkload(scope: Construct, props: EcsWorkloadProps): Ec
 
   const taskDefinition = new ecs.FargateTaskDefinition(scope, `${constructIdPrefix}TaskDefinition`, {
     cpu,
-    executionRole,
     family: `${constructIdPrefix}TaskDefinition`,
     memoryLimitMiB,
     runtimePlatform: {

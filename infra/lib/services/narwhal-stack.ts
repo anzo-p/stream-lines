@@ -1,7 +1,6 @@
 import * as cdk from 'aws-cdk-lib';
 import * as ecs from 'aws-cdk-lib/aws-ecs';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
-import * as iam from 'aws-cdk-lib/aws-iam';
 import * as scheduler from 'aws-cdk-lib/aws-scheduler';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import { Construct } from 'constructs';
@@ -13,7 +12,6 @@ export type NarwhalStackProps = cdk.NestedStackProps & {
   drawdownModelsRunsDirname: string;
   drawdownTrainingDataDirname: string;
   ecsCluster: ecs.ICluster;
-  executionRole: iam.IRole;
   influxBucketMarketDataHistorical: string;
   influxBucketMarketDataRealtime: string;
   influxBucketTrainingData: string;
@@ -47,7 +45,6 @@ export class NarwhalStack extends cdk.NestedStack {
       drawdownModelsRunsDirname,
       drawdownTrainingDataDirname,
       ecsCluster,
-      executionRole,
       influxBucketMarketDataHistorical,
       influxBucketMarketDataRealtime,
       influxBucketTrainingData,
@@ -70,7 +67,6 @@ export class NarwhalStack extends cdk.NestedStack {
         S3_MODELS_RUNS_KEY: `${drawdownModelsRunsDirname}`,
         S3_TRAINING_KEY: `${drawdownTrainingDataDirname}`
       },
-      executionRole,
       memoryLimitMiB: 512,
       readableSecrets: [
         { id: 'InfluxHistoricalRead', name: 'prod/influxdb/market-data-historical/read' },
@@ -79,7 +75,6 @@ export class NarwhalStack extends cdk.NestedStack {
       ],
       serviceName: 'Narwhal'
     });
-    narwhal.taskRole.addManagedPolicy(iam.ManagedPolicy.fromAwsManagedPolicyName('AmazonSSMManagedInstanceCore'));
 
     [`${drawdownModelsLatestDirname}/*`, `${drawdownModelsRunsDirname}/*`].forEach((path) => {
       appBucket.grantRead(narwhal.taskRole, path);

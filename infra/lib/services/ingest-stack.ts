@@ -1,7 +1,6 @@
 import * as cdk from 'aws-cdk-lib';
 import * as ecs from 'aws-cdk-lib/aws-ecs';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
-import * as iam from 'aws-cdk-lib/aws-iam';
 import * as kinesis from 'aws-cdk-lib/aws-kinesis';
 import { Construct } from 'constructs';
 import { defineEcsWorkload, runAsEcsService } from './ecs-workload';
@@ -9,7 +8,6 @@ import { defineEcsWorkload, runAsEcsService } from './ecs-workload';
 export type IngestStackProps = cdk.NestedStackProps & {
   desiredCount: number;
   ecsCluster: ecs.ICluster;
-  executionRole: iam.IRole;
   kinesisMarketDataUpstream: kinesis.IStream;
   maxTickerCount: string;
   maxWebsocketReadsPerSec: string;
@@ -26,7 +24,6 @@ export class IngestStack extends cdk.NestedStack {
     const {
       desiredCount,
       ecsCluster,
-      executionRole,
       kinesisMarketDataUpstream,
       maxTickerCount,
       maxWebsocketReadsPerSec,
@@ -46,7 +43,6 @@ export class IngestStack extends cdk.NestedStack {
         TICKERS_OVERRIDE: tickersOverride,
         TOP_TICKERS_API: topTickersApi
       },
-      executionRole,
       memoryLimitMiB: 512,
       readableSecrets: [
         { id: 'AlpacaSecret', name: 'prod/alpaca/api' },

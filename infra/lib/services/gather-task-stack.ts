@@ -2,7 +2,6 @@ import * as cdk from 'aws-cdk-lib';
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as ecs from 'aws-cdk-lib/aws-ecs';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
-import * as iam from 'aws-cdk-lib/aws-iam';
 import * as scheduler from 'aws-cdk-lib/aws-scheduler';
 import { Construct } from 'constructs';
 import { defineEcsWorkload, runOnSchedules } from './ecs-workload';
@@ -18,7 +17,6 @@ import { defineEcsWorkload, runOnSchedules } from './ecs-workload';
 
 export type GatherTaskStackProps = cdk.NestedStackProps & {
   ecsCluster: ecs.ICluster;
-  executionRole: iam.IRole;
   gatherDynamoDbTable: string;
   influxBucketMarketDataHistorical: string;
   influxOrg: string;
@@ -33,7 +31,6 @@ export class GatherTaskStack extends cdk.NestedStack {
 
     const {
       ecsCluster,
-      executionRole,
       gatherDynamoDbTable,
       influxBucketMarketDataHistorical,
       influxOrg,
@@ -52,7 +49,6 @@ export class GatherTaskStack extends cdk.NestedStack {
         SPRING_MAIN_WEB_APPLICATION_TYPE: 'none',
         SPRING_PROFILES_ACTIVE: `${springProfile},batch`
       },
-      executionRole,
       constructIdPrefix: 'GatherTask',
       memoryLimitMiB: 4096,
       readableSecrets: [
@@ -63,7 +59,6 @@ export class GatherTaskStack extends cdk.NestedStack {
       ],
       serviceName: 'Gather'
     });
-    gather.taskRole.addManagedPolicy(iam.ManagedPolicy.fromAwsManagedPolicyName('AmazonSSMManagedInstanceCore'));
 
     dynamodb.Table.fromTableName(this, 'GatherTable', gatherDynamoDbTable).grantReadWriteData(gather.taskRole);
 
