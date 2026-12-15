@@ -9,6 +9,8 @@ The AWS side of stream-lines, as six CDK stacks:
 - **StreamLines-Contour** holds its certificate and firewall in us-east-1, where CloudFront needs them.
 - **StreamLines-GitHub** is deployed once: the role that lets GitHub Actions upload images and restart services, without stored keys.
 
+With `BUDGET_ALERT_EMAIL` in `.env`, StreamLines-Infra also emails you when the month's costs pass each amount in `BUDGET_ALERTS_USD`, by default `66,100`.
+
 Data lives outside the stacks, the InfluxDB drive, in S3, and DynamoDB, so it survives when they are removed.
 
 ## Deploy the services
@@ -59,7 +61,7 @@ Then deploy. It also deploys StreamLines-Contour.
 npx cdk deploy StreamLines-Experience
 ```
 
-CloudFront and its firewall are on the free flat-rate plan. To update Brook, deploy with `-c brookImageTag=<commit ID>`.
+The firewall costs about $7 a month. To update Brook, deploy with `-c brookImageTag=<commit ID>`.
 
 ## Update a service
 

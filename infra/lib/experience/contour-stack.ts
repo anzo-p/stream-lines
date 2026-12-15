@@ -15,8 +15,7 @@ const requestsPerIpPerFiveMinutes = 30;
 
 /**
  * What CloudFront needs from us-east-1: the certificate and the web ACL.
- * The CloudFront flat-rate Free plan allows at most five rules, no rule groups and no header
- * inspection. Brook checks the Authorization header itself.
+ * The CloudFront flat-rate Free plan refused this web ACL, so it is pay-as-you-go.
  */
 export class ContourStack extends cdk.Stack {
   readonly certificate: acm.ICertificate;
