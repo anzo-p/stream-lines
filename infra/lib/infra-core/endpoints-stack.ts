@@ -3,55 +3,40 @@ import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import { Construct } from 'constructs';
 
 /*
-  # 1. initial deploy
-  cdk deploy StreamLines-Infra -c enableIEndpoints=true
-
-  # 2. deploy to remove endpoints upon successful provisioning
-  cdk deploy StreamLines-Infra
-
-  This stack is an optional way to connect to services within AWS without using a NAT Gateway.
-  This is iportant as to keep costs down the infra-core stack does not deploy a NAT.
-  Yet the EC2 to host InfluxDB needs Internet to update Linux, install Docker, pull image from ECR, etc.
+  The InfluxDB machine has no internet. On its first start it pulls its image and reads its init secrets
+  through these endpoints, which cost by the hour. Packages and image layers come through the free S3 endpoint.
 */
 
+export type InterfaceEndpointsStackProps = cdk.NestedStackProps & {
+  influxSecurityGroup: ec2.ISecurityGroup;
+  vpc: ec2.IVpc;
+};
+
 export class InterfaceEndpointsStack extends cdk.NestedStack {
-  constructor(scope: Construct, id: string, vpc: ec2.Vpc, props?: cdk.NestedStackProps) {
+  constructor(scope: Construct, id: string, props: InterfaceEndpointsStackProps) {
     super(scope, id, props);
 
-    const vpnEndpointSg = new ec2.SecurityGroup(this, 'EcrEndpointSg', {
-      allowAllOutbound: true,
+    const { influxSecurityGroup, vpc } = props;
+
+    const endpointSecurityGroup = new ec2.SecurityGroup(this, 'EndpointSecurityGroup', {
+      allowAllOutbound: false,
       vpc
     });
+    endpointSecurityGroup.connections.allowFrom(influxSecurityGroup, ec2.Port.tcp(443), 'InfluxDB to AWS services');
 
-    vpnEndpointSg.addIngressRule(ec2.Peer.ipv4(vpc.vpcCidrBlock), ec2.Port.tcp(443), 'Allow VPC to reach AWS Services');
-
-    const dockerInstallBySsmEndpoints = [
-      { id: 'SsmEndpoint', service: ec2.InterfaceVpcEndpointAwsService.SSM },
-      { id: 'SsmMessagesEndpoint', service: ec2.InterfaceVpcEndpointAwsService.SSM_MESSAGES },
-      { id: 'Ec2MessagesEndpoint', service: ec2.InterfaceVpcEndpointAwsService.EC2_MESSAGES }
-    ];
-
-    const influxImagePullEndpoints = [
+    [
       { id: 'EcrApiEndpoint', service: ec2.InterfaceVpcEndpointAwsService.ECR },
-      { id: 'EcrDockerEndpoint', service: ec2.InterfaceVpcEndpointAwsService.ECR_DOCKER }
-    ];
-
-    const influxAdminTokenEndpoint = {
-      id: 'SecretsManagerEndpoint',
-      service: ec2.InterfaceVpcEndpointAwsService.SECRETS_MANAGER
-    };
-
-    [...dockerInstallBySsmEndpoints, ...influxImagePullEndpoints, influxAdminTokenEndpoint].forEach(
-      ({ id, service }) => {
-        const endpoint = new ec2.InterfaceVpcEndpoint(this, id, {
-          privateDnsEnabled: true,
-          securityGroups: [vpnEndpointSg],
-          service,
-          subnets: { subnetType: ec2.SubnetType.PRIVATE_ISOLATED },
-          vpc
-        });
-        cdk.Tags.of(endpoint).add('Name', id);
-      }
-    );
+      { id: 'EcrDockerEndpoint', service: ec2.InterfaceVpcEndpointAwsService.ECR_DOCKER },
+      { id: 'SecretsManagerEndpoint', service: ec2.InterfaceVpcEndpointAwsService.SECRETS_MANAGER }
+    ].forEach(({ id, service }) => {
+      const endpoint = new ec2.InterfaceVpcEndpoint(this, id, {
+        privateDnsEnabled: true,
+        securityGroups: [endpointSecurityGroup],
+        service,
+        subnets: { subnetType: ec2.SubnetType.PRIVATE_ISOLATED },
+        vpc
+      });
+      cdk.Tags.of(endpoint).add('Name', id);
+    });
   }
 }

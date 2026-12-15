@@ -6,8 +6,6 @@ import { Construct } from 'constructs';
 
 export class EcsClusterStack extends cdk.NestedStack {
   readonly ecsCluster: ecs.Cluster;
-  readonly influxDbRepositoryName: string = 'stream-lines-influxdb';
-  readonly ingestRepositoryName: string = 'stream-lines-ingest';
 
   constructor(scope: Construct, id: string, vpc: ec2.Vpc, privateNamespace: string, props?: cdk.NestedStackProps) {
     super(scope, id, props);

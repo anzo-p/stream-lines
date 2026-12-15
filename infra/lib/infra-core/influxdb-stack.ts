@@ -1,75 +1,57 @@
 import * as cdk from 'aws-cdk-lib';
 import * as cloudmap from 'aws-cdk-lib/aws-servicediscovery';
+import * as ecr from 'aws-cdk-lib/aws-ecr';
 import * as ecs from 'aws-cdk-lib/aws-ecs';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
-import * as iam from 'aws-cdk-lib/aws-iam';
-import * as logs from 'aws-cdk-lib/aws-logs';
 import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
-import * as ssm from 'aws-cdk-lib/aws-ssm';
-import { RemovalPolicy } from 'aws-cdk-lib';
 import { Construct } from 'constructs';
 
 export type InfluxDbStackProps = cdk.NestedStackProps & {
-  amiId: string;
   ecsCluster: ecs.Cluster;
   initBucket: string;
   initMode: string;
   initOrg: string;
-  initPassword: string;
   initRetention: string;
   initUsername: string;
   keyPairName: string;
+  machineImage: ec2.IMachineImage;
   port: number;
-  securityGroup: ec2.SecurityGroup;
-  ssmRole: iam.Role;
+  securityGroup: ec2.ISecurityGroup;
   volumeId: string;
-  vpc: ec2.Vpc;
+  vpc: ec2.IVpc;
 };
+
+const initAdminTokenSecretName = 'prod/influxdb/admin-token/init';
+const initPasswordSecretName = 'prod/influxdb/admin-password/init';
+const unhealthyMinutesBeforeRestart = 5;
 
 export class InfluxDbStack extends cdk.NestedStack {
   constructor(scope: Construct, id: string, props: InfluxDbStackProps) {
     super(scope, id, props);
 
-    const {
-      amiId,
-      ecsCluster,
-      initBucket,
-      initMode,
-      initOrg,
-      initPassword,
-      initRetention,
-      initUsername,
-      keyPairName,
-      port,
-      securityGroup,
-      ssmRole,
-      volumeId,
-      vpc
-    } = props;
-
-    const accountId = cdk.Stack.of(this).account;
-    const region = cdk.Stack.of(this).region;
-
-    const keyPair = ec2.KeyPair.fromKeyPairName(this, 'InfluxKeyPair', keyPairName);
+    const { ecsCluster, keyPairName, machineImage, port, securityGroup, volumeId, vpc } = props;
+    const { account, region } = cdk.Stack.of(this);
+    const registry = `${account}.dkr.ecr.${region}.amazonaws.com`;
+    const imageRepository = ecr.Repository.fromRepositoryName(this, 'InfluxDbRepository', 'stream-lines-influxdb');
 
     const influxDbInstance = new ec2.Instance(this, 'InfluxDbEc2Instance', {
-      availabilityZone: 'eu-north-1a', // same as EBS volume
+      availabilityZone: 'eu-north-1a', // same as the data volume
       instanceType: new ec2.InstanceType('t4g.medium'),
-      keyPair,
-      machineImage: ec2.MachineImage.genericLinux({
-        [region]: amiId
-      }),
-      role: ssmRole,
+      keyPair: ec2.KeyPair.fromKeyPairName(this, 'InfluxKeyPair', keyPairName),
+      machineImage,
       securityGroup,
       vpc,
       vpcSubnets: { subnetType: ec2.SubnetType.PRIVATE_ISOLATED }
     });
 
-    new logs.LogGroup(this, 'InfluxEc2LogGroup', {
-      logGroupName: '/ec2/influxdb',
-      removalPolicy: RemovalPolicy.DESTROY,
-      retention: logs.RetentionDays.ONE_WEEK
+    imageRepository.grantPull(influxDbInstance.role);
+    [initAdminTokenSecretName, initPasswordSecretName].forEach((name) => {
+      secretsmanager.Secret.fromSecretNameV2(this, name, name).grantRead(influxDbInstance.role);
     });
+
+    influxDbInstance.addUserData(
+      startScript({ ...props, image: `${registry}/${imageRepository.repositoryName}:latest`, region, registry })
+    );
 
     new ec2.CfnVolumeAttachment(this, 'InfluxDataAttachment', {
       device: '/dev/xvdf',
@@ -94,121 +76,104 @@ export class InfluxDbStack extends cdk.NestedStack {
       port,
       service: influxDiscoveryService
     });
-
-    // on initial launch when this command runs, only SSM has internet acess, via Vpc Endpoint
-    new ssm.CfnAssociation(this, 'InstallDockerAssociation', {
-      name: 'AWS-RunShellScript',
-      parameters: {
-        commands: [
-          [
-            'sudo yum update -y',
-            'sudo yum install -y docker',
-            'sudo systemctl enable docker',
-            'sudo systemctl start docker',
-            'sudo usermod -aG docker ec2-user',
-            'sudo systemctl enable amazon-ssm-agent',
-            'sudo systemctl start amazon-ssm-agent'
-          ].join(' && ')
-        ]
-      },
-      targets: [
-        {
-          key: 'InstanceIds',
-          values: [influxDbInstance.instanceId]
-        }
-      ]
-    });
-
-    influxDbInstance.addUserData(
-      '#!/bin/bash',
-      'set -e',
-
-      'DEVICE=/dev/xvdf',
-      'MOUNT_POINT=/mnt/influxdb-data',
-
-      // wait for /dev/xvdf
-      'echo "Waiting for ${DEVICE} to appear..."',
-      'for i in {1..30}; do',
-      '  if [ -b "$DEVICE" ]; then',
-      '    echo "Found ${DEVICE}"',
-      '    break',
-      '  fi',
-      '  sleep 5',
-      'done',
-
-      'if [ ! -b "$DEVICE" ]; then',
-      '  echo "ERROR: ${DEVICE} not found after waiting" >&2',
-      '  exit 1',
-      'fi',
-
-      // format disc if fresh
-      'if ! blkid "$DEVICE" > /dev/null 2>&1; then',
-      '  mkfs -t xfs "$DEVICE"',
-      'fi',
-
-      // mount EBS volume
-      'mkdir -p "$MOUNT_POINT"',
-      'mount "$DEVICE" "$MOUNT_POINT"',
-      'UUID=$(blkid -s UUID -o value "$DEVICE")',
-      'grep -q "$MOUNT_POINT" /etc/fstab || echo "UUID=${UUID} ${MOUNT_POINT} xfs defaults,nofail 0 2" >> /etc/fstab'
-    );
-
-    const influxInitAdminToken = secretsmanager.Secret.fromSecretNameV2(
-      this,
-      'InfluxToken',
-      'prod/influxdb/admin-token/init'
-    );
-    influxInitAdminToken.grantRead(influxDbInstance.role);
-
-    influxDbInstance.addUserData(
-      'set -xe',
-
-      // wait for docker daemon
-      'echo "Waiting for docker..."',
-      'for i in {1..30}; do',
-      '  if sudo docker info >/dev/null 2>&1; then',
-      '    break',
-      '  fi',
-      '  sleep 5',
-      'done',
-
-      `aws ecr get-login-password --region ${region} \
-        | docker login --username AWS --password-stdin ${accountId}.dkr.ecr.${region}.amazonaws.com`,
-
-      `docker pull ${accountId}.dkr.ecr.${region}.amazonaws.com/stream-lines-influxdb:latest`,
-      'set +xe',
-
-      `INIT_ADMIN_TOKEN="$(aws secretsmanager get-secret-value \
-        --secret-id ${influxInitAdminToken.secretArn} \
-        --query SecretString \
-        --output text \
-        --region ${region})"`,
-
-      `docker run -d --restart=always --name influxdb \
-        -p ${port}:8086 \
-        -v /mnt/influxdb-data:/var/lib/influxdb2 \
-        -e DOCKER_INFLUXDB_INIT_MODE=${initMode} \
-        -e DOCKER_INFLUXDB_INIT_USERNAME=${initUsername} \
-        -e DOCKER_INFLUXDB_INIT_PASSWORD=${initPassword} \
-        -e DOCKER_INFLUXDB_INIT_ORG=${initOrg} \
-        -e DOCKER_INFLUXDB_INIT_BUCKET=${initBucket} \
-        -e DOCKER_INFLUXDB_INIT_RETENTION=${initRetention} \
-        -e DOCKER_INFLUXDB_INIT_ADMIN_TOKEN=$INIT_ADMIN_TOKEN \
-        ${accountId}.dkr.ecr.${region}.amazonaws.com/stream-lines-influxdb:latest`,
-
-      `unset INIT_ADMIN_TOKEN`
-    );
-
-    // local watchdog
-    influxDbInstance.addUserData(
-      'URL = "http://localhost:8086/health"',
-      'NAME = "influxdb"',
-      'while true; do',
-      '  if !curl - sf "$URL" > /dev/null; then',
-      '    docker restart "$NAME" > /dev/null 2>&1',
-      '  fi',
-      '  sleep 60',
-      'done'
-    );
   }
+}
+
+type StartScriptArgs = InfluxDbStackProps & { image: string; region: string; registry: string };
+
+function startScript(args: StartScriptArgs): string {
+  const { image, initBucket, initMode, initOrg, initRetention, initUsername, port, region, registry } = args;
+  const readSecret = (name: string) =>
+    `aws secretsmanager get-secret-value --region ${region} --secret-id ${name} --query SecretString --output text`;
+
+  return `
+set -euo pipefail
+
+DEVICE=/dev/xvdf
+MOUNT_POINT=/mnt/influxdb-data
+
+echo "Waiting for the data volume $DEVICE"
+for _ in {1..30}; do
+  [ -b "$DEVICE" ] && break
+  sleep 5
+done
+[ -b "$DEVICE" ] || { echo "$DEVICE not found" >&2; exit 1; }
+
+echo "Mounting the data volume"
+blkid "$DEVICE" > /dev/null || mkfs -t xfs "$DEVICE"
+mkdir -p "$MOUNT_POINT"
+mount "$DEVICE" "$MOUNT_POINT"
+grep -q "$MOUNT_POINT" /etc/fstab || echo "UUID=$(blkid -s UUID -o value "$DEVICE") $MOUNT_POINT xfs defaults,nofail 0 2" >> /etc/fstab
+
+echo "Installing Docker"
+dnf install -y docker
+systemctl enable --now docker
+usermod -aG docker ec2-user
+
+echo "Pulling InfluxDB"
+aws ecr get-login-password --region ${region} | docker login --username AWS --password-stdin ${registry}
+docker pull ${image}
+
+echo "Starting InfluxDB"
+INIT_ADMIN_TOKEN="$(${readSecret(initAdminTokenSecretName)})"
+INIT_PASSWORD="$(${readSecret(initPasswordSecretName)})"
+docker run -d --restart=always --name influxdb \\
+  -p ${port}:8086 \\
+  -v "$MOUNT_POINT":/var/lib/influxdb2 \\
+  -e DOCKER_INFLUXDB_INIT_MODE=${initMode} \\
+  -e DOCKER_INFLUXDB_INIT_USERNAME=${initUsername} \\
+  -e DOCKER_INFLUXDB_INIT_PASSWORD="$INIT_PASSWORD" \\
+  -e DOCKER_INFLUXDB_INIT_ORG=${initOrg} \\
+  -e DOCKER_INFLUXDB_INIT_BUCKET=${initBucket} \\
+  -e DOCKER_INFLUXDB_INIT_RETENTION=${initRetention} \\
+  -e DOCKER_INFLUXDB_INIT_ADMIN_TOKEN="$INIT_ADMIN_TOKEN" \\
+  ${image}
+unset INIT_ADMIN_TOKEN INIT_PASSWORD
+
+echo "Installing the watchdog"
+cat > /usr/local/bin/influxdb-watchdog <<'SCRIPT'
+#!/bin/bash
+FAILURES_FILE=/run/influxdb-watchdog-failures
+if curl -sf --max-time 10 http://localhost:${port}/health > /dev/null; then
+  rm -f "$FAILURES_FILE"
+  exit 0
+fi
+FAILURES=$(( $(cat "$FAILURES_FILE" 2> /dev/null || echo 0) + 1 ))
+echo "$FAILURES" > "$FAILURES_FILE"
+echo "Health check failed, $FAILURES in a row"
+if [ "$FAILURES" -ge ${unhealthyMinutesBeforeRestart} ]; then
+  echo "Restarting InfluxDB"
+  docker restart influxdb
+  rm -f "$FAILURES_FILE"
+fi
+SCRIPT
+chmod +x /usr/local/bin/influxdb-watchdog
+
+cat > /etc/systemd/system/influxdb-watchdog.service <<'UNIT'
+[Unit]
+Description=Restart InfluxDB when its health check keeps failing
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/influxdb-watchdog
+UNIT
+
+cat > /etc/systemd/system/influxdb-watchdog.timer <<'UNIT'
+[Unit]
+Description=Run the InfluxDB watchdog every minute
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=1min
+
+[Install]
+WantedBy=timers.target
+UNIT
+
+systemctl daemon-reload
+systemctl enable --now influxdb-watchdog.timer
+
+echo "InfluxDB started"
+`;
 }

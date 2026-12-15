@@ -1,7 +1,6 @@
 import * as cdk from 'aws-cdk-lib';
 import * as ecs from 'aws-cdk-lib/aws-ecs';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
-import * as iam from 'aws-cdk-lib/aws-iam';
 import { Construct } from 'constructs';
 import { BastionStack } from './bastion-stack';
 import { EcsClusterStack } from './ecs-cluster-stack';
@@ -25,10 +24,6 @@ export class InfraCoreStack extends cdk.Stack {
 
     this.vpc = new VpcStack(this, 'VpcStack').vpc;
 
-    if (this.node.tryGetContext('enableIEndpoints') === 'true') {
-      new InterfaceEndpointsStack(this, 'InterfaceEndpointsStack', this.vpc);
-    }
-
     this.ecsCluster = new EcsClusterStack(this, 'EcsClusterStack', this.vpc, settings.privateNamespace).ecsCluster;
 
     const bastionSg = new ec2.SecurityGroup(this, 'BastionSecurityGroup', { vpc: this.vpc, allowAllOutbound: false });
@@ -48,44 +43,34 @@ export class InfraCoreStack extends cdk.Stack {
       influxSg.connections.allowFrom(bastionSg, port, description);
     });
 
-    const ssmRole = new iam.Role(this, 'Ec2SsmRole', {
-      assumedBy: new iam.ServicePrincipal('ec2.amazonaws.com')
+    if (this.node.tryGetContext('enableIEndpoints') === 'true') {
+      new InterfaceEndpointsStack(this, 'InterfaceEndpointsStack', { influxSecurityGroup: influxSg, vpc: this.vpc });
+    }
+
+    const amazonLinuxPinnedInContext = ec2.MachineImage.latestAmazonLinux2023({
+      cachedInContext: true,
+      cpuType: ec2.AmazonLinuxCpuType.ARM_64
     });
 
-    ['AmazonEC2ContainerRegistryReadOnly', 'AmazonSSMManagedInstanceCore', 'CloudWatchAgentServerPolicy'].forEach(
-      (policyName) => {
-        ssmRole.addManagedPolicy(iam.ManagedPolicy.fromAwsManagedPolicyName(policyName));
-      }
-    );
-
     new BastionStack(this, 'BastionStack', {
-      amiId: settings.bastionAmiId,
-      keyPairName: settings.bastionKeyPairName,
+      machineImage: amazonLinuxPinnedInContext,
       securityGroup: bastionSg,
-      ssmRole,
       vpc: this.vpc
     });
 
     new InfluxDbStack(this, 'InfluxDbStack', {
-      amiId: settings.influxAmiId,
       ecsCluster: this.ecsCluster,
       initBucket: settings.influx.historicalBucket,
       initMode: settings.influxInitMode,
       initOrg: settings.influx.org,
-      initPassword: settings.influxInitPassword,
       initRetention: settings.influxInitRetention,
       initUsername: settings.influxInitUsername,
       keyPairName: settings.influxKeyPairName,
+      machineImage: amazonLinuxPinnedInContext,
       port: settings.influx.port,
       securityGroup: influxSg,
-      ssmRole,
       volumeId: settings.influxDataVolumeId,
       vpc: this.vpc
-    });
-
-    new cdk.CfnOutput(this, 'BastionSgIdOut', {
-      value: bastionSg.securityGroupId,
-      exportName: `${cdk.Stack.of(this).stackName}:BastionSgId`
     });
 
     new cdk.CfnOutput(this, 'InfluxSgIdOut', {
