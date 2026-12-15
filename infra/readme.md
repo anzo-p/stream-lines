@@ -18,12 +18,11 @@ npx cdk diff StreamLines-Services -c runMode=slim
 npx cdk deploy StreamLines-Services -c runMode=slim
 ```
 
-| `runMode`        | What runs                                                                                      |
-|------------------|------------------------------------------------------------------------------------------------|
-| `slim`           | Historical data only: Gather as a scheduled task, Currents, Narwhal, Athena and Tug            |
-| `budget`         | Also real-time data: Ingest, Ripples and Kinesis. Gather runs all the time                     |
-| `core` (default) | The same as `budget`, but Gather and Currents don't use the cheaper Spot machines              |
-| `full`           | The same as `core` for now. The old frontend is switched off in the code                       |
+| `runMode`        | What runs                                                                           |
+|------------------|-------------------------------------------------------------------------------------|
+| `slim`           | Historical data only: Gather as a scheduled task, Currents, Narwhal, Athena and Tug |
+| `budget`         | Also real-time data: Ingest, Ripples and Kinesis. Gather runs all the time          |
+| `core` (default) | The same as `budget`, but Gather and Currents don't use the cheaper Spot machines   |
 
 **The stack deletes itself every day at 17:00 one hour after NYSE regular hours**, to save money. This is alright, as gather will recover from where it left off. To keep the services stack, add `-c autoTeardown=false` and remove it yourself later:
 
@@ -121,8 +120,6 @@ To create a key pair, and keep its private key to yourself:
 ```bash
 (umask 077; aws ec2 create-key-pair --key-name <name> --query KeyMaterial --output text > ~/.ssh/<name>.pem)
 ```
-
-All modes but `slim` also need the old frontend's [results lambda](../lambdas/results_stream_pusher) in the app bucket, and its table `StreamLinesWebsocketConnectionTable`.
 
 **2. Add the secrets** to AWS Secrets Manager
 
