@@ -43,10 +43,11 @@ impl From<AppError> for HttpError {
             | AppError::InvalidPrompt(_)
             | AppError::UnsupportedTugModel => StatusCode::BAD_REQUEST,
             AppError::Unauthorized => StatusCode::UNAUTHORIZED,
-            AppError::InsufficientScope => StatusCode::FORBIDDEN,
-            AppError::Busy(_) | AppError::TugNotConfigured | AppError::TugModelUnavailable => {
-                StatusCode::SERVICE_UNAVAILABLE
-            }
+            AppError::InsufficientScope | AppError::Forbidden => StatusCode::FORBIDDEN,
+            AppError::Busy(_)
+            | AppError::TugNotConfigured
+            | AppError::TugOffline
+            | AppError::TugModelUnavailable => StatusCode::SERVICE_UNAVAILABLE,
             AppError::EncodeError => StatusCode::INTERNAL_SERVER_ERROR,
             AppError::UpstreamTimeout(_) => StatusCode::GATEWAY_TIMEOUT,
             AppError::UpstreamError(_)

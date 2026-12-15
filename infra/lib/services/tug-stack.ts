@@ -4,9 +4,13 @@ import * as ecr from 'aws-cdk-lib/aws-ecr';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as logs from 'aws-cdk-lib/aws-logs';
 import * as s3 from 'aws-cdk-lib/aws-s3';
+import * as ssm from 'aws-cdk-lib/aws-ssm';
 import * as cr from 'aws-cdk-lib/custom-resources';
 import { Construct } from 'constructs';
 import { TugSettings } from '../settings';
+
+export const tugRuntimeName = 'tug_market_data';
+export const tugRuntimeArnParameterName = '/stream-lines/tug/runtime-arn';
 
 interface TugStackProps extends cdk.NestedStackProps {
   appBucket: s3.IBucket;
@@ -40,7 +44,7 @@ export class TugStack extends cdk.NestedStack {
       sonnet: { model_id: 'eu.anthropic.claude-sonnet-5-5', max_tokens: 8192 }
     };
     const defaultModel: keyof typeof modelProfiles = 'ergo';
-    const runtimeName = 'tug_market_data';
+    const runtimeName = tugRuntimeName;
     const interpreter = new agentcore.CfnCodeInterpreterCustom(this, 'CodeInterpreter', {
       name: 'tug_market_data_python',
       description: 'Isolated Python analysis of Tug query results',
@@ -221,5 +225,9 @@ export class TugStack extends cdk.NestedStack {
     });
 
     this.runtimeArn = runtime.attrAgentRuntimeArn;
+    new ssm.StringParameter(this, 'RuntimeArnParameter', {
+      parameterName: tugRuntimeArnParameterName,
+      stringValue: this.runtimeArn
+    });
   }
 }

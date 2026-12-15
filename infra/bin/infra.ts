@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import 'source-map-support/register';
 import * as cdk from 'aws-cdk-lib';
+import { BrookEdgeStack } from '../lib/brook/edge-stack';
+import { BrookStack } from '../lib/brook/main-stack';
 import { GitHubStack } from '../lib/github/main-stack';
 import { InfraCoreStack } from '../lib/infra-core/main-stack';
 import { ParthenonStack } from '../lib/parthenon/main-stack';
@@ -31,4 +33,18 @@ new ServicesStack(app, 'StreamLines-Services', {
   parthenon,
   settings: settings.services,
   vpc: infra.vpc
+});
+
+// CloudFront takes its certificate and web ACL from us-east-1 only.
+const brookEdge = new BrookEdgeStack(app, 'StreamLines-BrookEdge', {
+  env: { account: settings.account, region: 'us-east-1' },
+  crossRegionReferences: true,
+  settings: settings.brook
+});
+
+new BrookStack(app, 'StreamLines-Brook', {
+  env,
+  crossRegionReferences: true,
+  edge: brookEdge,
+  settings: settings.brook
 });

@@ -12,7 +12,9 @@ pub(crate) enum AppError {
     Unauthorized,
     InsufficientScope,
     Busy(&'static str),
+    Forbidden,
     TugNotConfigured,
+    TugOffline,
     UnsupportedTugModel,
     TugModelUnavailable,
     EncodeError,
@@ -36,10 +38,12 @@ impl AppError {
             Self::Unauthorized => ("unauthorized", "Missing or invalid bearer token"),
             Self::InsufficientScope => ("insufficient_scope", "The brook/chat scope is required"),
             Self::Busy(message) => ("busy", message),
+            Self::Forbidden => ("forbidden", "Forbidden"),
             Self::TugNotConfigured => (
                 "tug_not_configured",
-                "Set TUG_RUNTIME_ARN and restart Brook",
+                "Set TUG_RUNTIME_ARN or TUG_RUNTIME_ARN_PARAMETER and restart Brook",
             ),
+            Self::TugOffline => ("tug_offline", "Tug is not running. Try again later"),
             Self::UnsupportedTugModel => ("unsupported_model", "Choose an enabled Tug model alias"),
             Self::TugModelUnavailable => (
                 "model_unavailable",
@@ -80,6 +84,7 @@ impl From<TugError> for AppError {
     fn from(error: TugError) -> Self {
         match error {
             TugError::Busy => Self::Busy("Too many active market-data requests"),
+            TugError::Offline => Self::TugOffline,
             TugError::Timeout => Self::UpstreamTimeout("Tug took too long to respond"),
             TugError::Encode => Self::EncodeError,
             TugError::UnsupportedModel => Self::UnsupportedTugModel,

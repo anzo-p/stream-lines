@@ -1,3 +1,14 @@
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+
+export type BrookSettings = {
+  domainName: string;
+  hostedZoneName: string;
+  jwtPublicKey: string;
+  modelId: string;
+};
+
 export type InfluxSettings = {
   historicalBucket: string;
   org: string;
@@ -50,6 +61,7 @@ export type TugSettings = {
 
 export type Settings = {
   account: string;
+  brook: BrookSettings;
   infraCore: InfraCoreSettings;
   parthenon: ParthenonSettings;
   region: string;
@@ -72,6 +84,17 @@ class EnvironmentReader {
 
   withDefault(name: string, defaultValue: string): string {
     return this.environment[name] ?? defaultValue;
+  }
+
+  /** The text of the file that the variable names, or of the default file. */
+  fileText(name: string, defaultPath: string, hint: string): string {
+    const filePath = this.withDefault(name, defaultPath);
+    try {
+      return fs.readFileSync(filePath, 'utf8');
+    } catch {
+      this.problems.push(`${name}: cannot read ${filePath}. ${hint}`);
+      return '';
+    }
   }
 
   port(name: string): number {
@@ -102,8 +125,23 @@ export function readSettings(environment: NodeJS.ProcessEnv = process.env): Sett
     url: read.required('INFLUXDB_URL')
   };
 
+  const brookDomainName = read.required('BROOK_DOMAIN_NAME');
+  const configHome = environment.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
+
   const settings: Settings = {
     account: read.required('AWS_ACCOUNT_ID'),
+    brook: {
+      domainName: brookDomainName,
+      hostedZoneName: read.required('BROOK_HOSTED_ZONE_NAME'),
+      jwtPublicKey: brookDomainName
+        ? read.fileText(
+            'BROOK_JWT_PUBLIC_KEY_FILE',
+            path.join(configHome, 'brook', brookDomainName, 'public-key.pem'),
+            `Run brook/scripts/auth.py --domain ${brookDomainName}`
+          )
+        : '',
+      modelId: read.withDefault('BROOK_MODEL_ID', 'eu.amazon.nova-2-lite-v1:0')
+    },
     infraCore: {
       influx,
       influxDataVolumeId: read.required('INFLUXDB_FILE_SYSTEM_ID'),

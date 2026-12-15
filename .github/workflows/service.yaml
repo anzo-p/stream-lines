@@ -35,6 +35,10 @@ on:
       platform:
         type: string
         default: linux/arm64
+      provenance:
+        description: "Attach build provenance to the image. Lambda refuses images that carry it"
+        type: boolean
+        default: true
       restart-ecs-service:
         description: "Part of the name of an ECS service that runs all the time, to move it to the new image"
         type: string
@@ -117,6 +121,7 @@ jobs:
           context: ${{ inputs.image-context }}
           file: ${{ inputs.service }}/Dockerfile
           platforms: ${{ inputs.platform }}
+          provenance: ${{ inputs.provenance }}
           push: true
           tags: |
             ${{ steps.ecr.outputs.registry }}/stream-lines-${{ inputs.service }}:latest

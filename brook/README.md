@@ -11,7 +11,7 @@ Brook is a gateway to LLMs. It **brokers** prompts to them and **streams** back 
 Use Rust 1.100 or later, and log in to AWS.
 
 ```bash
-python3 scripts/dev-auth.py --renew   # local key, and an access token for one day
+python3 scripts/auth.py --renew   # local key, and an access token for one day
 AUTH="${XDG_CONFIG_HOME:-$HOME/.config}/brook/dev-auth"
 
 export AWS_REGION=eu-north-1
@@ -56,6 +56,22 @@ curl -N http://127.0.0.1:8080/v1/market-data/chat \
 | `/v1/market-data/chat` | `prompt`, optional `model` such as `nova` | `progress` events, then `answer` or `error` |
 
 `"stream": false` gives one JSON reply instead. That is the default for market data, while `/v1/chat` streams by default.
+
+## Ask the deployed Brook
+
+[Deploy it](../infra/readme.md#deploy-brook) first. Its tokens last an hour:
+
+```bash
+python3 scripts/auth.py --domain brook.example.com --renew
+TOKEN="$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/brook/brook.example.com/access-token")"
+
+curl -N https://brook.example.com/v1/market-data/chat \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  --data '{"stream":true,"prompt":"Which companies drove the index this month?"}'
+```
+
+Use `"stream": true`. CloudFront drops a reply that takes over 60 seconds unless it is streamed. While Services is down, market data replies 503 `tug_offline`.
 
 ## Check
 

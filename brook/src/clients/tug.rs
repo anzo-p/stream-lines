@@ -1,4 +1,7 @@
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::{Arc, Mutex, PoisonError},
+    time::Duration,
+};
 
 use aws_lc_rs::hmac;
 use aws_sdk_bedrockagentcore::{
@@ -21,20 +24,99 @@ const MAX_REPLY_BYTES: usize = 64 * 1024;
 const MAX_IN_FLIGHT: usize = 32;
 const TUG_TIMEOUT: Duration = Duration::from_secs(610); // > REQUEST_TIMEOUT in Tug
 const SESSION_START_RETRY_DELAYS_MS: [u64; 6] = [100, 200, 400, 800, 1600, 3200];
+const RUNTIME_ARN_MAX_AGE: Duration = Duration::from_secs(60);
+
+/// Where Brook finds Tug.
+#[derive(Clone)]
+pub enum TugRuntime {
+    Fixed(Arc<str>),
+    /// A Parameter Store parameter holding the ARN, for a Tug that gets a new one on every deploy.
+    Parameter(Arc<RuntimeParameter>),
+}
+
+pub struct RuntimeParameter {
+    client: aws_sdk_ssm::Client,
+    name: String,
+    last_read: Mutex<Option<(Arc<str>, Instant)>>,
+}
+
+impl TugRuntime {
+    pub fn from_parameter(client: aws_sdk_ssm::Client, name: String) -> Self {
+        Self::Parameter(Arc::new(RuntimeParameter {
+            client,
+            name,
+            last_read: Mutex::new(None),
+        }))
+    }
+
+    async fn arn(&self) -> Result<Arc<str>, TugError> {
+        let parameter = match self {
+            Self::Fixed(arn) => return Ok(arn.clone()),
+            Self::Parameter(parameter) => parameter,
+        };
+        let last_read = parameter
+            .last_read
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        if let Some((arn, read_at)) = last_read
+            && read_at.elapsed() < RUNTIME_ARN_MAX_AGE
+        {
+            return Ok(arn);
+        }
+        let output = parameter
+            .client
+            .get_parameter()
+            .name(&parameter.name)
+            .send()
+            .await
+            .map_err(|error| {
+                if error
+                    .as_service_error()
+                    .is_some_and(|error| error.is_parameter_not_found())
+                {
+                    TugError::Offline
+                } else {
+                    TugError::InvocationFailed("runtime_parameter".to_owned())
+                }
+            })?;
+        let arn: Arc<str> = output
+            .parameter()
+            .and_then(|parameter| parameter.value())
+            .filter(|arn| !arn.trim().is_empty())
+            .ok_or(TugError::Offline)?
+            .into();
+        *parameter
+            .last_read
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some((arn.clone(), Instant::now()));
+        Ok(arn)
+    }
+
+    /// A Tug deployed again has a new ARN.
+    fn forget(&self) {
+        if let Self::Parameter(parameter) = self {
+            *parameter
+                .last_read
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = None;
+        }
+    }
+}
 
 #[derive(Clone)]
 pub struct InsightsChat {
     client: Client,
-    runtime_arn: Arc<str>,
+    runtime: TugRuntime,
     session_key: Arc<hmac::Key>,
     slots: Arc<Semaphore>,
 }
 
 impl InsightsChat {
-    pub fn new(client: Client, runtime_arn: String, session_key: hmac::Key) -> Self {
+    pub fn new(client: Client, runtime: TugRuntime, session_key: hmac::Key) -> Self {
         Self {
             client,
-            runtime_arn: runtime_arn.into(),
+            runtime,
             session_key: Arc::new(session_key),
             slots: Arc::new(Semaphore::new(MAX_IN_FLIGHT)),
         }
@@ -80,10 +162,11 @@ impl InsightsChat {
         prompt: TugPrompt<'_>,
     ) -> Result<InvokeAgentRuntimeOutput, TugError> {
         let payload = serde_json::to_vec(&prompt).map_err(|_| TugError::Encode)?;
+        let runtime_arn = self.runtime.arn().await?;
         let request = self
             .client
             .invoke_agent_runtime()
-            .agent_runtime_arn(self.runtime_arn.as_ref())
+            .agent_runtime_arn(runtime_arn.as_ref())
             .runtime_session_id(session_id(&self.session_key, user))
             .content_type("application/json")
             .accept(if prompt.stream {
@@ -109,6 +192,10 @@ impl InsightsChat {
                     }
                     return Err(match code {
                         "ThrottlingException" => TugError::Throttled,
+                        "ResourceNotFoundException" => {
+                            self.runtime.forget();
+                            TugError::Offline
+                        }
                         _ => TugError::InvocationFailed(code.to_owned()),
                     });
                 }
@@ -222,6 +309,7 @@ fn session_id(key: &hmac::Key, user: &AuthenticatedUser) -> String {
 
 pub(crate) enum TugError {
     Busy,
+    Offline,
     Timeout,
     Encode,
     UnsupportedModel,
@@ -237,6 +325,7 @@ impl TugError {
     fn code(&self) -> &str {
         match self {
             Self::Busy => "busy",
+            Self::Offline => "offline",
             Self::Timeout => "timeout",
             Self::Encode => "encode_error",
             Self::UnsupportedModel => "unsupported_model",
@@ -283,7 +372,81 @@ pub(crate) struct MarketDataReply {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use aws_sdk_bedrockagentcore::primitives::SdkBody;
+    use aws_sdk_ssm::config::{BehaviorVersion, Credentials, Region};
+    use aws_smithy_runtime_api::client::{
+        http::{HttpConnector, HttpConnectorFuture, SharedHttpConnector, http_client_fn},
+        orchestrator::{HttpRequest, HttpResponse},
+    };
     use serde_json::json;
+
+    const RUNTIME_ARN: &str = "arn:aws:bedrock-agentcore:eu-north-1:123456789012:runtime/tug-1";
+
+    #[derive(Clone, Debug, Default)]
+    struct ParameterStoreFixture {
+        reads: Arc<Mutex<usize>>,
+        parameter_exists: bool,
+    }
+
+    impl HttpConnector for ParameterStoreFixture {
+        fn call(&self, _request: HttpRequest) -> HttpConnectorFuture {
+            *self.reads.lock().unwrap() += 1;
+            let (status, body) = if self.parameter_exists {
+                (
+                    200,
+                    json!({"Parameter": {"Name": "/tug", "Type": "String", "Value": RUNTIME_ARN}}),
+                )
+            } else {
+                (
+                    400,
+                    json!({"__type": "ParameterNotFound", "message": "missing"}),
+                )
+            };
+            let mut response =
+                HttpResponse::new(status.try_into().unwrap(), SdkBody::from(body.to_string()));
+            response
+                .headers_mut()
+                .insert("content-type", "application/x-amz-json-1.1");
+            HttpConnectorFuture::ready(Ok(response))
+        }
+    }
+
+    fn runtime_in(fixture: &ParameterStoreFixture) -> TugRuntime {
+        let connector = fixture.clone();
+        let client = aws_sdk_ssm::Client::from_conf(
+            aws_sdk_ssm::Config::builder()
+                .behavior_version(BehaviorVersion::latest())
+                .region(Region::new("eu-north-1"))
+                .credentials_provider(Credentials::new("key", "secret", None, None, "test"))
+                .http_client(http_client_fn(move |_, _| {
+                    SharedHttpConnector::new(connector.clone())
+                }))
+                .build(),
+        );
+        TugRuntime::from_parameter(client, "/tug".to_owned())
+    }
+
+    #[tokio::test]
+    async fn reads_the_runtime_arn_again_only_when_it_is_old_or_forgotten() {
+        let fixture = ParameterStoreFixture {
+            parameter_exists: true,
+            ..Default::default()
+        };
+        let runtime = runtime_in(&fixture);
+        for _ in 0..2 {
+            assert_eq!(runtime.arn().await.ok().as_deref(), Some(RUNTIME_ARN));
+        }
+        assert_eq!(*fixture.reads.lock().unwrap(), 1);
+        runtime.forget();
+        assert_eq!(runtime.arn().await.ok().as_deref(), Some(RUNTIME_ARN));
+        assert_eq!(*fixture.reads.lock().unwrap(), 2);
+    }
+
+    #[tokio::test]
+    async fn tug_is_offline_while_its_parameter_is_missing() {
+        let runtime = runtime_in(&ParameterStoreFixture::default());
+        assert!(matches!(runtime.arn().await, Err(TugError::Offline)));
+    }
 
     #[test]
     fn session_ids_scope_subjects_to_their_issuer_and_session_key() {
