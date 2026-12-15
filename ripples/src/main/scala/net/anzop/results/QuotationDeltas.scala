@@ -1,6 +1,5 @@
 package net.anzop.results
 
-import com.fasterxml.jackson.annotation.JsonProperty
 import net.anzop.processors.{InfluxMeasurement, QuotesDeltaMeasurement}
 import net.anzop.serdes.DataSerializer
 
@@ -8,29 +7,28 @@ import java.time.OffsetDateTime
 import java.util.UUID
 
 case class QuotationDeltas(
-    @JsonProperty("measure_id") measureId: UUID,
+    measureId: UUID,
     ticker: String,
-    @JsonProperty("timestamp") timestamp: OffsetDateTime,
-    @JsonProperty("record_count_delta") recordCountDelta: Long,
-    @JsonProperty("min_ask_price_delta") minAskPriceDelta: BigDecimal,
-    @JsonProperty("min_bid_price_delta") minBidPriceDelta: BigDecimal,
-    @JsonProperty("max_ask_price_delta") maxAskPriceDelta: BigDecimal,
-    @JsonProperty("max_bid_price_delta") maxBidPriceDelta: BigDecimal,
-    @JsonProperty("sum_ask_quantity_delta") sumAskQuantityDelta: BigDecimal,
-    @JsonProperty("sum_bid_quantity_delta") sumBidQuantityDelta: BigDecimal,
-    @JsonProperty("sum_ask_notional_delta") sumAskNotionalDelta: BigDecimal,
-    @JsonProperty("sum_bid_notional_delta") sumBidNotionalDelta: BigDecimal,
-    @JsonProperty("volume_weighted_avg_ask_price_delta") volumeWeightedAgAskPriceDelta: BigDecimal,
-    @JsonProperty("volume_weighted_avg_bid_price_delta") volumeWeightedAvgBidPriceDelta: BigDecimal,
-    @JsonProperty("bid_ask_spread_delta") bidAskSpreadDelta: BigDecimal,
-    @JsonProperty("spread_midpoint_delta") spreadMidpointDelta: BigDecimal,
-    @JsonProperty("order_imbalance_delta") orderImbalanceDelta: BigDecimal,
+    timestamp: OffsetDateTime,
+    recordCountDelta: Long,
+    minAskPriceDelta: BigDecimal,
+    minBidPriceDelta: BigDecimal,
+    maxAskPriceDelta: BigDecimal,
+    maxBidPriceDelta: BigDecimal,
+    sumAskQuantityDelta: BigDecimal,
+    sumBidQuantityDelta: BigDecimal,
+    sumAskNotionalDelta: BigDecimal,
+    sumBidNotionalDelta: BigDecimal,
+    volumeWeightedAgAskPriceDelta: BigDecimal,
+    volumeWeightedAvgBidPriceDelta: BigDecimal,
+    bidAskSpreadDelta: BigDecimal,
+    spreadMidpointDelta: BigDecimal,
+    orderImbalanceDelta: BigDecimal,
     tags: Map[String, String]
   ) extends BaseDelta
 
 object QuotationDeltas {
   implicit val influxSerializer: DataSerializer[QuotationDeltas] = new InfluxDBSerializer
-  //implicit val jsonSerializer: SerializationSchema[QuotationDeltas] = new JsonSerializerSchema
 
   val measurement: InfluxMeasurement = QuotesDeltaMeasurement
 
@@ -60,18 +58,4 @@ object QuotationDeltas {
       s"${measurement.value},$tags $fields $timestamp"
     }
   }
-
-  /*
-  private class JsonSerializerSchema extends SerializationSchema[QuotationDeltas] with Serializable {
-
-    @transient private lazy val mapper =
-      new ObjectMapper()
-        .registerModule(DefaultScalaModule)
-        .registerModule(new JavaTimeModule())
-        .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
-
-    override def serialize(data: QuotationDeltas): Array[Byte] =
-      mapper.writeValueAsString(data).getBytes(StandardCharsets.UTF_8)
-  }
- */
 }

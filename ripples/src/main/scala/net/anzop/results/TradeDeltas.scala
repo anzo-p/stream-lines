@@ -1,6 +1,5 @@
 package net.anzop.results
 
-import com.fasterxml.jackson.annotation.JsonProperty
 import net.anzop.processors.{InfluxMeasurement, TradesDeltaMeasurement}
 import net.anzop.serdes.DataSerializer
 
@@ -8,21 +7,20 @@ import java.time.OffsetDateTime
 import java.util.UUID
 
 case class TradeDeltas(
-    @JsonProperty("measure_id") measureId: UUID,
+    measureId: UUID,
     ticker: String,
-    @JsonProperty("timestamp") timestamp: OffsetDateTime,
-    @JsonProperty("record_count_delta") recordCountDelta: Long,
-    @JsonProperty("min_price_delta") minPriceDelta: BigDecimal,
-    @JsonProperty("max_price_delta") maxPriceDelta: BigDecimal,
-    @JsonProperty("sum_quantity_delta") sumQuantityDelta: BigDecimal,
-    @JsonProperty("sum_notional_delta") sumNotionalDelta: BigDecimal,
-    @JsonProperty("volume_weighted_avg_price_delta") volumeWeightedAvgPriceDelta: BigDecimal,
+    timestamp: OffsetDateTime,
+    recordCountDelta: Long,
+    minPriceDelta: BigDecimal,
+    maxPriceDelta: BigDecimal,
+    sumQuantityDelta: BigDecimal,
+    sumNotionalDelta: BigDecimal,
+    volumeWeightedAvgPriceDelta: BigDecimal,
     tags: Map[String, String]
   ) extends BaseDelta
 
 object TradeDeltas {
   implicit val influxSerializer: DataSerializer[TradeDeltas] = new InfluxDBSerializer
-  //implicit val jsonSerializer: SerializationSchema[TradeDeltas] = new JsonSerializerSchema
 
   val measurement: InfluxMeasurement = TradesDeltaMeasurement
 
@@ -44,18 +42,4 @@ object TradeDeltas {
       s"${measurement.value},$tags $fields $timestamp"
     }
   }
-
-  /*
-  private class JsonSerializerSchema extends SerializationSchema[TradeDeltas] with Serializable {
-
-    @transient private lazy val mapper =
-      new ObjectMapper()
-        .registerModule(DefaultScalaModule)
-        .registerModule(new JavaTimeModule())
-        .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
-
-    override def serialize(data: TradeDeltas): Array[Byte] =
-      mapper.writeValueAsString(data).getBytes(StandardCharsets.UTF_8)
-  }
- */
 }

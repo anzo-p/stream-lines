@@ -1,6 +1,5 @@
 package net.anzop.results
 
-import com.fasterxml.jackson.annotation.JsonProperty
 import net.anzop.processors.{InfluxMeasurement, WindowedTradesMeasurement}
 import net.anzop.serdes.DataSerializer
 
@@ -8,24 +7,23 @@ import java.time.OffsetDateTime
 import java.util.UUID
 
 case class WindowedTrades(
-    @JsonProperty("measure_id") measureId: UUID,
+    measureId: UUID,
     ticker: String,
-    @JsonProperty("window_start_time") windowStartTime: OffsetDateTime,
-    @JsonProperty("window_end_time") timestamp: OffsetDateTime,
-    @JsonProperty("record_count") recordCount: Long,
-    @JsonProperty("price_at_window_start") priceAtWindowStart: BigDecimal,
-    @JsonProperty("min_price") minPrice: BigDecimal,
-    @JsonProperty("max_price") maxPrice: BigDecimal,
-    @JsonProperty("price_at_window_end") priceAtWindowEnd: BigDecimal,
-    @JsonProperty("sum_quantity") sumQuantity: BigDecimal,
-    @JsonProperty("sum_notional") sumNotional: BigDecimal,
-    @JsonProperty("volume_weighted_avg_price") volumeWeightedAvgPrice: BigDecimal,
+    windowStartTime: OffsetDateTime,
+    timestamp: OffsetDateTime,
+    recordCount: Long,
+    priceAtWindowStart: BigDecimal,
+    minPrice: BigDecimal,
+    maxPrice: BigDecimal,
+    priceAtWindowEnd: BigDecimal,
+    sumQuantity: BigDecimal,
+    sumNotional: BigDecimal,
+    volumeWeightedAvgPrice: BigDecimal,
     tags: Map[String, String]
   ) extends BaseWindow
 
 object WindowedTrades {
   implicit val influxSerializer: DataSerializer[WindowedTrades] = new InfluxDBSerializer
-  //implicit val jsonSerializer: SerializationSchema[WindowedTrades] = new JsonSerializerSchema
 
   val measurement: InfluxMeasurement = WindowedTradesMeasurement
 
@@ -51,18 +49,4 @@ object WindowedTrades {
       s"${measurement.value},$tags $fields $timestamp"
     }
   }
-
-  /*
-  private class JsonSerializerSchema extends SerializationSchema[WindowedTrades] with Serializable {
-
-    @transient private lazy val mapper =
-      new ObjectMapper()
-        .registerModule(DefaultScalaModule)
-        .registerModule(new JavaTimeModule())
-        .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
-
-    override def serialize(data: WindowedTrades): Array[Byte] =
-      mapper.writeValueAsString(data).getBytes(StandardCharsets.UTF_8)
-  }
- */
 }

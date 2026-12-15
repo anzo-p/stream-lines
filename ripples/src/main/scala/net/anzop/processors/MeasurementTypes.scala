@@ -1,10 +1,7 @@
 package net.anzop.processors
 
-import com.fasterxml.jackson.annotation.JsonValue
-
 sealed trait InfluxMeasurement {
 
-  @JsonValue
   def value: String
 }
 
