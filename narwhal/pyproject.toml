@@ -9,7 +9,7 @@ dependencies = [
   "influxdb-client==1.42.0",
   "mypy-boto3-secretsmanager",
   "uvicorn[standard]",
-  "xgboost==1.7.5",
+  "xgboost-cpu==3.2.0", # the same XGBoost as the SageMaker image in infra/lib/services/drawdown-sagemaker-stack.ts
 ]
 
 [project.optional-dependencies]
