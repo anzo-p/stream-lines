@@ -19,6 +19,8 @@ export type InfluxSettings = {
 };
 
 export type InfraCoreSettings = {
+  budgetAlertEmail: string;
+  budgetAlertsUsd: number[];
   influx: InfluxSettings;
   influxDataVolumeId: string;
   influxInitMode: string;
@@ -97,6 +99,17 @@ class EnvironmentReader {
     }
   }
 
+  /** Comma-separated positive amounts, in increasing order. */
+  amounts(name: string, defaultValue: string): number[] {
+    const value = this.withDefault(name, defaultValue);
+    const amounts = value.split(',').map((amount) => Number(amount.trim()));
+    const increasing = amounts.every((amount, i) => amount > 0 && (i === 0 || amount > amounts[i - 1]));
+    if (!increasing) {
+      this.problems.push(`${name} must be increasing amounts such as 66,100, not ${value}`);
+    }
+    return amounts;
+  }
+
   port(name: string): number {
     const value = this.required(name);
     const port = Number(value);
@@ -143,6 +156,8 @@ export function readSettings(environment: NodeJS.ProcessEnv = process.env): Sett
       modelId: read.withDefault('BROOK_MODEL_ID', 'eu.amazon.nova-2-lite-v1:0')
     },
     infraCore: {
+      budgetAlertEmail: read.withDefault('BUDGET_ALERT_EMAIL', ''),
+      budgetAlertsUsd: read.amounts('BUDGET_ALERTS_USD', '66,100'),
       influx,
       influxDataVolumeId: read.required('INFLUXDB_FILE_SYSTEM_ID'),
       influxInitMode: read.required('INFLUXDB_INIT_MODE'),

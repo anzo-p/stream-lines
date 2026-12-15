@@ -135,8 +135,11 @@ async fn tug_session_key(aws: &SdkConfig) -> Result<hmac::Key> {
 }
 
 /// The token that CloudFront adds to each request, so that Brook refuses calls that bypass it.
+/// Required on Lambda, where Brook is public. Optional elsewhere, such as on your computer.
 async fn origin_token(aws: &SdkConfig) -> Result<Option<String>> {
+    let on_lambda = env::var_os("AWS_LAMBDA_FUNCTION_NAME").is_some();
     let Some(secret_id) = optional_env("BROOK_ORIGIN_TOKEN_SECRET")? else {
+        ensure!(!on_lambda, "set BROOK_ORIGIN_TOKEN_SECRET on Lambda");
         return Ok(None);
     };
     let token = secret_text(aws, &secret_id).await?;
