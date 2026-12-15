@@ -119,7 +119,8 @@ export function runAsEcsService(scope: Construct, workload: EcsWorkload, props: 
 }
 
 export type ScheduledRun = {
-  environmentOverride: Record<string, string>;
+  commandOverride?: string[];
+  environmentOverride?: Record<string, string>;
   jobName: string;
   schedule: scheduler.ScheduleExpression;
 };
@@ -133,13 +134,14 @@ export type EcsSchedulesProps = {
 export function runOnSchedules(scope: Construct, workload: EcsWorkload, props: EcsSchedulesProps): void {
   const { ecsCluster, scheduledRuns, securityGroup } = props;
 
-  for (const { environmentOverride, jobName, schedule } of scheduledRuns) {
+  for (const { commandOverride, environmentOverride = {}, jobName, schedule } of scheduledRuns) {
     new scheduler.Schedule(scope, `${workload.constructIdPrefix}Schedule-${jobName}`, {
       schedule,
       target: new schedulerTargets.EcsRunFargateTask(ecsCluster, {
         input: scheduler.ScheduleTargetInput.fromObject({
           containerOverrides: [
             {
+              command: commandOverride,
               environment: Object.entries(environmentOverride).map(([name, value]) => ({ name, value })),
               name: workload.containerName
             }

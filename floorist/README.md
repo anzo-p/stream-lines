@@ -20,6 +20,8 @@ INFLUXDB_TOKEN=
 FLOORIST_OUTPUT=s3://your-bucket/parquet
 ```
 
+In AWS, `INFLUXDB_TOKEN_SECRET` names a Secrets Manager secret to take the token from, from its `influxdb.token` field.
+
 ```bash
 set -a; source .env; set +a
 DATASET=securities-semi-hourly-prices
