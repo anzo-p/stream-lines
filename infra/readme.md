@@ -136,11 +136,7 @@ To create a key pair, and keep its private key to yourself:
 
 The `influxdb.token` values come in step 5.
 
-**3. Fill in `infra/.env`.** This lists the names it needs:
-
-```bash
-grep -rhoE 'process\.env\.[A-Z0-9_]+' bin lib | sort -u
-```
+**3. Fill in `infra/.env`.** [lib/settings.ts](lib/settings.ts) lists the names. Any `cdk` command tells which ones are missing.
 
 **4. Deploy the infra.** Upload the [InfluxDB image](../influxdb/readme.md) first. The InfluxDB machine has no internet access, so the first deploy needs extra endpoints.
 

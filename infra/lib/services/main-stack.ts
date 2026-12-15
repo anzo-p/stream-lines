@@ -15,9 +15,11 @@ import { NarwhalStack } from './narwhal-stack';
 import { NatGatewayStack } from './nat-gateway-stack';
 import { RipplesStack } from './ripples-stack';
 import { TugStack } from './tug-stack';
+import { ServicesSettings } from '../settings';
 
 interface ServicesStackProps extends cdk.StackProps {
   ecsCluster: ecs.Cluster;
+  settings: ServicesSettings;
   vpc: ec2.Vpc;
 }
 
@@ -55,7 +57,7 @@ export class ServicesStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: ServicesStackProps) {
     super(scope, id, props);
 
-    const { ecsCluster, vpc } = props;
+    const { ecsCluster, settings, vpc } = props;
 
     const autoTeardownDenied = this.node.tryGetContext('autoTeardown') === 'false';
     const runModeDetails = runModeDetailsFor(parseRunMode(this.node.tryGetContext('runMode')));
@@ -78,57 +80,57 @@ export class ServicesStack extends cdk.Stack {
     });
 
     [currentsSg, gatherSg, narwhalSg, ripplesSg].forEach((sg) => {
-      sg.addEgressRule(influxSg, ec2.Port.tcp(Number(process.env.INFLUXDB_SERVER_PORT!)), `${sg.node.id} to Influx`);
-      influxSg.connections.allowFrom(sg, ec2.Port.tcp(Number(process.env.INFLUXDB_SERVER_PORT!)), `From ${sg.node.id}`);
+      sg.addEgressRule(influxSg, ec2.Port.tcp(settings.influx.port), `${sg.node.id} to Influx`);
+      influxSg.connections.allowFrom(sg, ec2.Port.tcp(settings.influx.port), `From ${sg.node.id}`);
     });
 
     gatherSg.connections.allowFrom(
       ingestSg,
-      ec2.Port.tcp(Number(process.env.GATHER_SERVER_PORT!)),
+      ec2.Port.tcp(settings.gatherServerPort),
       `${ingestSg.node.id} to ${gatherSg.node.id}`
     );
 
-    const appBucket = s3.Bucket.fromBucketName(this, 'AppBucket', process.env.S3_APP_BUCKET!);
+    const appBucket = s3.Bucket.fromBucketName(this, 'AppBucket', settings.appBucketName);
 
     new NatGatewayStack(this, 'NatGatewayStack', vpc);
 
-    const influxOrg = process.env.INFLUXDB_INIT_ORG!;
-    const influxUrl = process.env.INFLUXDB_URL!;
-    const influxBucketMarketDataHistorical = process.env.INFLUXDB_BUCKET_MARKET_DATA_HISTORICAL!;
-    const influxBucketMarketDataRealtime = process.env.INFLUXDB_BUCKET_MARKET_DATA_REALTIME!;
+    const influxOrg = settings.influx.org;
+    const influxUrl = settings.influx.url;
+    const influxBucketMarketDataHistorical = settings.influx.historicalBucket;
+    const influxBucketMarketDataRealtime = settings.influx.realtimeBucket;
 
     const gatherStack = runModeDetails.runGatherAsEcsTasks
       ? new GatherTaskStack(this, 'GatherTaskStack', {
           ecsCluster,
-          gatherDynamoDbTable: process.env.GATHER_DYNAMODB_TABLE_NAME!,
+          gatherDynamoDbTable: settings.gatherDynamoDbTableName,
           influxBucketMarketDataHistorical,
           influxOrg,
           influxUrl,
           securityGroup: gatherSg,
-          springProfile: process.env.GATHER_SPRING_PROFILES_ACTIVE!
+          springProfile: settings.gatherSpringProfile
         })
       : new GatherStack(this, 'GatherStack', {
           desiredCount: 1,
           ecsCluster,
-          gatherDynamoDbTable: process.env.GATHER_DYNAMODB_TABLE_NAME!,
+          gatherDynamoDbTable: settings.gatherDynamoDbTableName,
           influxBucketMarketDataHistorical,
           influxOrg,
           influxUrl,
-          port: Number(process.env.GATHER_SERVER_PORT!),
+          port: settings.gatherServerPort,
           runAsOndemand: runModeDetails.useOnDemand,
           securityGroup: gatherSg,
-          springProfile: process.env.GATHER_SPRING_PROFILES_ACTIVE!
+          springProfile: settings.gatherSpringProfile
         });
 
     if (runModeDetails.deployStreamingPipeline) {
       const kinesisStack = new KinesisStreamsStack(this, 'KinesisStack', {
-        marketDataUpstreamName: process.env.KINESIS_MARKET_DATA_UPSTREAM!
+        marketDataUpstreamName: settings.kinesisMarketDataUpstreamName
       });
 
       const ripplesStack = new RipplesStack(this, 'RipplesStack', {
         desiredCount: 1,
         ecsCluster,
-        flinkBucketName: process.env.S3_RIPPLES_BUCKET!,
+        flinkBucketName: settings.ripplesFlinkBucketName,
         influxBucketMarketDataRealtime,
         influxOrg,
         influxUrl,
@@ -142,12 +144,12 @@ export class ServicesStack extends cdk.Stack {
         desiredCount: 1,
         ecsCluster,
         kinesisMarketDataUpstream: kinesisStack.marketDataUpstream,
-        maxWebsocketReadsPerSec: process.env.INGEST_MAX_WS_READS_PER_SEC!,
-        maxTickerCount: process.env.INGEST_MAX_TICKER_COUNT!,
+        maxWebsocketReadsPerSec: settings.ingestMaxWebsocketReadsPerSec,
+        maxTickerCount: settings.ingestMaxTickerCount,
         runAsOndemand: true,
         securityGroup: ingestSg,
-        tickersOverride: process.env.INGEST_TICKERS_OVERRIDE!,
-        topTickersApi: process.env.INGEST_TOP_TICKERS_API!
+        tickersOverride: settings.ingestTickersOverride,
+        topTickersApi: settings.ingestTopTickersApi
       });
       ingestStack.addDependency(gatherStack);
       ingestStack.addDependency(kinesisStack);
@@ -156,9 +158,9 @@ export class ServicesStack extends cdk.Stack {
     new CurrentsStack(this, 'CurrentsStack', {
       desiredCount: 1,
       ecsCluster,
-      flinkBucketName: process.env.S3_CURRENTS_BUCKET!,
+      flinkBucketName: settings.currentsFlinkBucketName,
       influxBucketMarketDataHistorical,
-      influxMeasurement: process.env.CURRENTS_INFLUXDB_SOURCE_MEASURE!,
+      influxMeasurement: settings.currentsInfluxSourceMeasurement,
       influxOrg,
       influxUrl,
       runAsOndemand: runModeDetails.useOnDemand,
@@ -168,12 +170,12 @@ export class ServicesStack extends cdk.Stack {
     new NarwhalStack(this, 'NarwhalStack', {
       appBucket,
       ecsCluster,
-      drawdownModelsLatestDirname: process.env.NARWHAL_MODELS_LATEST_PATH!,
-      drawdownModelsRunsDirname: process.env.NARWHAL_MODELS_RUNS_PATH!,
-      drawdownTrainingDataDirname: process.env.NARWHAL_TRAINING_DATA_PATH!,
+      drawdownModelsLatestDirname: settings.narwhalModelsLatestPath,
+      drawdownModelsRunsDirname: settings.narwhalModelsRunsPath,
+      drawdownTrainingDataDirname: settings.narwhalTrainingDataPath,
       influxBucketMarketDataHistorical,
       influxBucketMarketDataRealtime,
-      influxBucketTrainingData: process.env.INFLUXDB_BUCKET_TRAINING_DATA!,
+      influxBucketTrainingData: settings.influx.trainingDataBucket,
       influxOrg,
       influxUrl,
       serviceSecurityGroup: narwhalSg
@@ -181,15 +183,15 @@ export class ServicesStack extends cdk.Stack {
 
     new DrawdownSagemakerStack(this, 'SagemakerStack', {
       appBucket,
-      modelsLatestDirname: process.env.NARWHAL_MODELS_LATEST_PATH!,
-      modelsRunsDirname: process.env.NARWHAL_MODELS_RUNS_PATH!,
-      trainingDirname: process.env.NARWHAL_TRAINING_DATA_PATH!,
-      xgboostImage: process.env.SAGEMAKER_XGBOOST_IMAGE!
+      modelsLatestDirname: settings.narwhalModelsLatestPath,
+      modelsRunsDirname: settings.narwhalModelsRunsPath,
+      trainingDirname: settings.narwhalTrainingDataPath,
+      xgboostImage: settings.sagemakerXgboostImage
     });
 
     const athena = new AthenaStack(this, 'AthenaStack', {
       appBucket,
-      parquetPath: process.env.PARQUET_PATH ?? 'parquet'
+      parquetPath: settings.parquetPath
     });
 
     const tug = new TugStack(this, 'TugStack', {
@@ -197,6 +199,7 @@ export class ServicesStack extends cdk.Stack {
       parquetPrefix: athena.parquetPrefix,
       databaseName: athena.databaseName,
       allProtocolDatasetsGlueTables: athena.allProtocolDatasetsGlueTables,
+      settings: settings.tug,
       workgroupName: athena.workgroupName
     });
     tug.addDependency(athena);

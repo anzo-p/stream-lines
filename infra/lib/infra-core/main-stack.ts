@@ -8,13 +8,20 @@ import { EcsClusterStack } from './ecs-cluster-stack';
 import { InfluxDbStack } from './influxdb-stack';
 import { InterfaceEndpointsStack } from './endpoints-stack';
 import { VpcStack } from './vpc-stack';
+import { InfraCoreSettings } from '../settings';
+
+interface InfraCoreStackProps extends cdk.StackProps {
+  settings: InfraCoreSettings;
+}
 
 export class InfraCoreStack extends cdk.Stack {
   readonly ecsCluster: ecs.Cluster;
   readonly vpc: ec2.Vpc;
 
-  constructor(scope: Construct, id: string, props?: cdk.StackProps) {
+  constructor(scope: Construct, id: string, props: InfraCoreStackProps) {
     super(scope, id, props);
+
+    const { settings } = props;
 
     this.vpc = new VpcStack(this, 'VpcStack').vpc;
 
@@ -22,7 +29,7 @@ export class InfraCoreStack extends cdk.Stack {
       new InterfaceEndpointsStack(this, 'InterfaceEndpointsStack', this.vpc);
     }
 
-    this.ecsCluster = new EcsClusterStack(this, 'EcsClusterStack', this.vpc).ecsCluster;
+    this.ecsCluster = new EcsClusterStack(this, 'EcsClusterStack', this.vpc, settings.privateNamespace).ecsCluster;
 
     const bastionSg = new ec2.SecurityGroup(this, 'BastionSecurityGroup', { vpc: this.vpc, allowAllOutbound: false });
     const influxSg = new ec2.SecurityGroup(this, 'InfluxDbSecurityGroup', { vpc: this.vpc, allowAllOutbound: false });
@@ -34,7 +41,7 @@ export class InfraCoreStack extends cdk.Stack {
     [
       { port: ec2.Port.tcp(22), description: `${bastionSg.node.id} to machine running influxDB` },
       {
-        port: ec2.Port.tcp(Number(process.env.INFLUXDB_SERVER_PORT!)),
+        port: ec2.Port.tcp(settings.influx.port),
         description: `${bastionSg.node.id} to Influx DB instance`
       }
     ].forEach(({ port, description }) => {
@@ -52,27 +59,27 @@ export class InfraCoreStack extends cdk.Stack {
     );
 
     new BastionStack(this, 'BastionStack', {
-      amiId: process.env.AMI_BASTION!,
-      keyPairName: process.env.KEY_NAME_BASTION!,
+      amiId: settings.bastionAmiId,
+      keyPairName: settings.bastionKeyPairName,
       securityGroup: bastionSg,
       ssmRole,
       vpc: this.vpc
     });
 
     new InfluxDbStack(this, 'InfluxDbStack', {
-      amiId: process.env.AMI_INFLUXDB!,
+      amiId: settings.influxAmiId,
       ecsCluster: this.ecsCluster,
-      initBucket: process.env.INFLUXDB_INIT_BUCKET!,
-      initMode: process.env.INFLUXDB_INIT_MODE!,
-      initOrg: process.env.INFLUXDB_INIT_ORG!,
-      initPassword: process.env.INFLUXDB_INIT_PASSWORD!,
-      initRetention: process.env.INFLUXDB_INIT_RETENTION!,
-      initUsername: process.env.INFLUXDB_INIT_USERNAME!,
-      keyPairName: process.env.KEY_NAME_INFLUXDB!,
-      port: Number(process.env.INFLUXDB_SERVER_PORT!),
+      initBucket: settings.influx.historicalBucket,
+      initMode: settings.influxInitMode,
+      initOrg: settings.influx.org,
+      initPassword: settings.influxInitPassword,
+      initRetention: settings.influxInitRetention,
+      initUsername: settings.influxInitUsername,
+      keyPairName: settings.influxKeyPairName,
+      port: settings.influx.port,
       securityGroup: influxSg,
       ssmRole,
-      volumeId: process.env.INFLUXDB_FILE_SYSTEM_ID!,
+      volumeId: settings.influxDataVolumeId,
       vpc: this.vpc
     });
 
