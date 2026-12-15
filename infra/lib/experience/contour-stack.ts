@@ -5,7 +5,7 @@ import * as wafv2 from 'aws-cdk-lib/aws-wafv2';
 import { Construct } from 'constructs';
 import { BrookSettings } from '../settings';
 
-interface BrookEdgeStackProps extends cdk.StackProps {
+interface ContourStackProps extends cdk.StackProps {
   settings: BrookSettings;
 }
 
@@ -15,13 +15,14 @@ const requestsPerIpPerFiveMinutes = 30;
 
 /**
  * What CloudFront needs from us-east-1: the certificate and the web ACL.
- * The CloudFront flat-rate Free plan allows at most five rules and no rule groups.
+ * The CloudFront flat-rate Free plan allows at most five rules, no rule groups and no header
+ * inspection. Brook checks the Authorization header itself.
  */
-export class BrookEdgeStack extends cdk.Stack {
+export class ContourStack extends cdk.Stack {
   readonly certificate: acm.ICertificate;
   readonly webAclArn: string;
 
-  constructor(scope: Construct, id: string, props: BrookEdgeStackProps) {
+  constructor(scope: Construct, id: string, props: ContourStackProps) {
     super(scope, id, props);
 
     const { domainName, hostedZoneName } = props.settings;
@@ -47,7 +48,7 @@ export class BrookEdgeStack extends cdk.Stack {
     });
     const matches = (
       fieldToMatch: wafv2.CfnWebACL.FieldToMatchProperty,
-      positionalConstraint: 'EXACTLY' | 'STARTS_WITH',
+      positionalConstraint: 'EXACTLY',
       searchString: string
     ): wafv2.CfnWebACL.StatementProperty => ({
       byteMatchStatement: {
@@ -87,15 +88,6 @@ export class BrookEdgeStack extends cdk.Stack {
           action: { block: {} },
           statement: { notStatement: { statement: { orStatement: { statements: brookPublicRoutes.map(postTo) } } } },
           visibilityConfig: visibility('brook-only-post-to-public-routes')
-        },
-        {
-          name: 'BearerTokenRequired',
-          priority: 2,
-          action: { block: {} },
-          statement: {
-            notStatement: { statement: matches({ singleHeader: { Name: 'authorization' } }, 'STARTS_WITH', 'Bearer ') }
-          },
-          visibilityConfig: visibility('brook-bearer-token-required')
         }
       ]
     });
