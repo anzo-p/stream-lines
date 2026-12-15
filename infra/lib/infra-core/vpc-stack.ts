@@ -33,7 +33,7 @@ export class VpcStack extends cdk.NestedStack {
     ].forEach(({ id, service }) => {
       this.vpc.addGatewayEndpoint(id, {
         service,
-        subnets: [{ subnetType: ec2.SubnetType.PRIVATE_ISOLATED }]
+        subnets: [{ subnetType: ec2.SubnetType.PRIVATE_ISOLATED }, { subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS }]
       });
     });
   }

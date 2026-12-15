@@ -92,14 +92,34 @@ ssh -p 2222 -i ~/.ssh/<KEY_NAME_INFLUXDB>.pem ec2-user@localhost
 On the machine:
 
 ```bash
-# installing Docker
-sudo tail -n 100 /var/log/amazon/ssm/amazon-ssm-agent.log
-# mounting the drive and starting InfluxDB, without a harmless error that repeats every minute
-sudo grep -v '!curl' /var/log/cloud-init-output.log | tail -n 100
+# mounting the drive, installing Docker and starting InfluxDB
+sudo tail -n 100 /var/log/cloud-init-output.log
+# the watchdog, which restarts InfluxDB after 5 failed health checks in a row
+sudo journalctl -u influxdb-watchdog
 # is it running?
 sudo docker ps
 curl -s http://localhost:8086/health
 ```
+
+## Replace the InfluxDB machine
+
+For example, for a newer Amazon Linux. The data drive stays, but it fits only one machine at a time, so the old machine goes first. Take the services down, then stop the old machine, so that the drive comes off cleanly, and snapshot the drive in case:
+
+```bash
+export AWS_DEFAULT_REGION=eu-north-1
+INFLUX="$(aws ec2 describe-instances \
+  --filters Name=tag:Name,Values='*/InfluxDbEc2Instance' Name=instance-state-name,Values=running \
+  --query 'Reservations[0].Instances[0].InstanceId' --output text)"
+
+aws ec2 stop-instances --instance-ids "$INFLUX"
+aws ec2 wait instance-stopped --instance-ids "$INFLUX"
+aws ec2 create-snapshot --volume-id <INFLUXDB_FILE_SYSTEM_ID> --description "Before replacing the InfluxDB machine"
+npx cdk destroy StreamLines-Infra
+```
+
+The Amazon Linux version is pinned in `cdk.context.json`, which stays on your computer, out of Git. Without that file, a deploy takes the newest. For the newest, `npx cdk context` lists the pin, and `npx cdk context --reset <its number>` drops it.
+
+Then deploy as in [step 4](#set-up-a-new-account), with the endpoints. The new machine has a new SSH key, so remove the old one: `ssh-keygen -R '[localhost]:2222'`.
 
 ## Set up a new account
 
@@ -113,9 +133,9 @@ Needed once. Everything goes to `eu-north-1`.
 | ECR repositories | `stream-lines-` +  `beacons`, `brook`, `currents`, `floorist`, `gather`, `influxdb`, `ingest`, `narwhal`, `ripples`, `tug` |
 | DynamoDB table   | `StreamLinesGatherTable`, with the string keys `pk` and `sk`                                                               |
 | EBS volume       | `gp3` in `eu-north-1a`, left unattached. It holds all InfluxDB data, with its users, tokens and dashboards                 |
-| EC2 key pairs    | Two, for the bastion and the InfluxDB machine                                                                              |
+| EC2 key pair     | For the InfluxDB machine                                                                                                   |
 
-To create a key pair, and keep its private key to yourself:
+To create it, and keep its private key to yourself:
 
 ```bash
 (umask 077; aws ec2 create-key-pair --key-name <name> --query KeyMaterial --output text > ~/.ssh/<name>.pem)
@@ -130,6 +150,7 @@ To create a key pair, and keep its private key to yourself:
 | `prod/alphaVantage/api`                                                           | `alpha-vantage.authentication.api-key`                                   |
 | `prod/internal/shared-secret`                                                     | `internal.shared-secret`                                                 |
 | `prod/influxdb/admin-token/init`                                                  | Plain text, a long random token of your own                              |
+| `prod/influxdb/admin-password/init`                                               | Plain text, the password of the first InfluxDB user                      |
 | `prod/influxdb/market-data-historical/read` and `/read-write`                     | `influxdb.token`                                                         |
 | `prod/influxdb/market-data-realtime/read` and `/write`                            | `influxdb.token`                                                         |
 | `prod/influxdb/training-data/read-write`                                          | `influxdb.token`                                                         |
@@ -151,15 +172,15 @@ A finished deploy does not mean that InfluxDB runs, because its machine is still
 sudo tail -f /var/log/cloud-init-output.log
 ```
 
-It is done when the log says `Status: Downloaded newer image` and then shows a long container ID. Check that the health command answers `"status":"pass"`. Only then remove the endpoints, which cost money by the hour:
+It is done when the log says `InfluxDB started`. Check that the health command answers `"status":"pass"`. Only then remove the endpoints, which cost money by the hour:
 
 ```bash
 npx cdk deploy StreamLines-Infra
 ```
 
-Later on, always run `npx cdk diff StreamLines-Infra` first. If it wants to replace the InfluxDB machine, the endpoints are needed again.
+Later on, always run `npx cdk diff StreamLines-Infra` first. If it wants to replace the InfluxDB machine, [replace it by hand](#replace-the-influxdb-machine) instead.
 
-**5. Create the InfluxDB buckets and tokens.** [Open InfluxDB](#open-influxdb), and log in with `INFLUXDB_INIT_USERNAME` and `INFLUXDB_INIT_PASSWORD`. Create the buckets named in `.env`, and one token for each secret above.
+**5. Create the InfluxDB buckets and tokens.** [Open InfluxDB](#open-influxdb), and log in with `INFLUXDB_INIT_USERNAME` and the password above. Create the buckets named in `.env`, and one token for each secret above.
 
 **6. Let GitHub in, and upload the images.** Deploy the role, and save its address as a variable on GitHub:
 

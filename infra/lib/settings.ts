@@ -8,13 +8,9 @@ export type InfluxSettings = {
 };
 
 export type InfraCoreSettings = {
-  bastionAmiId: string;
-  bastionKeyPairName: string;
   influx: InfluxSettings;
-  influxAmiId: string;
   influxDataVolumeId: string;
   influxInitMode: string;
-  influxInitPassword: string;
   influxInitRetention: string;
   influxInitUsername: string;
   influxKeyPairName: string;
@@ -105,13 +101,9 @@ export function readSettings(environment: NodeJS.ProcessEnv = process.env): Sett
   const settings: Settings = {
     account: read.required('AWS_ACCOUNT_ID'),
     infraCore: {
-      bastionAmiId: read.required('AMI_BASTION'),
-      bastionKeyPairName: read.required('KEY_NAME_BASTION'),
       influx,
-      influxAmiId: read.required('AMI_INFLUXDB'),
       influxDataVolumeId: read.required('INFLUXDB_FILE_SYSTEM_ID'),
       influxInitMode: read.required('INFLUXDB_INIT_MODE'),
-      influxInitPassword: read.required('INFLUXDB_INIT_PASSWORD'),
       influxInitRetention: read.required('INFLUXDB_INIT_RETENTION'),
       influxInitUsername: read.required('INFLUXDB_INIT_USERNAME'),
       influxKeyPairName: read.required('KEY_NAME_INFLUXDB'),
