@@ -22,7 +22,6 @@ object Ripples {
 
     val influxDbConfig = InfluxDbConfig.make()
 
-    //val kinesisProducerConfig: Properties                        = KinesisConfig.makeProducerConfig()
     val kinesisConsumer: FlinkKinesisConsumer[MarketDataMessage] = KinesisConfig.buildConsumer()
     logger.info("Flink Kinesis consumer created")
 
@@ -106,14 +105,6 @@ object Ripples {
     quoteDifferences.addSink(new InfluxSink[QuotationDeltas](influxDbConfig))
     tradeDifferences.addSink(new InfluxSink[TradeDeltas](influxDbConfig))
     logger.info("Flink stream results InfluxDB sinks created and connected")
-
-    /*
-    allWindowedQuotations.sinkTo(KinesisSink.make[WindowedQuotations](kinesisProducerConfig))
-    allWindowedTrades.sinkTo(KinesisSink.make[WindowedTrades](kinesisProducerConfig))
-    quoteDifferences.sinkTo(KinesisSink.make[QuotationDeltas](kinesisProducerConfig))
-    tradeDifferences.sinkTo(KinesisSink.make[TradeDeltas](kinesisProducerConfig))
-    logger.info("Flink stream results Kinesis sinks created and connected")
-     */
 
     env.execute("Ripples Flink app")
   }

@@ -2,7 +2,6 @@ package net.anzop.config
 
 import net.anzop.helpers.MapExtensions.EnvOps
 import net.anzop.types.{MarketDataDeserializer, MarketDataMessage}
-import org.apache.flink.kinesis.shaded.org.apache.flink.connector.aws.config.AWSConfigConstants
 import org.apache.flink.streaming.connectors.kinesis.FlinkKinesisConsumer
 import org.apache.flink.streaming.connectors.kinesis.config.ConsumerConfigConstants
 
@@ -25,12 +24,5 @@ object KinesisConfig {
       new MarketDataDeserializer(),
       consumerConfig
     )
-  }
-
-  def makeProducerConfig(): Properties = {
-    val props = new Properties()
-    props.setProperty(AWSConfigConstants.AWS_REGION, sys.env.getOrThrow("AWS_REGION", "AWS_REGION is not set"))
-    props.setProperty("streamName", sys.env.getOrThrow("KINESIS_DOWNSTREAM_NAME", "KINESIS_DOWNSTREAM_NAME is not set"))
-    props
   }
 }
