@@ -11,10 +11,10 @@ import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
 import { Construct } from 'constructs';
 import { tugRuntimeArnParameterName, tugRuntimeName } from '../services/tug-stack';
 import { BrookSettings } from '../settings';
-import { BrookEdgeStack } from './edge-stack';
+import { ContourStack } from './contour-stack';
 
-interface BrookStackProps extends cdk.StackProps {
-  edge: BrookEdgeStack;
+interface ExperienceStackProps extends cdk.StackProps {
+  contour: ContourStack;
   settings: BrookSettings;
 }
 
@@ -30,14 +30,14 @@ const maxConcurrentRequests = 5;
 const originTokenHeader = 'x-origin-verify';
 
 /**
- * Brook on Lambda behind CloudFront. Stays up apart from Services: while Tug is down,
- * Brook replies that it is offline.
+ * The public face: Brook on Lambda behind CloudFront, and later the frontend. Stays up apart
+ * from Services: while Tug is down, Brook replies that it is offline.
  */
-export class BrookStack extends cdk.Stack {
-  constructor(scope: Construct, id: string, props: BrookStackProps) {
+export class ExperienceStack extends cdk.Stack {
+  constructor(scope: Construct, id: string, props: ExperienceStackProps) {
     super(scope, id, props);
 
-    const { edge, settings } = props;
+    const { contour, settings } = props;
     const tokenIssuer = brookTokenIssuer(settings.domainName);
 
     const originToken = new secretsmanager.Secret(this, 'OriginToken', {
@@ -120,12 +120,12 @@ export class BrookStack extends cdk.Stack {
 
     const distribution = new cloudfront.Distribution(this, 'Distribution', {
       comment: 'Brook',
-      certificate: edge.certificate,
+      certificate: contour.certificate,
       domainNames: [settings.domainName],
       enableIpv6: true,
       httpVersion: cloudfront.HttpVersion.HTTP2_AND_3,
       minimumProtocolVersion: cloudfront.SecurityPolicyProtocol.TLS_V1_2_2021,
-      webAclId: edge.webAclArn,
+      webAclId: contour.webAclArn,
       defaultBehavior: {
         origin: new origins.FunctionUrlOrigin(functionUrl, {
           customHeaders: { [originTokenHeader]: originToken.secretValue.unsafeUnwrap() },
@@ -152,7 +152,7 @@ export class BrookStack extends cdk.Stack {
       properties: {
         PlanFamily: 'CloudFront',
         PlanTier: 'FREE',
-        ResourceArns: [distribution.distributionArn, edge.webAclArn]
+        ResourceArns: [distribution.distributionArn, contour.webAclArn]
       }
     });
 
