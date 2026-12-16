@@ -10,6 +10,7 @@ import * as targets from 'aws-cdk-lib/aws-route53-targets';
 import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
 import { Construct } from 'constructs';
 import { tugRuntimeArnParameterName, tugRuntimeName } from '../services/tug-stack';
+import { patienceSeconds } from '../conversation';
 import { BrookSettings } from '../settings';
 import { EdgeStack } from './edge-stack';
 
@@ -19,14 +20,13 @@ interface ExperienceStackProps extends cdk.StackProps {
 }
 
 // The same values as deployed() in brook/scripts/auth.py
+// auth is still in coming up but at least we have secured the endpoint
 export function brookTokenIssuer(domainName: string) {
   return { audience: `https://${domainName}/api`, clientId: 'brook-cli', issuer: `https://${domainName}` };
 }
 
-// Brook's own deadline for Tug is 610 seconds. Lambda must outlast it to send Brook's reply.
-const functionTimeout = cdk.Duration.seconds(660);
-// Caps the bill and the load on Bedrock. Requests beyond it get 429 from Lambda.
-const maxConcurrentRequests = 5;
+const functionTimeout = cdk.Duration.seconds(patienceSeconds('brookLambda'));
+const maxConcurrentRequests = 5; // Enforced by rate limit
 const originTokenHeader = 'x-origin-verify';
 
 /**

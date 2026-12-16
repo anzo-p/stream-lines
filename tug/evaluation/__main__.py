@@ -13,8 +13,8 @@ from typing import Any
 import boto3
 
 from tug.app import create_app
-from tug.conversation import bedrock_models
 from tug.model_context.catalog import load_catalog
+from tug.models import bedrock_models
 
 from .grading import problems
 from .questions import QUESTIONS, Question

@@ -5,12 +5,13 @@ from threading import BoundedSemaphore
 from time import monotonic
 from typing import Any, Generic, TypeVar
 
+from .conversation import patience_seconds
 from .invocation import Invocation
 
 _Result = TypeVar("_Result")
 
 
-REQUEST_TIMEOUT = 600
+REQUEST_TIMEOUT = patience_seconds("tug")
 
 
 class RequestDeadlineExceeded(Exception):

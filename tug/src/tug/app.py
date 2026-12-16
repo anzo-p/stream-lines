@@ -8,11 +8,11 @@ from .aws.athena import Athena
 from .aws.bedrock import Bedrock
 from .aws.code_interpreter import CodeInterpreter
 from .aws.guardrails import Guardrails
-from .conversation import bedrock_models
 from .deadline import REQUEST_TIMEOUT, AnswerWorkers
 from .http.api import register_routes
 from .model_context.catalog import load_catalog
 from .model_context.sql.tables import AthenaTables
+from .models import bedrock_models
 from .workflow import MarketDataWorkflow
 
 

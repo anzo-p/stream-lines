@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import * as cdk from 'aws-cdk-lib';
 import * as agentcore from 'aws-cdk-lib/aws-bedrockagentcore';
 import * as ecr from 'aws-cdk-lib/aws-ecr';
@@ -9,29 +7,11 @@ import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 import * as cr from 'aws-cdk-lib/custom-resources';
 import { Construct } from 'constructs';
+import { tugModelsInUse } from '../conversation';
 import { TugSettings } from '../settings';
 
 export const tugRuntimeName = 'tug_market_data';
 export const tugRuntimeArnParameterName = '/stream-lines/tug/runtime-arn';
-
-const sharedConversationFile = join(__dirname, '../../../protocol/json-schema/conversation.json');
-
-type TugModel = { modelId: string; maxTokens: number };
-type TugModels = { default: string; models: Record<string, TugModel> };
-
-function tugModels(): TugModels {
-  const { tugModels: listing } = JSON.parse(readFileSync(sharedConversationFile, 'utf8')) as { tugModels: TugModels };
-  const problems = Object.entries(listing.models ?? {})
-    .filter(([, model]) => typeof model.modelId !== 'string' || !Number.isInteger(model.maxTokens))
-    .map(([alias]) => `${alias} needs a modelId and a whole number of maxTokens`);
-  if (!listing.models || !(listing.default in listing.models)) {
-    problems.push(`default ${listing.default} must be one of the models`);
-  }
-  if (problems.length > 0) {
-    throw new Error(`${sharedConversationFile}: ${problems.join('; ')}`);
-  }
-  return listing;
-}
 
 interface TugStackProps extends cdk.NestedStackProps {
   appBucket: s3.IBucket;
@@ -56,7 +36,7 @@ export class TugStack extends cdk.NestedStack {
       settings,
       workgroupName
     } = props;
-    const { models } = tugModels();
+    const models = tugModelsInUse();
     const runtimeName = tugRuntimeName;
     const interpreter = new agentcore.CfnCodeInterpreterCustom(this, 'CodeInterpreter', {
       name: 'tug_market_data_python',
