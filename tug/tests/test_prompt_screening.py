@@ -12,6 +12,7 @@ from flask.testing import FlaskClient
 from werkzeug.test import TestResponse
 
 from tug.app import create_app
+from tug.conversation import bedrock_models
 from tug.model_context.catalog import CatalogError, load_catalog
 
 PROMPT = "Summarize what SELECT COUNT(*) does for these market bars."
@@ -49,8 +50,6 @@ class PromptScreeningTests(unittest.TestCase):
 
         settings = {
             "AWS_REGION": "eu-north-1",
-            "TUG_BEDROCK_MODELS": '{"fixture": {"model_id": "fixture-model"}}',
-            "TUG_DEFAULT_MODEL": "fixture",
             "TUG_ATHENA_WORKGROUP": "fixture",
             "TUG_PROMPT_INJECTION_THRESHOLD": threshold,
             **environment,
@@ -173,21 +172,15 @@ class PromptScreeningTests(unittest.TestCase):
 
     def test_selects_an_approved_model_for_each_request(self) -> None:
         self.aws.screening.invoke_guardrail_checks.return_value = screening_response(0)
-        client = self.client(
-            TUG_BEDROCK_MODELS=json.dumps(
-                {
-                    "fixture": {"model_id": "fixture-model", "temperature": 0},
-                    "sonnet": {"model_id": "fixture-sonnet", "max_tokens": 8192},
-                    "gpt": {"model_id": "fixture-gpt", "max_tokens": 4096},
-                }
-            )
-        )
+        client = self.client()
+        models = bedrock_models()
 
-        for alias, expected_model, options in (
-            ("sonnet", "fixture-sonnet", {"maxTokens": 8192}),
-            ("gpt", "fixture-gpt", {"maxTokens": 4096}),
-            (None, "fixture-model", {"maxTokens": 1600, "temperature": 0}),
-        ):
+        for alias in ("sonnet", "nova", None):
+            model = models[alias or "default"]
+            expected_model = model.model_id
+            options: dict[str, float] = {"maxTokens": model.max_tokens}
+            if model.temperature is not None:
+                options["temperature"] = model.temperature
             with (
                 self.subTest(alias=alias),
                 self.assertLogs("tug.invocations", level="INFO") as logs,
@@ -219,13 +212,12 @@ class PromptScreeningTests(unittest.TestCase):
             {"Error": {"Code": "AccessDeniedException"}}, "Converse"
         )
         with self.assertLogs("tug.invocations", level="INFO"):
-            response = self.client(
-                TUG_BEDROCK_MODELS='{"sonnet":{"model_id":"fixture-sonnet"}}',
-                TUG_DEFAULT_MODEL="sonnet",
-            ).post(
+            response = self.client().post(
                 "/invocations",
                 json={"prompt": PROMPT, "model": "sonnet"},
             )
         self.assertEqual(response.get_json(), {"code": "model_unavailable"})
         self.aws.model.converse.assert_called_once()
-        self.assertEqual(self.aws.model.converse.call_args.kwargs["modelId"], "fixture-sonnet")
+        self.assertEqual(
+            self.aws.model.converse.call_args.kwargs["modelId"], bedrock_models()["sonnet"].model_id
+        )

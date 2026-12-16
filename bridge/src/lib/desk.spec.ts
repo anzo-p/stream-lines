@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { completedTurns, recentTurns, storeFitting, type Message } from './desk.svelte.ts';
 import type { ChatTurn } from './brook/client.ts';
+import { chatLimits } from './conversation.ts';
 
 const message = (role: Message['role'], text: string, failed = false): Message => ({
 	id: text,
@@ -37,20 +38,22 @@ const pair = (question: string, answer: string): ChatTurn[] => [
 ];
 
 describe('recentTurns', () => {
-	it('leaves out the oldest turns past 24,000 characters', () => {
+	it("leaves out the oldest turns past Brook's limit on characters", () => {
+		const half = chatLimits.maxChars / 2;
 		const turns = [
-			...pair('one', 'a'.repeat(14_000)),
-			...pair('two', 'b'.repeat(10_000)),
+			...pair('one', 'a'.repeat(half)),
+			...pair('two', 'b'.repeat(half)),
 			...pair('three', 'answer three')
 		];
 
 		expect(recentTurns(turns, 'four')).toEqual(turns.slice(2));
 	});
 
-	it('leaves out the oldest turns past 40 messages with the question', () => {
-		const turns = Array.from({ length: 25 }, (_, i) => pair(`q${i}`, `a${i}`)).flat();
+	it("leaves out the oldest turns past Brook's limit on messages, with the question", () => {
+		const turns = Array.from({ length: chatLimits.maxMessages }, (_, i) => pair(`q${i}`, `a${i}`));
+		const pairsThatFit = Math.floor((chatLimits.maxMessages - 1) / 2);
 
-		expect(recentTurns(turns, 'next')).toEqual(turns.slice(-38));
+		expect(recentTurns(turns.flat(), 'next')).toEqual(turns.slice(-pairsThatFit).flat());
 	});
 });
 

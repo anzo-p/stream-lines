@@ -5,6 +5,7 @@ import {
 	type BrookFailure,
 	type ChatTurn
 } from './brook/client.ts';
+import { chatLimits } from './conversation.ts';
 import { session } from './session.svelte.ts';
 
 export type Mode = 'chat' | 'market-data';
@@ -29,14 +30,8 @@ export type Conversation = {
 	updatedAt: number;
 };
 
-// The aliases in tug/models.json
-export const tugModels = ['nova', 'sonnet', 'opus', 'ergo', 'gpt', 'astra'];
-
 const storageKey = 'bridge.conversations.v1';
 const titleLength = 60;
-// Brook's limits for a chat, in brook/src/http/bedrock_chat.rs
-const maxChatMessages = 40;
-const maxChatChars = 24_000;
 
 /** The conversations, kept in this browser, and the one being written to. */
 class Desk {
@@ -162,7 +157,7 @@ export function recentTurns(turns: ChatTurn[], question: string): ChatTurn[] {
 	while (start >= 2) {
 		const pairChars = length(turns[start - 2].content) + length(turns[start - 1].content);
 		const messages = turns.length - start + 3;
-		if (messages > maxChatMessages || chars + pairChars > maxChatChars) break;
+		if (messages > chatLimits.maxMessages || chars + pairChars > chatLimits.maxChars) break;
 		chars += pairChars;
 		start -= 2;
 	}

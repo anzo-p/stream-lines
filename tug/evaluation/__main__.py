@@ -12,7 +12,8 @@ from typing import Any
 
 import boto3
 
-from tug.app import bedrock_models, create_app
+from tug.app import create_app
+from tug.conversation import bedrock_models
 from tug.model_context.catalog import load_catalog
 
 from .grading import problems
@@ -22,8 +23,6 @@ from .reference import known_answers
 OUTPUT = Path(__file__).parent / "output"
 RUNTIME = "tug_market_data"
 TOKEN_KINDS = ("input", "cache_read", "cache_write", "output")
-# Evaluated as this checkout has them in tug/models.json, not as they are deployed.
-CHECKOUT_SETTINGS = {"TUG_BEDROCK_MODELS", "TUG_DEFAULT_MODEL"}
 
 
 class _Summaries(logging.Handler):
@@ -151,8 +150,7 @@ def _use_deployed_settings() -> None:
         return
     deployed = control.get_agent_runtime(agentRuntimeId=runtime_id)["environmentVariables"]
     for name, value in deployed.items():
-        if name not in CHECKOUT_SETTINGS:
-            os.environ.setdefault(name, value)
+        os.environ.setdefault(name, value)
 
 
 if __name__ == "__main__":

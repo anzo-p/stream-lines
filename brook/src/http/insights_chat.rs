@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use axum::{
     Extension, Json, Router,
     extract::{State, rejection::JsonRejection},
@@ -16,9 +14,10 @@ use crate::{
     app_error::AppError,
     auth::AuthenticatedUser,
     clients::tug::{InsightsChat, TugEvent, TugReplies},
+    conversation::CONVERSATION,
 };
 
-use super::{MAX_PROMPT_CHARS, error_response::HttpError};
+use super::error_response::HttpError;
 
 pub(super) fn router(tug: Option<InsightsChat>) -> Router {
     Router::new()
@@ -49,8 +48,9 @@ async fn reply(
     let Json(request) = payload.map_err(|error| {
         HttpError::invalid_request(error, "Expected a JSON body containing a prompt")
     })?;
-    if request.prompt.trim().is_empty() || request.prompt.chars().count() > MAX_PROMPT_CHARS {
-        return Err(AppError::InvalidPrompt(MAX_PROMPT_CHARS).into());
+    let max_chars = CONVERSATION.max_prompt_chars;
+    if request.prompt.trim().is_empty() || request.prompt.chars().count() > max_chars {
+        return Err(AppError::InvalidPrompt(max_chars).into());
     }
     if let Some(model) = &request.model
         && (model.is_empty()
@@ -102,7 +102,7 @@ fn sse_reply(mut replies: TugReplies) -> Response {
     Sse::new(events)
         .keep_alive(
             KeepAlive::new()
-                .interval(Duration::from_secs(15))
+                .interval(CONVERSATION.stream_keepalive())
                 .text("keepalive"),
         )
         .into_response()

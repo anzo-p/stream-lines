@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { streamKeepaliveMs } from '../conversation.ts';
 import { askChat, askMarketData, BrookError } from './client.ts';
 import { streamOf } from './stream-of.ts';
 
@@ -52,7 +53,7 @@ describe('askChat', () => {
 			vi.fn(() => Promise.resolve(new Response(new ReadableStream<Uint8Array>())))
 		);
 		const failure = failureOf(askChat([{ role: 'user', content: 'Hi' }], 'token', signal));
-		await vi.advanceTimersByTimeAsync(45_000);
+		await vi.advanceTimersByTimeAsync(3 * streamKeepaliveMs);
 
 		expect(await failure).toEqual({
 			code: 'silent',

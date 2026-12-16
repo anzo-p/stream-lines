@@ -1,39 +1,19 @@
-import json
 import os
-from pathlib import Path
 
 import boto3
 from botocore.config import Config
 from flask import Flask
 
 from .aws.athena import Athena
-from .aws.bedrock import Bedrock, BedrockModel
+from .aws.bedrock import Bedrock
 from .aws.code_interpreter import CodeInterpreter
 from .aws.guardrails import Guardrails
+from .conversation import bedrock_models
 from .deadline import REQUEST_TIMEOUT, AnswerWorkers
 from .http.api import register_routes
 from .model_context.catalog import load_catalog
 from .model_context.sql.tables import AthenaTables
 from .workflow import MarketDataWorkflow
-
-# A source checkout: stream-lines/tug/src/tug/app.py
-MODELS_FILE = Path(__file__).resolve().parents[2] / "models.json"
-
-
-def bedrock_models() -> dict[str, BedrockModel]:
-    """The models by alias, and the default one also as "default". TUG_BEDROCK_MODELS and
-    TUG_DEFAULT_MODEL win over tug/models.json, which only a source checkout has."""
-    listing = json.loads(MODELS_FILE.read_text(encoding="utf-8")) if MODELS_FILE.exists() else {}
-    configured = os.environ.get("TUG_BEDROCK_MODELS")
-    profiles = json.loads(configured) if configured else listing.get("models")
-    default = os.environ.get("TUG_DEFAULT_MODEL") or listing.get("default")
-    if not profiles or not default:
-        raise RuntimeError("Set TUG_BEDROCK_MODELS and TUG_DEFAULT_MODEL, or add tug/models.json.")
-    models = {alias: BedrockModel(**profile) for alias, profile in profiles.items()}
-    if default not in models:
-        raise ValueError(f"The default model {default} is not one of {sorted(models)}.")
-    models["default"] = models[default]
-    return models
 
 
 def create_app() -> Flask:

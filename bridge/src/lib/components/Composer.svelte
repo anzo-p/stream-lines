@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { maxPromptChars } from '#lib/conversation.ts';
+
 	type Props = {
 		busy: boolean;
 		placeholder: string;
@@ -11,8 +13,6 @@
 	let prompt = $state('');
 	let box: HTMLTextAreaElement;
 	const maxHeightPx = 240;
-	// Brook's limit for market-data prompts.
-	const maxPromptChars = 4000;
 
 	function fitHeight() {
 		box.style.height = 'auto';

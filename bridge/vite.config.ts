@@ -31,6 +31,7 @@ export default defineConfig({
 		})
 	],
 	server: {
+		fs: { allow: ['../protocol/json-schema'] },
 		// Locally, the page talks to the deployed Brook, as it will from bridge.anzop.net.
 		proxy: {
 			'/v1': { target: process.env.BROOK_URL ?? 'https://brook.anzop.net', changeOrigin: true }

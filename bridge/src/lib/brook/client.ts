@@ -1,6 +1,7 @@
+import { streamKeepaliveMs } from '../conversation.ts';
 import { readServerEvents, StreamSilent } from './sse.ts';
 
-const keepAliveTimeoutMs = 45_000;
+const keepAliveDeadlineMs = 3 * streamKeepaliveMs;
 
 export type ChatTurn = { role: 'user' | 'assistant'; content: string };
 export type BrookFailure = { code: string; message: string };
@@ -74,7 +75,7 @@ async function* post(path: string, body: unknown, token: string, signal: AbortSi
 	});
 	if (!response.ok || !response.body) throw new BrookError(await failureOf(response));
 	try {
-		yield* readServerEvents(response.body, keepAliveTimeoutMs);
+		yield* readServerEvents(response.body, keepAliveDeadlineMs);
 	} catch (error) {
 		if (error instanceof StreamSilent) throw silent();
 		throw error;

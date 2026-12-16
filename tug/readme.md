@@ -50,7 +50,7 @@ aws bedrock-agentcore invoke-agent-runtime \
   tug-response.json && cat tug-response.json
 ```
 
-`model` is optional. The choices and the default are in [models.json](models.json), the only list of Tug's models. Infra deploys Tug with it.
+`model` is optional. The choices and the default are in [conversation.json](../protocol/json-schema/conversation.json), which Bridge, Brook, Tug and infra all read.
 
 ## Call it through Brook
 
@@ -77,7 +77,7 @@ Tug refuses to answer if a table in Athena does not match the schema. Then publi
 ruff check . && ruff format --check . && mypy && python -m unittest discover -s tests
 ```
 
-This asks the real models questions with known answers, and costs money. It runs this checkout of Tug on your computer, with the models in `models.json`. If Tug is deployed, it also uses its limits and its Python sandbox. If not, set `TUG_ATHENA_WORKGROUP=athenaWorkGroup`, and Python is off.
+This asks the real models questions with known answers, and costs money. It runs this checkout of Tug on your computer, with the models in `conversation.json`. If Tug is deployed, it also uses its limits and its Python sandbox. If not, set `TUG_ATHENA_WORKGROUP=athenaWorkGroup`, and Python is off.
 
 ```bash
 python -m evaluation --models nova ergo --repeat 3
