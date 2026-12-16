@@ -11,10 +11,10 @@ import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
 import { Construct } from 'constructs';
 import { tugRuntimeArnParameterName, tugRuntimeName } from '../services/tug-stack';
 import { BrookSettings } from '../settings';
-import { ContourStack } from './contour-stack';
+import { EdgeStack } from './edge-stack';
 
 interface ExperienceStackProps extends cdk.StackProps {
-  contour: ContourStack;
+  edge: EdgeStack;
   settings: BrookSettings;
 }
 
@@ -37,7 +37,7 @@ export class ExperienceStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: ExperienceStackProps) {
     super(scope, id, props);
 
-    const { contour, settings } = props;
+    const { edge, settings } = props;
     const tokenIssuer = brookTokenIssuer(settings.domainName);
 
     const originToken = new secretsmanager.Secret(this, 'OriginToken', {
@@ -120,12 +120,12 @@ export class ExperienceStack extends cdk.Stack {
 
     const distribution = new cloudfront.Distribution(this, 'Distribution', {
       comment: 'Brook',
-      certificate: contour.certificate,
+      certificate: edge.certificate,
       domainNames: [settings.domainName],
       enableIpv6: true,
       httpVersion: cloudfront.HttpVersion.HTTP2_AND_3,
       minimumProtocolVersion: cloudfront.SecurityPolicyProtocol.TLS_V1_2_2021,
-      webAclId: contour.webAclArn,
+      webAclId: edge.webAclArn,
       defaultBehavior: {
         origin: new origins.FunctionUrlOrigin(functionUrl, {
           customHeaders: { [originTokenHeader]: originToken.secretValue.unsafeUnwrap() },

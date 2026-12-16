@@ -9,6 +9,11 @@ export type BrookSettings = {
   modelId: string;
 };
 
+export type BudgetSettings = {
+  alertEmail: string;
+  alertsUsd: number[];
+};
+
 export type InfluxSettings = {
   historicalBucket: string;
   org: string;
@@ -19,8 +24,6 @@ export type InfluxSettings = {
 };
 
 export type InfraCoreSettings = {
-  budgetAlertEmail: string;
-  budgetAlertsUsd: number[];
   influx: InfluxSettings;
   influxDataVolumeId: string;
   influxInitMode: string;
@@ -65,6 +68,7 @@ export type TugSettings = {
 export type Settings = {
   account: string;
   brook: BrookSettings;
+  budget: BudgetSettings;
   infraCore: InfraCoreSettings;
   parthenon: ParthenonSettings;
   region: string;
@@ -87,6 +91,15 @@ class EnvironmentReader {
 
   withDefault(name: string, defaultValue: string): string {
     return this.environment[name] ?? defaultValue;
+  }
+
+  /** An email address, or '' when the variable is not set. */
+  optionalEmail(name: string): string {
+    const value = this.withDefault(name, '').trim();
+    if (value !== '' && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value)) {
+      this.problems.push(`${name} must be an email address`);
+    }
+    return value;
   }
 
   /** The text of the file that the variable names, or of the default file. */
@@ -156,9 +169,11 @@ export function readSettings(environment: NodeJS.ProcessEnv = process.env): Sett
         : '',
       modelId: read.withDefault('BROOK_MODEL_ID', 'eu.amazon.nova-2-lite-v1:0')
     },
+    budget: {
+      alertEmail: read.optionalEmail('BUDGET_ALERT_EMAIL'),
+      alertsUsd: read.amounts('BUDGET_ALERTS_USD', '66,100')
+    },
     infraCore: {
-      budgetAlertEmail: read.withDefault('BUDGET_ALERT_EMAIL', ''),
-      budgetAlertsUsd: read.amounts('BUDGET_ALERTS_USD', '66,100'),
       influx,
       influxDataVolumeId: read.required('INFLUXDB_FILE_SYSTEM_ID'),
       influxInitMode: read.required('INFLUXDB_INIT_MODE'),
