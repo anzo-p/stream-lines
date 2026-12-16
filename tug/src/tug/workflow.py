@@ -94,13 +94,17 @@ class MarketDataWorkflow:
 
         conversation, published = self._start_conversation(prompt, invocation, model=model)
         outcome, reply = self._run_research(conversation, published, deadline, invocation)
-        calls = invocation.bedrock_calls
-        if calls:
-            invocation.report_progress(
-                f"Used {invocation.token_usage.total:,} tokens in {calls} model "
-                + ("call" if calls == 1 else "calls")
-            )
+        self._report_token_usage(invocation)
         return outcome, reply
+
+    def _report_token_usage(self, invocation: Invocation) -> None:
+        calls, usage = invocation.bedrock_calls, invocation.token_usage
+        if not calls:
+            return
+        update = f"Used {usage.total:,} tokens in {calls} model {'call' if calls == 1 else 'calls'}"
+        if usage.cache_read:
+            update += f", {usage.cache_read:,} of them from the cache"
+        invocation.report_progress(update)
 
     def _execute_athena_tool(
         self,

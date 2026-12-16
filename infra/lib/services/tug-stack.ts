@@ -16,7 +16,13 @@ export const tugRuntimeArnParameterName = '/stream-lines/tug/runtime-arn';
 
 const tugModelsFile = join(__dirname, '../../../tug/models.json');
 
-type TugModel = { model_id: string; max_tokens: number; temperature?: number; calls_per_minute?: number };
+type TugModel = {
+  model_id: string;
+  max_tokens: number;
+  temperature?: number;
+  calls_per_minute?: number;
+  cache_prompt?: boolean;
+};
 type TugModels = { default: string; models: Record<string, TugModel> };
 
 /** The models Tug may use, by alias, and the alias it uses when a request names none. */

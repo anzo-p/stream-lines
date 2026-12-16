@@ -23,6 +23,7 @@ class BedrockModel:
     max_tokens: int = 1600
     temperature: float | None = None
     calls_per_minute: float | None = None
+    cache_prompt: bool = False
 
 
 class ModelUnavailable(Exception):
@@ -88,7 +89,10 @@ class Conversation:
         self._inference_config: dict[str, int | float] = {"maxTokens": model.max_tokens}
         if model.temperature is not None:
             self._inference_config["temperature"] = model.temperature
-        self._system = [{"text": instructions}]
+        self._system: list[dict[str, Any]] = [{"text": instructions}]
+        if model.cache_prompt:
+            # Covers the tool definitions too, which Bedrock reads before the instructions.
+            self._system.append({"cachePoint": {"type": "default"}})
         self._tool_config = tool_config(tools)
         self._messages: list[dict[str, Any]] = [{"role": "user", "content": [{"text": prompt}]}]
 

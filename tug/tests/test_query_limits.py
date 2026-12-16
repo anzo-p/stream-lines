@@ -474,6 +474,40 @@ class QueryLimitsTests(unittest.TestCase):
             [summary[f"bedrock_cache_{kind}_tokens"] for kind in ("read", "write")], [800, 30]
         )
 
+    def test_marks_the_prompt_for_caching_only_for_models_that_cache(self) -> None:
+        self.client.converse.return_value = {
+            "stopReason": "end_turn",
+            "output": {"message": {"content": [{"text": "40."}]}},
+        }
+        systems = []
+        for cache_prompt in (True, False):
+            model = BedrockModel("fixture", cache_prompt=cache_prompt)
+            conversation = Bedrock(self.client).start_conversation("q", "rules", (), model=model)
+            conversation.next_turn(monotonic() + 10, report_progress=lambda _: None)
+            systems.append(self.client.converse.call_args.kwargs["system"])
+
+        self.assertEqual(
+            systems,
+            [[{"text": "rules"}, {"cachePoint": {"type": "default"}}], [{"text": "rules"}]],
+        )
+
+    def test_tells_how_many_tokens_came_from_the_cache(self) -> None:
+        updates: list[str] = []
+        self.invocation.report_progress = updates.append
+        self.client.converse.side_effect = [
+            {
+                "stopReason": "end_turn",
+                "output": {"message": {"content": [{"text": "40."}]}},
+                "usage": {"inputTokens": 100, "outputTokens": 5, "cacheReadInputTokens": 11000},
+            }
+        ]
+
+        self.answer(max_query_attempts=2, max_model_turns=3)
+
+        self.assertEqual(
+            updates[-1], "Used 11,105 tokens in 1 model call, 11,000 of them from the cache"
+        )
+
     def test_counts_no_tokens_when_bedrock_reports_none(self) -> None:
         self.client.converse.side_effect = [
             {"stopReason": "end_turn", "output": {"message": {"content": [{"text": "40."}]}}}
