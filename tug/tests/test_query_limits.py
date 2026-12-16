@@ -11,6 +11,7 @@ from tug.aws.athena import Athena, ResultTooLarge
 from tug.aws.bedrock import Bedrock, BedrockModel
 from tug.aws.code_interpreter import CodeInterpreter
 from tug.aws.guardrails import Guardrails
+from tug.deadline import RequestStopped
 from tug.invocation import Invocation
 from tug.model_context.instructions import FINAL_ANSWER, MARKDOWN_ONLY, PYTHON_AFTER_SQL_LIMIT
 from tug.model_context.publication import CatalogMismatch
@@ -538,6 +539,21 @@ class QueryLimitsTests(unittest.TestCase):
         self.assertEqual(
             [summary[f"bedrock_cache_{kind}_tokens"] for kind in ("read", "write")], [800, 30]
         )
+
+    def test_stops_before_the_next_step_once_the_request_has_ended(self) -> None:
+        def stop_during_the_first_query(update: str) -> None:
+            if update == "Running query 1":
+                self.invocation.stop()
+
+        self.invocation.report_progress = stop_during_the_first_query
+        self.tables.query.return_value = query_result("query-1")
+        self.client.converse.side_effect = [tool_turn("first", "second"), text_turn("40 bars.")]
+
+        with self.assertRaises(RequestStopped):
+            self.answer(max_query_attempts=4, max_model_turns=4)
+
+        self.assertEqual(self.tables.query.call_count, 1)
+        self.assertEqual(self.client.converse.call_count, 1)
 
     def test_reads_glue_again_only_after_a_few_minutes(self) -> None:
         self.client.converse.return_value = {

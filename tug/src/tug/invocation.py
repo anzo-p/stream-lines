@@ -3,7 +3,7 @@ import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import astuple, dataclass
-from threading import Lock
+from threading import Event, Lock
 from time import monotonic
 from typing import Any
 from uuid import uuid4
@@ -60,6 +60,15 @@ class Invocation:
         self._queries: dict[str, int | None] = {}
         self._limits_reached: list[str] = []
         self._answer_markup: str | None = None
+        self._stopped = Event()
+
+    def stop(self) -> None:
+        """Tells the work on this request to stop, because the request has ended."""
+        self._stopped.set()
+
+    @property
+    def stopped(self) -> bool:
+        return self._stopped.is_set()
 
     @contextmanager
     def measure(self, service: str) -> Iterator[None]:

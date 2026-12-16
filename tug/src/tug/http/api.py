@@ -76,6 +76,7 @@ def register_routes(
                 yield f"data: {json.dumps(message)}\n\n"
         except GeneratorExit:
             invocation.outcome = "client_disconnected"
+            invocation.stop()
             raise
         except Exception:
             status = 500
@@ -123,3 +124,6 @@ def register_routes(
                 "AWS call failed (request_id=%s, code=%s)", invocation.request_id, code
             )
             yield {"error": "An AWS call failed. Check the AgentCore runtime logs."}, 502
+        finally:
+            # A request can end before its answer: at the deadline, or when the caller leaves.
+            invocation.stop()
