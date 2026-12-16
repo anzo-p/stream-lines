@@ -13,6 +13,7 @@ from tug.aws.code_interpreter import CodeInterpreter
 from tug.aws.guardrails import Guardrails
 from tug.invocation import Invocation
 from tug.model_context.instructions import FINAL_ANSWER, PYTHON_AFTER_SQL_LIMIT
+from tug.model_context.publication import CatalogMismatch
 from tug.model_context.sql.tables import AthenaTables
 from tug.model_context.tools import QUERY_ATHENA_TOOL, RUN_PYTHON_TOOL
 from tug.workflow import MarketDataWorkflow
@@ -68,7 +69,28 @@ class QueryLimitsTests(unittest.TestCase):
         max_python_sessions: int = 2,
         interpreter: CodeInterpreter | None = None,
     ) -> tuple[str, dict[str, Any]]:
-        workflow = MarketDataWorkflow(
+        workflow = self.workflow(
+            max_query_attempts=max_query_attempts,
+            max_model_turns=max_model_turns,
+            max_python_sessions=max_python_sessions,
+            interpreter=interpreter,
+        )
+        return workflow.answer(
+            "Compare the two periods",
+            monotonic() + 10,
+            self.invocation,
+            model=BedrockModel("fixture"),
+        )
+
+    def workflow(
+        self,
+        *,
+        max_query_attempts: int = 2,
+        max_model_turns: int = 3,
+        max_python_sessions: int = 2,
+        interpreter: CodeInterpreter | None = None,
+    ) -> MarketDataWorkflow:
+        return MarketDataWorkflow(
             athena=cast(Athena, self.athena),
             glue=self.glue,
             bedrock=Bedrock(self.client),
@@ -80,12 +102,6 @@ class QueryLimitsTests(unittest.TestCase):
             tables=cast(AthenaTables, self.tables),
             logger=logging.getLogger("test-tug-query-limits"),
             interpreter=interpreter,
-        )
-        return workflow.answer(
-            "Compare the two periods",
-            monotonic() + 10,
-            self.invocation,
-            model=BedrockModel("fixture"),
         )
 
     def test_sql_budget_counts_rejections_and_reserves_a_final_turn(self) -> None:
@@ -473,6 +489,39 @@ class QueryLimitsTests(unittest.TestCase):
         self.assertEqual(
             [summary[f"bedrock_cache_{kind}_tokens"] for kind in ("read", "write")], [800, 30]
         )
+
+    def test_reads_glue_again_only_after_a_few_minutes(self) -> None:
+        self.client.converse.return_value = {
+            "stopReason": "end_turn",
+            "output": {"message": {"content": [{"text": "40."}]}},
+        }
+        workflow = self.workflow()
+
+        def ask() -> None:
+            workflow.answer("q", monotonic() + 10, Invocation(), model=BedrockModel("fixture"))
+
+        ask()
+        ask()
+        self.assertEqual(self.glue.get_table.call_count, 1)
+        with patch("tug.workflow.PUBLISHED_TABLES_MAX_AGE_SECONDS", 0):
+            ask()
+        self.assertEqual(self.glue.get_table.call_count, 2)
+
+    def test_keeps_no_glue_read_that_disagrees_with_the_protocol(self) -> None:
+        self.client.converse.return_value = {
+            "stopReason": "end_turn",
+            "output": {"message": {"content": [{"text": "40."}]}},
+        }
+        workflow = self.workflow()
+        catalog = bars_catalog()
+        self.glue.get_table.side_effect = published_glue(catalog, bars=None).get_table.side_effect
+
+        with self.assertRaises(CatalogMismatch):
+            workflow.answer("q", monotonic() + 10, Invocation(), model=BedrockModel("fixture"))
+        self.glue.get_table.side_effect = published_glue(catalog).get_table.side_effect
+        workflow.answer("q", monotonic() + 10, Invocation(), model=BedrockModel("fixture"))
+
+        self.assertEqual(self.glue.get_table.call_count, 2)
 
     def test_marks_the_prompt_for_caching_only_for_models_that_cache(self) -> None:
         self.client.converse.return_value = {
