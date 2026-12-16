@@ -1,5 +1,4 @@
 import * as cdk from 'aws-cdk-lib';
-import * as budgets from 'aws-cdk-lib/aws-budgets';
 import * as ecs from 'aws-cdk-lib/aws-ecs';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import { Construct } from 'constructs';
@@ -77,31 +76,6 @@ export class InfraCoreStack extends cdk.Stack {
     new cdk.CfnOutput(this, 'InfluxSgIdOut', {
       value: influxSg.securityGroupId,
       exportName: `${cdk.Stack.of(this).stackName}:InfluxSgId`
-    });
-
-    if (settings.budgetAlertEmail) {
-      this.addMonthlyBudget(settings.budgetAlertEmail, settings.budgetAlertsUsd);
-    }
-  }
-
-  /** Emails when the month's actual costs pass each amount. The highest amount is the budget. */
-  private addMonthlyBudget(email: string, alertsUsd: number[]) {
-    new budgets.CfnBudget(this, 'MonthlyBudget', {
-      budget: {
-        budgetName: 'stream-lines-monthly',
-        budgetType: 'COST',
-        timeUnit: 'MONTHLY',
-        budgetLimit: { amount: Math.max(...alertsUsd), unit: 'USD' }
-      },
-      notificationsWithSubscribers: alertsUsd.map((threshold) => ({
-        notification: {
-          comparisonOperator: 'GREATER_THAN',
-          notificationType: 'ACTUAL',
-          threshold,
-          thresholdType: 'ABSOLUTE_VALUE'
-        },
-        subscribers: [{ address: email, subscriptionType: 'EMAIL' }]
-      }))
     });
   }
 }
