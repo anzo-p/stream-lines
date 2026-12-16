@@ -19,6 +19,24 @@ class ModelsTests(unittest.TestCase):
         self.assertIs(models["default"], models[listing["default"]])
         self.assertTrue(all(isinstance(model, BedrockModel) for model in models.values()))
 
+    def test_names_each_model_and_its_version(self) -> None:
+        with patch.dict(os.environ, clear=True):
+            models = bedrock_models()
+
+        self.assertEqual(
+            {alias: model.name for alias, model in models.items() if alias != "default"},
+            {
+                "astra": "gpt-6.2-astra",
+                "ergo": "ergo-1.0",
+                "gpt": "gpt-6.2-sol",
+                "nova": "nova-2-lite-v1:0",
+                "opus": "claude-opus-5-5",
+                "sonnet": "claude-sonnet-5-5",
+            },
+        )
+        self.assertEqual(BedrockModel("openai.gpt-6.2-astra").name, "gpt-6.2-astra")
+        self.assertEqual(BedrockModel("fixture").name, "fixture")
+
     def test_the_deployed_settings_win_over_models_json(self) -> None:
         settings = {"TUG_BEDROCK_MODELS": ONE_MODEL, "TUG_DEFAULT_MODEL": "fixture"}
         with patch.dict(os.environ, settings, clear=True):
