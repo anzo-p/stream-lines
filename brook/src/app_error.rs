@@ -9,6 +9,10 @@ pub(crate) enum AppError {
     InvalidRequest(&'static str),
     InvalidMessages(&'static str),
     InvalidPrompt(usize),
+    ChatTooLong {
+        max_messages: usize,
+        max_chars: usize,
+    },
     Unauthorized,
     InsufficientScope,
     Busy(&'static str),
@@ -33,6 +37,18 @@ impl AppError {
                 return (
                     "invalid_prompt",
                     format!("Provide a nonempty prompt of at most {max_chars} characters").into(),
+                );
+            }
+            Self::ChatTooLong {
+                max_messages,
+                max_chars,
+            } => {
+                return (
+                    "chat_too_long",
+                    format!(
+                        "Send at most {max_messages} messages and {max_chars} characters. Leave out the oldest ones"
+                    )
+                    .into(),
                 );
             }
             Self::Unauthorized => ("unauthorized", "Missing or invalid bearer token"),

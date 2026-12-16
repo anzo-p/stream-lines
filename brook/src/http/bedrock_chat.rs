@@ -17,7 +17,11 @@ use crate::{
     clients::bedrock::{BedrockChat, ChatEvent, ChatMessage, ChatRole, ChatStream, Usage},
 };
 
-use super::error_response::HttpError;
+use super::{MAX_PROMPT_CHARS, error_response::HttpError};
+
+// Bridge sends the history with each question, and leaves out the oldest turns to fit.
+const MAX_CHAT_MESSAGES: usize = 40;
+const MAX_CHAT_CHARS: usize = 24_000;
 
 pub(super) fn router(chat: BedrockChat) -> Router {
     Router::new()
@@ -89,6 +93,21 @@ fn validate_messages(messages: &[ChatMessage]) -> Result<(), AppError> {
         return Err(AppError::InvalidMessages(
             "Provide nonempty messages starting with a user message",
         ));
+    }
+    if messages.iter().any(|message| {
+        matches!(message.role, ChatRole::User) && message.content.chars().count() > MAX_PROMPT_CHARS
+    }) {
+        return Err(AppError::InvalidPrompt(MAX_PROMPT_CHARS));
+    }
+    let chars: usize = messages
+        .iter()
+        .map(|message| message.content.chars().count())
+        .sum();
+    if messages.len() > MAX_CHAT_MESSAGES || chars > MAX_CHAT_CHARS {
+        return Err(AppError::ChatTooLong {
+            max_messages: MAX_CHAT_MESSAGES,
+            max_chars: MAX_CHAT_CHARS,
+        });
     }
     Ok(())
 }
@@ -178,6 +197,44 @@ mod tests {
             let request: ChatRequest =
                 serde_json::from_value(json!({"messages": messages})).unwrap();
             assert!(validate_messages(&request.messages).is_err());
+        }
+    }
+
+    #[test]
+    fn limits_each_question_and_the_whole_chat() {
+        let turn = |index: usize, content: String| {
+            let role = if index.is_multiple_of(2) {
+                "user"
+            } else {
+                "assistant"
+            };
+            json!({"role": role, "content": content})
+        };
+        let chat = |contents: Vec<String>| -> ChatRequest {
+            let messages: Vec<_> = contents
+                .into_iter()
+                .enumerate()
+                .map(|(index, content)| turn(index, content))
+                .collect();
+            serde_json::from_value(json!({ "messages": messages })).unwrap()
+        };
+        let question = "q".repeat(MAX_PROMPT_CHARS);
+        let answer = "a".repeat(MAX_CHAT_CHARS - 2 * MAX_PROMPT_CHARS);
+
+        let fits = chat(vec![question.clone(), answer.clone(), question.clone()]);
+        assert!(validate_messages(&fits.messages).is_ok());
+
+        for (contents, code) in [
+            (vec![question.clone() + "q"], "invalid_prompt"),
+            (
+                vec![question.clone(), answer + "a", question],
+                "chat_too_long",
+            ),
+            (vec!["x".to_owned(); MAX_CHAT_MESSAGES + 1], "chat_too_long"),
+        ] {
+            let request = chat(contents);
+            let error = validate_messages(&request.messages).unwrap_err();
+            assert_eq!(error.details().0, code);
         }
     }
 

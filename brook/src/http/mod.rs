@@ -24,6 +24,8 @@ use crate::{
 use self::error_response::HttpError;
 
 const MAX_BODY_BYTES: usize = 64 * 1024;
+/// For a market-data prompt and for each question in a chat.
+const MAX_PROMPT_CHARS: usize = 4000;
 const CHAT_SCOPE: &str = "brook/chat";
 /// CloudFront adds it to every request it passes on.
 const ORIGIN_TOKEN_HEADER: &str = "x-origin-verify";

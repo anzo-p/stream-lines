@@ -18,9 +18,7 @@ use crate::{
     clients::tug::{InsightsChat, TugEvent, TugReplies},
 };
 
-use super::error_response::HttpError;
-
-const MAX_PROMPT_CHARS: usize = 4000;
+use super::{MAX_PROMPT_CHARS, error_response::HttpError};
 
 pub(super) fn router(tug: Option<InsightsChat>) -> Router {
     Router::new()

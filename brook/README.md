@@ -55,6 +55,8 @@ curl -N http://127.0.0.1:8080/v1/market-data/chat \
 | `/v1/chat` | `messages`, each with `role` and `content` | `delta` events, then `done` or `error` |
 | `/v1/market-data/chat` | `prompt`, optional `model` such as `nova` | `progress` events, then `answer` or `error` |
 
+A prompt and each chat question may have 4,000 characters. A chat may send 40 messages and 24,000 characters in all, so Bridge leaves out its oldest turns.
+
 `"stream": false` gives one JSON reply instead. That is the default for market data, while `/v1/chat` streams by default.
 
 ## Ask the deployed Brook
