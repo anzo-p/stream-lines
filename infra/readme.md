@@ -6,7 +6,7 @@ The AWS side of stream-lines, as six CDK stacks:
 - **StreamLines-Parthenon** stays up: the Glue database and the Athena workgroup. Termination protection keeps it from being deleted.
 - **StreamLines-Services** comes and goes: the services and [Tug](../tug/readme.md).
 - **StreamLines-Experience** stays up: the public face, [Brook](../brook/README.md) on Lambda behind CloudFront, at your domain.
-- **StreamLines-Contour** holds its certificate and firewall in us-east-1, where CloudFront needs them.
+- **StreamLines-Edge** holds its certificate and firewall in us-east-1, where CloudFront needs them.
 - **StreamLines-GitHub** is deployed once: the role that lets GitHub Actions upload images and restart services, without stored keys.
 
 With `BUDGET_ALERT_EMAIL` in `.env`, StreamLines-Infra also emails you when the month's costs pass each amount in `BUDGET_ALERTS_USD`, by default `66,100`.
@@ -55,7 +55,7 @@ BROOK_DOMAIN_NAME=brook.example.com
 BROOK_HOSTED_ZONE_NAME=example.com
 ```
 
-Then deploy. It also deploys StreamLines-Contour.
+Then deploy. It also deploys StreamLines-Edge.
 
 ```bash
 npx cdk deploy StreamLines-Experience
