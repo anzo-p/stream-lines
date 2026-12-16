@@ -12,8 +12,8 @@ from flask.testing import FlaskClient
 from werkzeug.test import TestResponse
 
 from tug.app import create_app
-from tug.conversation import bedrock_models
 from tug.model_context.catalog import CatalogError, load_catalog
+from tug.models import bedrock_models
 
 PROMPT = "Summarize what SELECT COUNT(*) does for these market bars."
 
@@ -175,7 +175,7 @@ class PromptScreeningTests(unittest.TestCase):
         client = self.client()
         models = bedrock_models()
 
-        for alias in ("sonnet", "nova", None):
+        for alias in ("nova", "ergo", None):
             model = models[alias or "default"]
             expected_model = model.model_id
             options: dict[str, float] = {"maxTokens": model.max_tokens}
@@ -214,10 +214,10 @@ class PromptScreeningTests(unittest.TestCase):
         with self.assertLogs("tug.invocations", level="INFO"):
             response = self.client().post(
                 "/invocations",
-                json={"prompt": PROMPT, "model": "sonnet"},
+                json={"prompt": PROMPT, "model": "nova"},
             )
         self.assertEqual(response.get_json(), {"code": "model_unavailable"})
         self.aws.model.converse.assert_called_once()
         self.assertEqual(
-            self.aws.model.converse.call_args.kwargs["modelId"], bedrock_models()["sonnet"].model_id
+            self.aws.model.converse.call_args.kwargs["modelId"], bedrock_models()["nova"].model_id
         )

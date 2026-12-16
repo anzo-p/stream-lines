@@ -17,12 +17,11 @@ use tokio::{
 };
 use tracing::{info, warn};
 
-use crate::auth::AuthenticatedUser;
+use crate::{auth::AuthenticatedUser, conversation::CONVERSATION};
 
 const EVENT_STREAM: &str = "text/event-stream";
 const MAX_REPLY_BYTES: usize = 64 * 1024;
 const MAX_IN_FLIGHT: usize = 32;
-const TUG_TIMEOUT: Duration = Duration::from_secs(610); // > REQUEST_TIMEOUT in Tug
 const SESSION_START_RETRY_DELAYS_MS: [u64; 6] = [100, 200, 400, 800, 1600, 3200];
 const RUNTIME_ARN_MAX_AGE: Duration = Duration::from_secs(60);
 
@@ -135,7 +134,7 @@ impl InsightsChat {
             .try_acquire_owned()
             .map_err(|_| TugError::Busy)?;
         let started = Instant::now();
-        let deadline = started + TUG_TIMEOUT;
+        let deadline = started + CONVERSATION.tug_patience();
         let prompt = TugPrompt {
             prompt,
             model,
