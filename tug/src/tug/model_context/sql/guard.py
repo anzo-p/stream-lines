@@ -51,7 +51,10 @@ def read_only_sql(
         if published is not None:
             layouts = {
                 table.name: Layout(
-                    table.name, table.timestamp, table.partition_key, published[table.name]
+                    table.name,
+                    table.partition_date_column,
+                    table.partition_key,
+                    published[table.name],
                 )
                 for table in catalog.tables
             }

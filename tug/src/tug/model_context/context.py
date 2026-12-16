@@ -34,8 +34,13 @@ def market_data_context(
         for index, table in enumerate(catalog.tables)
     )
     sections.append(f"# Writing SQL\n\nToday's UTC date is {today.isoformat()}.")
+    date_columns = sorted({table.partition_date_column for table in catalog.tables})
     sections.append(
-        instructions.SQL_RULES.format(max_rows=max_rows, max_query_attempts=max_query_attempts)
+        instructions.SQL_RULES.format(
+            max_rows=max_rows,
+            max_query_attempts=max_query_attempts,
+            date_columns=" or ".join(date_columns),
+        )
     )
     examples = [
         f"{question}:\n```sql\n{sql}\n```" for question, sql in example_queries(catalog, today)
@@ -51,14 +56,12 @@ def _describe(
 ) -> str:
     period = partitions.period
     span = PERIODS.get(period.unit, f"{period.length} days")
-    lines = [
-        f"## {catalog.database}.{table.name}",
-        table.grain,
-        f"Key: {', '.join(table.key)}.",
-        f"{table.timestamp}: {table.timestamp_semantics}",
-        f"Sessions: {table.session_semantics}",
-        f"Coverage: {table.coverage_semantics}",
-    ]
+    lines = [f"## {catalog.database}.{table.name}", table.grain, f"Key: {', '.join(table.key)}."]
+    if table.timestamp_semantics:
+        lines.append(f"{table.partition_date_column}: {table.timestamp_semantics}")
+    if table.session_semantics:
+        lines.append(f"Sessions: {table.session_semantics}")
+    lines.append(f"Coverage: {table.coverage_semantics}")
     if table.regular_hours_semantics:
         lines.append(f"Regular trading hours: {table.regular_hours_semantics}")
     lines.extend(

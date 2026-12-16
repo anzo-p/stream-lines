@@ -17,6 +17,10 @@ from tug.model_context.partitions import PartitionPeriod, Partitions
 PRICES = "securities-semi-hourly-prices"
 SECURITIES_DAILY = "securities-daily-change-regular-hours"
 INDEX_DAILY = "index-daily-change-regular-hours"
+INCOME = "company-income-statements"
+BALANCE = "company-balance-sheets"
+CASH_FLOWS = "company-cash-flows"
+STATEMENTS = (INCOME, BALANCE, CASH_FLOWS)
 
 
 def protocol() -> tuple[dict[str, Any], dict[str, Any]]:
@@ -29,7 +33,6 @@ def protocol() -> tuple[dict[str, Any], dict[str, Any]]:
 class CatalogTests(unittest.TestCase):
     def test_reads_every_athena_table_from_the_protocol(self) -> None:
         catalog = load_catalog()
-        self.assertEqual({table.owner for table in catalog.tables}, {"floorist"})
         self.assertEqual(
             (catalog.catalog, catalog.database), ("AwsDataCatalog", "stream_lines_market_data")
         )
@@ -42,14 +45,25 @@ class CatalogTests(unittest.TestCase):
                 PRICES: ("securities_semi_hourly_prices", "P1M"),
                 SECURITIES_DAILY: ("securities_daily_change_regular_hours", "P1Y"),
                 INDEX_DAILY: ("index_daily_change_regular_hours", "P1Y"),
+                INCOME: ("company_income_statements", "P1Y"),
+                BALANCE: ("company_balance_sheets", "P1Y"),
+                CASH_FLOWS: ("company_cash_flows", "P1Y"),
             },
         )
         for table in catalog.tables:
-            self.assertEqual(table.timestamp, "market_timestamp")
-            self.assertEqual(table.key, ("market_timestamp", "ticker"))
             self.assertEqual(table.partition_key, "partition_start")
             self.assertTrue(all(column.description for column in table.columns))
-            self.assertTrue(table.session_semantics and table.coverage_semantics)
+            self.assertTrue(table.coverage_semantics)
+            if table.dataset_id in STATEMENTS:
+                self.assertEqual(table.owner, "beacons")
+                self.assertEqual(table.partition_date_column, "fiscal_date_ending")
+                self.assertEqual(table.key, ("ticker", "fiscal_period_type", "fiscal_date_ending"))
+                self.assertIsNone(table.session_semantics)
+            else:
+                self.assertEqual(table.owner, "floorist")
+                self.assertEqual(table.partition_date_column, "market_timestamp")
+                self.assertEqual(table.key, ("market_timestamp", "ticker"))
+                self.assertTrue(table.timestamp_semantics and table.session_semantics)
 
         prices = catalog.dataset(PRICES)
         self.assertEqual(len(prices.columns), 10)
@@ -130,11 +144,23 @@ class CatalogTests(unittest.TestCase):
 
         self.rejects(change, "one Glue database")
 
-    def test_rejects_a_non_timestamp_time_column(self) -> None:
+    def test_rejects_a_partition_date_column_that_holds_no_date(self) -> None:
         def change(registry: dict[str, Any], _: dict[str, Any]) -> None:
             registry["datasets"][PRICES]["athena"]["columns"][0]["glueType"] = "string"
 
-        self.rejects(change, "glueType timestamp")
+        self.rejects(change, "glueType timestamp or date")
+
+    def test_rejects_a_partition_key_without_its_property(self) -> None:
+        def change(registry: dict[str, Any], _: dict[str, Any]) -> None:
+            del registry["datasets"][INCOME]["athena"]["partitionKeys"][0]["property"]
+
+        self.rejects(change, "partition key property None has no Athena column")
+
+    def test_timestamps_need_their_semantics(self) -> None:
+        def change(registry: dict[str, Any], _: dict[str, Any]) -> None:
+            del registry["datasets"][PRICES]["timestampSemantics"]
+
+        self.rejects(change, "timestampSemantics")
 
 
 class PartitionPeriodTests(unittest.TestCase):

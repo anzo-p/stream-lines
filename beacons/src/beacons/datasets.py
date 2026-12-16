@@ -11,8 +11,7 @@ from typing import Any
 # A source checkout: stream-lines/beacons/src/beacons/datasets.py
 JSON_SCHEMA_DIRECTORY = Path(__file__).resolve().parents[3] / "protocol" / "json-schema"
 
-# Becomes "athena" once Tug accepts datasets that do not come from InfluxDB.
-ATHENA_SECTION = "athenaPendingTugSupport"
+ATHENA_SECTION = "athena"
 OWNER = "beacons"
 
 # The only partitioning Beacons writes, with the same key as the tables of Floorist.

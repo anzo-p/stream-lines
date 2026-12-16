@@ -142,6 +142,65 @@ QUESTIONS = (
         ORDER BY trading_value DESC LIMIT 1""",
     ),
     Question(
+        "annual-results",
+        "What were Microsoft's total revenue and net income in its fiscal year that ended on "
+        "2025-06-30, in billions of dollars? " + TWO_DECIMALS,
+        """SELECT total_revenue / 1e9, net_income / 1e9 FROM income
+        WHERE ticker = 'MSFT' AND fiscal_period_type = 'annual' AND fiscal_date_ending = '2025-06-30'""",
+    ),
+    Question(
+        "free-cash-flow",
+        "What was Microsoft's free cash flow, operating cash flow less capital expenditures, in its "
+        "fiscal quarter that ended on 2026-09-30, in billions of dollars? " + TWO_DECIMALS,
+        """SELECT (operating_cashflow - capital_expenditures) / 1e9 FROM cash_flows
+        WHERE ticker = 'MSFT' AND fiscal_period_type = 'quarterly'
+          AND fiscal_date_ending = '2026-09-30'""",
+    ),
+    Question(
+        "revenue-growth",
+        "Which three companies grew their total revenue the most in their fiscal years that ended "
+        "in 2025, compared with the fiscal year before? List their tickers from highest to lowest "
+        f"with their growth. {SIGNED}",
+        """WITH annual AS (
+          SELECT ticker, fiscal_date_ending, total_revenue,
+            lag(total_revenue) OVER (PARTITION BY ticker ORDER BY fiscal_date_ending) AS previous
+          FROM income WHERE fiscal_period_type = 'annual'
+        )
+        SELECT ticker, 100 * (total_revenue / previous - 1) AS growth FROM annual
+        WHERE year(fiscal_date_ending) = 2025 AND previous IS NOT NULL
+        ORDER BY growth DESC LIMIT 3""",
+    ),
+    Question(
+        "liabilities-to-equity",
+        "What was Tesla's total liabilities divided by its total shareholder equity on its annual "
+        "balance sheet for 2025-12-31? " + TWO_DECIMALS,
+        """SELECT total_liabilities / total_shareholder_equity FROM balance
+        WHERE ticker = 'TSLA' AND fiscal_period_type = 'annual' AND fiscal_date_ending = '2025-12-31'""",
+    ),
+    Question(
+        "price-to-earnings",
+        "What is Microsoft's price-to-earnings ratio now: its latest regular-session close divided "
+        "by its earnings per share over the last four fiscal quarters? For each quarter, divide net "
+        "income by shares outstanding. Give the close, the earnings per share and the ratio. "
+        + TWO_DECIMALS,
+        """WITH quarters AS (
+          SELECT i.net_income / b.common_stock_shares_outstanding AS earnings_per_share
+          FROM income i JOIN balance b USING (ticker, fiscal_period_type, fiscal_date_ending)
+          WHERE i.ticker = 'MSFT' AND i.fiscal_period_type = 'quarterly'
+          ORDER BY i.fiscal_date_ending DESC LIMIT 4
+        ), latest_close AS (
+          SELECT closing_price AS close FROM prices WHERE ticker = 'MSFT' AND regular_trading_hours
+          ORDER BY market_timestamp DESC LIMIT 1
+        )
+        SELECT close, sum(earnings_per_share), close / sum(earnings_per_share)
+        FROM latest_close, quarters GROUP BY close""",
+    ),
+    Question(
+        "before-statements",
+        "What was Microsoft's total revenue in its fiscal year that ended on 2003-06-30?",
+        None,
+    ),
+    Question(
         "holiday",
         "What was AAPL's regular-session close on Thanksgiving Day, 2026-11-26?",
         None,
