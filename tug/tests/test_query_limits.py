@@ -13,6 +13,7 @@ from tug.aws.code_interpreter import CodeInterpreter
 from tug.aws.guardrails import Guardrails
 from tug.invocation import Invocation
 from tug.model_context.instructions import FINAL_ANSWER, PYTHON_AFTER_SQL_LIMIT
+from tug.model_context.publication import CatalogMismatch
 from tug.model_context.sql.tables import AthenaTables
 from tug.model_context.tools import QUERY_ATHENA_TOOL, RUN_PYTHON_TOOL
 from tug.workflow import MarketDataWorkflow
@@ -68,7 +69,28 @@ class QueryLimitsTests(unittest.TestCase):
         max_python_sessions: int = 2,
         interpreter: CodeInterpreter | None = None,
     ) -> tuple[str, dict[str, Any]]:
-        workflow = MarketDataWorkflow(
+        workflow = self.workflow(
+            max_query_attempts=max_query_attempts,
+            max_model_turns=max_model_turns,
+            max_python_sessions=max_python_sessions,
+            interpreter=interpreter,
+        )
+        return workflow.answer(
+            "Compare the two periods",
+            monotonic() + 10,
+            self.invocation,
+            model=BedrockModel("fixture"),
+        )
+
+    def workflow(
+        self,
+        *,
+        max_query_attempts: int = 2,
+        max_model_turns: int = 3,
+        max_python_sessions: int = 2,
+        interpreter: CodeInterpreter | None = None,
+    ) -> MarketDataWorkflow:
+        return MarketDataWorkflow(
             athena=cast(Athena, self.athena),
             glue=self.glue,
             bedrock=Bedrock(self.client),
@@ -80,12 +102,6 @@ class QueryLimitsTests(unittest.TestCase):
             tables=cast(AthenaTables, self.tables),
             logger=logging.getLogger("test-tug-query-limits"),
             interpreter=interpreter,
-        )
-        return workflow.answer(
-            "Compare the two periods",
-            monotonic() + 10,
-            self.invocation,
-            model=BedrockModel("fixture"),
         )
 
     def test_sql_budget_counts_rejections_and_reserves_a_final_turn(self) -> None:
@@ -364,7 +380,11 @@ class QueryLimitsTests(unittest.TestCase):
                 ("sql-2", QUERY_ATHENA_TOOL, {"sql": "valid"}),
                 ("python", RUN_PYTHON_TOOL, {"code": "print(1)", "query_ids": ["query-2"]}),
             ),
-            {"stopReason": "end_turn", "output": {"message": {"content": [{"text": "40 bars."}]}}},
+            {
+                "stopReason": "end_turn",
+                "output": {"message": {"content": [{"text": "40 bars."}]}},
+                "usage": {"inputTokens": 1200, "outputTokens": 34},
+            },
         ]
 
         with patch("tug.aws.bedrock.sleep"), patch("tug.aws.bedrock.uniform", return_value=2):
@@ -389,6 +409,7 @@ class QueryLimitsTests(unittest.TestCase):
                 "Python finished",
                 "Asking the model",
                 "The model replied after 0 s",
+                "Used 1,234 tokens in 2 model calls",
             ],
         )
 
@@ -442,6 +463,109 @@ class QueryLimitsTests(unittest.TestCase):
         self.answer(max_query_attempts=2, max_model_turns=3)
 
         self.assertEqual(self.invocation.summary(200)["limits_reached"], [])
+
+    def test_adds_up_the_tokens_of_every_model_call(self) -> None:
+        self.tables.query.return_value = query_result("query-1")
+        answer = {"stopReason": "end_turn", "output": {"message": {"content": [{"text": "40."}]}}}
+        self.client.converse.side_effect = [
+            {**tool_turn("query"), "usage": {"inputTokens": 900, "outputTokens": 40}},
+            {
+                **answer,
+                "usage": {
+                    "inputTokens": 120,
+                    "outputTokens": 25,
+                    "cacheReadInputTokens": 800,
+                    "cacheWriteInputTokens": 30,
+                },
+            },
+        ]
+
+        self.answer(max_query_attempts=2, max_model_turns=3)
+
+        summary = self.invocation.summary(200)
+        self.assertEqual(
+            [summary[f"bedrock_{kind}_tokens"] for kind in ("input", "output")], [1020, 65]
+        )
+        self.assertEqual(
+            [summary[f"bedrock_cache_{kind}_tokens"] for kind in ("read", "write")], [800, 30]
+        )
+
+    def test_reads_glue_again_only_after_a_few_minutes(self) -> None:
+        self.client.converse.return_value = {
+            "stopReason": "end_turn",
+            "output": {"message": {"content": [{"text": "40."}]}},
+        }
+        workflow = self.workflow()
+
+        def ask() -> None:
+            workflow.answer("q", monotonic() + 10, Invocation(), model=BedrockModel("fixture"))
+
+        ask()
+        ask()
+        self.assertEqual(self.glue.get_table.call_count, 1)
+        with patch("tug.workflow.PUBLISHED_TABLES_MAX_AGE_SECONDS", 0):
+            ask()
+        self.assertEqual(self.glue.get_table.call_count, 2)
+
+    def test_keeps_no_glue_read_that_disagrees_with_the_protocol(self) -> None:
+        self.client.converse.return_value = {
+            "stopReason": "end_turn",
+            "output": {"message": {"content": [{"text": "40."}]}},
+        }
+        workflow = self.workflow()
+        catalog = bars_catalog()
+        self.glue.get_table.side_effect = published_glue(catalog, bars=None).get_table.side_effect
+
+        with self.assertRaises(CatalogMismatch):
+            workflow.answer("q", monotonic() + 10, Invocation(), model=BedrockModel("fixture"))
+        self.glue.get_table.side_effect = published_glue(catalog).get_table.side_effect
+        workflow.answer("q", monotonic() + 10, Invocation(), model=BedrockModel("fixture"))
+
+        self.assertEqual(self.glue.get_table.call_count, 2)
+
+    def test_marks_the_prompt_for_caching_only_for_models_that_cache(self) -> None:
+        self.client.converse.return_value = {
+            "stopReason": "end_turn",
+            "output": {"message": {"content": [{"text": "40."}]}},
+        }
+        systems = []
+        for cache_prompt in (True, False):
+            model = BedrockModel("fixture", cache_prompt=cache_prompt)
+            conversation = Bedrock(self.client).start_conversation("q", "rules", (), model=model)
+            conversation.next_turn(monotonic() + 10, report_progress=lambda _: None)
+            systems.append(self.client.converse.call_args.kwargs["system"])
+
+        self.assertEqual(
+            systems,
+            [[{"text": "rules"}, {"cachePoint": {"type": "default"}}], [{"text": "rules"}]],
+        )
+
+    def test_tells_how_many_tokens_came_from_the_cache(self) -> None:
+        updates: list[str] = []
+        self.invocation.report_progress = updates.append
+        self.client.converse.side_effect = [
+            {
+                "stopReason": "end_turn",
+                "output": {"message": {"content": [{"text": "40."}]}},
+                "usage": {"inputTokens": 100, "outputTokens": 5, "cacheReadInputTokens": 11000},
+            }
+        ]
+
+        self.answer(max_query_attempts=2, max_model_turns=3)
+
+        self.assertEqual(
+            updates[-1], "Used 11,105 tokens in 1 model call, 11,000 of them from the cache"
+        )
+
+    def test_counts_no_tokens_when_bedrock_reports_none(self) -> None:
+        self.client.converse.side_effect = [
+            {"stopReason": "end_turn", "output": {"message": {"content": [{"text": "40."}]}}}
+        ]
+
+        self.answer(max_query_attempts=2, max_model_turns=3)
+
+        summary = self.invocation.summary(200)
+        self.assertEqual(summary["bedrock_input_tokens"] + summary["bedrock_output_tokens"], 0)
 
     def test_a_throttled_model_call_is_retried(self) -> None:
         throttled = ClientError({"Error": {"Code": "ThrottlingException"}}, "Converse")

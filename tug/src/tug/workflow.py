@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from functools import partial
 from logging import Logger
+from threading import Lock
 from time import monotonic
 from typing import Any
 
@@ -26,6 +27,8 @@ from .model_context.tools import (
     market_data_tools,
 )
 
+# Glue changes only when a service publishes, so a read serves the requests of a few minutes.
+PUBLISHED_TABLES_MAX_AGE_SECONDS = 300
 THINKING = re.compile(r"<thinking\b[^>]*>.*?(?:</thinking\s*>|\Z)", re.IGNORECASE | re.DOTALL)
 
 
@@ -82,6 +85,9 @@ class MarketDataWorkflow:
         self.logger = logger
         self.interpreter = interpreter
         self.tools = market_data_tools(tables.catalog, python_enabled=interpreter is not None)
+        self._published: dict[str, Partitions] = {}
+        self._published_read_at: float | None = None
+        self._published_lock = Lock()
 
     def answer(
         self, prompt: str, deadline: float, invocation: Invocation, *, model: BedrockModel
@@ -93,7 +99,18 @@ class MarketDataWorkflow:
             }
 
         conversation, published = self._start_conversation(prompt, invocation, model=model)
-        return self._run_research(conversation, published, deadline, invocation)
+        outcome, reply = self._run_research(conversation, published, deadline, invocation)
+        self._report_token_usage(invocation)
+        return outcome, reply
+
+    def _report_token_usage(self, invocation: Invocation) -> None:
+        calls, usage = invocation.bedrock_calls, invocation.token_usage
+        if not calls:
+            return
+        update = f"Used {usage.total:,} tokens in {calls} model {'call' if calls == 1 else 'calls'}"
+        if usage.cache_read:
+            update += f", {usage.cache_read:,} of them from the cache"
+        invocation.report_progress(update)
 
     def _execute_athena_tool(
         self,
@@ -302,6 +319,7 @@ class MarketDataWorkflow:
                     report_progress=invocation.report_progress,
                 )
                 invocation.record_stop_reason(turn.stop_reason)
+                invocation.record_token_usage(turn.usage)
             invocation.report_progress(f"The model replied after {monotonic() - asked_at:.0f} s")
             require_time_remaining(deadline)
             if not turn.needs_tools:
@@ -345,18 +363,26 @@ class MarketDataWorkflow:
             "query_ids": [],
         }
 
+    def _published_partitions(self, invocation: Invocation) -> dict[str, Partitions]:
+        """What Glue publishes, read again once older than PUBLISHED_TABLES_MAX_AGE_SECONDS.
+        Raises CatalogMismatch when Glue disagrees with the protocol, and then keeps nothing."""
+        catalog = self.tables.catalog
+        with self._published_lock:
+            read_at = self._published_read_at
+            if read_at is None or monotonic() - read_at >= PUBLISHED_TABLES_MAX_AGE_SECONDS:
+                with invocation.measure("glue"):
+                    names = [table.name for table in catalog.tables]
+                    glue_tables = get_tables(self.glue, catalog.database, names)
+                self._published = published_partitions(catalog, glue_tables)
+                self._published_read_at = monotonic()
+            return self._published
+
     def _start_conversation(
         self, prompt: str, invocation: Invocation, *, model: BedrockModel
     ) -> tuple[Conversation, dict[str, Partitions]]:
-        catalog = self.tables.catalog
-        with invocation.measure("glue"):
-            glue_tables = get_tables(
-                self.glue, catalog.database, [table.name for table in catalog.tables]
-            )
-        # Raises CatalogMismatch when Glue disagrees with the protocol.
-        published = published_partitions(catalog, glue_tables)
+        published = self._published_partitions(invocation)
         instructions = market_data_context(
-            catalog,
+            self.tables.catalog,
             published,
             tools=self.tools,
             max_rows=MAX_SHOWN_ROWS,

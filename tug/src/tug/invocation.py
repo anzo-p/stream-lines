@@ -2,10 +2,28 @@ import logging
 import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import astuple, dataclass
 from threading import Lock
 from time import monotonic
 from typing import Any
 from uuid import uuid4
+
+
+@dataclass(frozen=True)
+class TokenUsage:
+    """The tokens that model calls were billed for."""
+
+    input: int = 0
+    output: int = 0
+    cache_read: int = 0
+    cache_write: int = 0
+
+    @property
+    def total(self) -> int:
+        return sum(astuple(self))
+
+    def __add__(self, other: "TokenUsage") -> "TokenUsage":
+        return TokenUsage(*(mine + theirs for mine, theirs in zip(astuple(self), astuple(other))))
 
 
 def invocation_logger() -> logging.Logger:
@@ -35,6 +53,7 @@ class Invocation:
         self._active_call: tuple[str, float] | None = None
         self._guardrail: dict[str, str | float | None] = {}
         self._bedrock_calls = 0
+        self._token_usage = TokenUsage()
         self._sql_query_attempts = 0
         self._stop_reason: str | None = None
         self._submitted_sql: set[str] = set()
@@ -54,6 +73,20 @@ class Invocation:
             with self._lock:
                 self._service_seconds[service] += monotonic() - started
                 self._active_call = None
+
+    @property
+    def bedrock_calls(self) -> int:
+        with self._lock:
+            return self._bedrock_calls
+
+    @property
+    def token_usage(self) -> TokenUsage:
+        with self._lock:
+            return self._token_usage
+
+    def record_token_usage(self, usage: TokenUsage) -> None:
+        with self._lock:
+            self._token_usage += usage
 
     def record_stop_reason(self, reason: str) -> None:
         with self._lock:
@@ -126,6 +159,10 @@ class Invocation:
                 "code_interpreter_ms": round(1000 * seconds["code_interpreter"]),
                 "active_service": active_service,
                 "bedrock_calls": self._bedrock_calls,
+                "bedrock_input_tokens": self._token_usage.input,
+                "bedrock_output_tokens": self._token_usage.output,
+                "bedrock_cache_read_tokens": self._token_usage.cache_read,
+                "bedrock_cache_write_tokens": self._token_usage.cache_write,
                 "bedrock_stop_reason": self._stop_reason,
                 "sql_query_attempts": self._sql_query_attempts,
                 "limits_reached": list(self._limits_reached),
