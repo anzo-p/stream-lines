@@ -27,18 +27,11 @@ export class ContourStack extends cdk.Stack {
     const { domainName, hostedZoneName } = props.settings;
     const zone = route53.HostedZone.fromLookup(this, 'Zone', { domainName: hostedZoneName });
 
-    const onlyAmazonIssuesCertificates = new route53.CaaRecord(this, 'CertificateAuthority', {
-      zone,
-      recordName: domainName,
-      values: [{ flag: 0, tag: route53.CaaTag.ISSUE, value: 'amazon.com' }]
-    });
-
-    const certificate = new acm.Certificate(this, 'Certificate', {
+    // Its CAA record moves to StreamLines-Edge, which can only create it once this stack lets go of it.
+    this.certificate = new acm.Certificate(this, 'Certificate', {
       domainName,
       validation: acm.CertificateValidation.fromDns(zone)
     });
-    certificate.node.addDependency(onlyAmazonIssuesCertificates);
-    this.certificate = certificate;
 
     const visibility = (metricName: string): wafv2.CfnWebACL.VisibilityConfigProperty => ({
       cloudWatchMetricsEnabled: true,
