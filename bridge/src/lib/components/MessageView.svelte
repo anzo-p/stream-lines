@@ -4,6 +4,32 @@
 
 	let { message }: { message: Message } = $props();
 	const lastStep = $derived(message.progress.at(-1));
+
+	// A streamed answer grows many times a second, and rendering all of it costs more the longer
+	// it is. So while it streams, it is rendered at most this often.
+	const renderIntervalMs = 100;
+	let html = $state('');
+	let renderedAt = 0;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+
+	function render() {
+		timer = undefined;
+		renderedAt = performance.now();
+		html = renderMarkdown(message.text);
+	}
+
+	$effect(() => {
+		if (message.role !== 'assistant') return;
+		void message.text;
+		if (!message.pending) {
+			clearTimeout(timer);
+			render();
+		} else if (timer === undefined) {
+			timer = setTimeout(render, Math.max(0, renderedAt + renderIntervalMs - performance.now()));
+		}
+	});
+
+	$effect(() => () => clearTimeout(timer));
 </script>
 
 {#if message.role === 'user'}
@@ -47,7 +73,7 @@
 				class="prose max-w-none overflow-x-auto prose-zinc dark:prose-invert prose-table:my-2 prose-th:px-3 prose-td:px-3"
 			>
 				<!-- eslint-disable-next-line svelte/no-at-html-tags -- renderMarkdown keeps only formatting tags -->
-				{@html renderMarkdown(message.text)}
+				{@html html}
 			</div>
 		{/if}
 

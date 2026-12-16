@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { readServerEvents } from './sse.ts';
+import { readServerEvents, StreamSilent } from './sse.ts';
 import { streamOf } from './stream-of.ts';
 
 async function eventsOf(...chunks: string[]) {
 	const events = [];
-	for await (const event of readServerEvents(streamOf(...chunks))) events.push(event);
+	for await (const event of readServerEvents(streamOf(...chunks), 1000)) events.push(event);
 	return events;
 }
 
@@ -26,6 +26,11 @@ describe('readServerEvents', () => {
 		expect(await eventsOf('event: delta\ndata: a\ndata: b\n\n')).toEqual([
 			{ event: 'delta', data: 'a\nb' }
 		]);
+	});
+
+	it('gives up on a stream that falls silent', async () => {
+		const events = readServerEvents(new ReadableStream<Uint8Array>(), 10);
+		await expect(events.next()).rejects.toBeInstanceOf(StreamSilent);
 	});
 
 	it('drops an event that never finished', async () => {
