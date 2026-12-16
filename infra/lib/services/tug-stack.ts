@@ -14,28 +14,21 @@ import { TugSettings } from '../settings';
 export const tugRuntimeName = 'tug_market_data';
 export const tugRuntimeArnParameterName = '/stream-lines/tug/runtime-arn';
 
-const tugModelsFile = join(__dirname, '../../../tug/models.json');
+const sharedConversationFile = join(__dirname, '../../../protocol/json-schema/conversation.json');
 
-type TugModel = {
-  model_id: string;
-  max_tokens: number;
-  temperature?: number;
-  calls_per_minute?: number;
-  cache_prompt?: boolean;
-};
+type TugModel = { modelId: string; maxTokens: number };
 type TugModels = { default: string; models: Record<string, TugModel> };
 
-/** The models Tug may use, by alias, and the alias it uses when a request names none. */
 function tugModels(): TugModels {
-  const listing = JSON.parse(readFileSync(tugModelsFile, 'utf8')) as TugModels;
+  const { tugModels: listing } = JSON.parse(readFileSync(sharedConversationFile, 'utf8')) as { tugModels: TugModels };
   const problems = Object.entries(listing.models ?? {})
-    .filter(([, model]) => typeof model.model_id !== 'string' || !Number.isInteger(model.max_tokens))
-    .map(([alias]) => `${alias} needs a model_id and a whole number of max_tokens`);
+    .filter(([, model]) => typeof model.modelId !== 'string' || !Number.isInteger(model.maxTokens))
+    .map(([alias]) => `${alias} needs a modelId and a whole number of maxTokens`);
   if (!listing.models || !(listing.default in listing.models)) {
     problems.push(`default ${listing.default} must be one of the models`);
   }
   if (problems.length > 0) {
-    throw new Error(`${tugModelsFile}: ${problems.join('; ')}`);
+    throw new Error(`${sharedConversationFile}: ${problems.join('; ')}`);
   }
   return listing;
 }
@@ -63,7 +56,7 @@ export class TugStack extends cdk.NestedStack {
       settings,
       workgroupName
     } = props;
-    const { default: defaultModel, models: modelProfiles } = tugModels();
+    const { models } = tugModels();
     const runtimeName = tugRuntimeName;
     const interpreter = new agentcore.CfnCodeInterpreterCustom(this, 'CodeInterpreter', {
       name: 'tug_market_data_python',
@@ -109,11 +102,11 @@ export class TugStack extends cdk.NestedStack {
       arnFormat: cdk.ArnFormat.COLON_RESOURCE_NAME
     });
 
-    const profileStatements = Object.values(modelProfiles).flatMap(({ model_id }): iam.PolicyStatementProps[] => {
-      const profileArn = this.formatArn({ service: 'bedrock', resource: 'inference-profile', resourceName: model_id });
-      const foundationModelId = model_id.slice(model_id.indexOf('.') + 1);
+    const profileStatements = Object.values(models).flatMap(({ modelId }): iam.PolicyStatementProps[] => {
+      const profileArn = this.formatArn({ service: 'bedrock', resource: 'inference-profile', resourceName: modelId });
+      const foundationModelId = modelId.slice(modelId.indexOf('.') + 1);
       // A geographic profile restricts the destinations. A global profile also uses a regionless model ARN.
-      const regions = model_id.startsWith('global.') ? [this.region, ''] : ['*'];
+      const regions = modelId.startsWith('global.') ? [this.region, ''] : ['*'];
       return [
         {
           actions: ['bedrock:InvokeModel'],
@@ -207,9 +200,7 @@ export class TugStack extends cdk.NestedStack {
       environmentVariables: {
         AWS_REGION: this.region,
         TUG_ATHENA_WORKGROUP: workgroupName,
-        TUG_BEDROCK_MODELS: JSON.stringify(modelProfiles),
         TUG_CODE_INTERPRETER_ID: interpreter.attrCodeInterpreterId,
-        TUG_DEFAULT_MODEL: defaultModel,
         TUG_MAX_MODEL_TURNS: settings.maxModelTurns,
         TUG_MAX_PYTHON_SESSIONS: settings.maxPythonSessions,
         TUG_MAX_QUERY_ATTEMPTS: settings.maxQueryAttempts,

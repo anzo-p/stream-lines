@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { streamKeepaliveMs } from '../conversation.ts';
 import { askChat, askMarketData, BrookError } from './client.ts';
 import { streamOf } from './stream-of.ts';
 
@@ -24,6 +25,7 @@ const signal = new AbortController().signal;
 
 afterEach(() => {
 	vi.unstubAllGlobals();
+	vi.useRealTimers();
 });
 
 describe('askChat', () => {
@@ -42,6 +44,21 @@ describe('askChat', () => {
 		expect(path).toBe('/v1/chat');
 		expect(new Headers(init.headers).get('authorization')).toBe('Bearer token');
 		expect(JSON.parse(init.body as string)).toEqual({ messages: turns, stream: true });
+	});
+
+	it('gives up when Brook falls silent past its keepalives', async () => {
+		vi.useFakeTimers();
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(() => Promise.resolve(new Response(new ReadableStream<Uint8Array>())))
+		);
+		const failure = failureOf(askChat([{ role: 'user', content: 'Hi' }], 'token', signal));
+		await vi.advanceTimersByTimeAsync(3 * streamKeepaliveMs);
+
+		expect(await failure).toEqual({
+			code: 'silent',
+			message: 'Brook stopped responding. Try again'
+		});
 	});
 
 	it('fails when the stream ends without done', async () => {

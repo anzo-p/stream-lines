@@ -1,7 +1,6 @@
 import * as wafv2 from 'aws-cdk-lib/aws-wafv2';
 import { Construct } from 'constructs';
 
-// The routes of brook/src/http. The firewall blocks every other request before it reaches Lambda.
 export const brookPublicRoutes = ['/v1/chat', '/v1/market-data/chat'];
 const requestsPerIpPerFiveMinutes = 30;
 
@@ -48,7 +47,7 @@ export class Firewall extends Construct {
         {
           name: 'RequestsPerIp',
           priority: 0,
-          action: { block: {} },
+          action: { block: { customResponse: { responseCode: 429 } } },
           statement: {
             rateBasedStatement: {
               aggregateKeyType: 'IP',

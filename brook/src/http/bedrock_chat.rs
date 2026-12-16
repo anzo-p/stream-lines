@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use axum::{
     Json, Router,
     extract::{State, rejection::JsonRejection},
@@ -15,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     app_error::AppError,
     clients::bedrock::{BedrockChat, ChatEvent, ChatMessage, ChatRole, ChatStream, Usage},
+    conversation::CONVERSATION,
 };
 
 use super::error_response::HttpError;
@@ -90,6 +89,24 @@ fn validate_messages(messages: &[ChatMessage]) -> Result<(), AppError> {
             "Provide nonempty messages starting with a user message",
         ));
     }
+    let max_question_chars = CONVERSATION.max_prompt_chars;
+    if messages.iter().any(|message| {
+        matches!(message.role, ChatRole::User)
+            && message.content.chars().count() > max_question_chars
+    }) {
+        return Err(AppError::InvalidPrompt(max_question_chars));
+    }
+    let chars: usize = messages
+        .iter()
+        .map(|message| message.content.chars().count())
+        .sum();
+    let limits = &CONVERSATION.chat;
+    if messages.len() > limits.max_messages || chars > limits.max_chars {
+        return Err(AppError::ChatTooLong {
+            max_messages: limits.max_messages,
+            max_chars: limits.max_chars,
+        });
+    }
     Ok(())
 }
 
@@ -117,7 +134,7 @@ fn sse_reply(mut stream: ChatStream) -> Response {
     Sse::new(events)
         .keep_alive(
             KeepAlive::new()
-                .interval(Duration::from_secs(15))
+                .interval(CONVERSATION.stream_keepalive())
                 .text("keepalive"),
         )
         .into_response()
@@ -178,6 +195,48 @@ mod tests {
             let request: ChatRequest =
                 serde_json::from_value(json!({"messages": messages})).unwrap();
             assert!(validate_messages(&request.messages).is_err());
+        }
+    }
+
+    #[test]
+    fn limits_each_question_and_the_whole_chat() {
+        let turn = |index: usize, content: String| {
+            let role = if index.is_multiple_of(2) {
+                "user"
+            } else {
+                "assistant"
+            };
+            json!({"role": role, "content": content})
+        };
+        let chat = |contents: Vec<String>| -> ChatRequest {
+            let messages: Vec<_> = contents
+                .into_iter()
+                .enumerate()
+                .map(|(index, content)| turn(index, content))
+                .collect();
+            serde_json::from_value(json!({ "messages": messages })).unwrap()
+        };
+        let (max_question_chars, limits) = (CONVERSATION.max_prompt_chars, &CONVERSATION.chat);
+        let question = "q".repeat(max_question_chars);
+        let answer = "a".repeat(limits.max_chars - 2 * max_question_chars);
+
+        let fits = chat(vec![question.clone(), answer.clone(), question.clone()]);
+        assert!(validate_messages(&fits.messages).is_ok());
+
+        for (contents, code) in [
+            (vec![question.clone() + "q"], "invalid_prompt"),
+            (
+                vec![question.clone(), answer + "a", question],
+                "chat_too_long",
+            ),
+            (
+                vec!["x".to_owned(); limits.max_messages + 1],
+                "chat_too_long",
+            ),
+        ] {
+            let request = chat(contents);
+            let error = validate_messages(&request.messages).unwrap_err();
+            assert_eq!(error.details().0, code);
         }
     }
 

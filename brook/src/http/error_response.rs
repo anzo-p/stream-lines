@@ -41,6 +41,7 @@ impl From<AppError> for HttpError {
             AppError::InvalidRequest(_)
             | AppError::InvalidMessages(_)
             | AppError::InvalidPrompt(_)
+            | AppError::ChatTooLong { .. }
             | AppError::UnsupportedTugModel => StatusCode::BAD_REQUEST,
             AppError::Unauthorized => StatusCode::UNAUTHORIZED,
             AppError::InsufficientScope | AppError::Forbidden => StatusCode::FORBIDDEN,

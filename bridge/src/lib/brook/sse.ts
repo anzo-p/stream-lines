@@ -1,16 +1,20 @@
 /** One server-sent event. Comments, such as Brook's keepalives, carry no event. */
 export type ServerEvent = { event: string; data: string };
 
-/** Reads the events of a text/event-stream body as they arrive. */
+/** The stream sent nothing for longer than it should have. */
+export class StreamSilent extends Error {}
+
+/** Reads the events of a text/event-stream body as they arrive, for as long as it keeps sending. */
 export async function* readServerEvents(
-	body: ReadableStream<Uint8Array>
+	body: ReadableStream<Uint8Array>,
+	longestSilenceMs: number
 ): AsyncGenerator<ServerEvent> {
 	const reader = body.getReader();
 	const decoder = new TextDecoder();
 	let unread = '';
 	try {
 		for (;;) {
-			const { done, value } = await reader.read();
+			const { done, value } = await within(reader.read(), longestSilenceMs);
 			if (done) return;
 			unread += decoder.decode(value, { stream: true });
 			let end: number;
@@ -21,8 +25,19 @@ export async function* readServerEvents(
 			}
 		}
 	} finally {
-		// Also closes the connection when the reader stops early.
 		await reader.cancel().catch(() => {});
+	}
+}
+
+async function within<T>(promise: Promise<T>, ms: number): Promise<T> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const silence = new Promise<never>((_, reject) => {
+		timer = setTimeout(() => reject(new StreamSilent()), ms);
+	});
+	try {
+		return await Promise.race([promise, silence]);
+	} finally {
+		clearTimeout(timer);
 	}
 }
 

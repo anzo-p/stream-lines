@@ -13,7 +13,7 @@ from .aws.bedrock import Bedrock, BedrockModel, Conversation, ToolCall
 from .aws.code_interpreter import CodeInterpreter
 from .aws.glue import get_tables
 from .aws.guardrails import PROMPT_INJECTION, Guardrails, GuardrailUnavailable
-from .deadline import require_time_remaining
+from .deadline import RequestStopped, require_time_remaining
 from .invocation import Invocation
 from .markup import has_markup, without_markup
 from .model_context.context import market_data_context
@@ -31,6 +31,13 @@ from .model_context.tools import (
 # Glue changes only when a service publishes, so a read serves the requests of a few minutes.
 PUBLISHED_TABLES_MAX_AGE_SECONDS = 300
 THINKING = re.compile(r"<thinking\b[^>]*>.*?(?:</thinking\s*>|\Z)", re.IGNORECASE | re.DOTALL)
+
+
+def _require_to_go_on(deadline: float, invocation: Invocation) -> None:
+    """Raises when the request has ended or its time has run out."""
+    if invocation.stopped:
+        raise RequestStopped
+    require_time_remaining(deadline)
 
 
 class Limit(Enum):
@@ -139,6 +146,7 @@ class MarketDataWorkflow:
         results = []
         python_calls = []
         for tool in calls:
+            _require_to_go_on(deadline, invocation)
             # Run Athena first so Python can use results from this turn.
             if tool.name == RUN_PYTHON_TOOL and self.interpreter is not None:
                 python_calls.append(tool)
@@ -152,6 +160,7 @@ class MarketDataWorkflow:
             results.append((tool.id, result))
 
         for tool in python_calls:
+            _require_to_go_on(deadline, invocation)
             if state.python_sessions < self.max_python_sessions:
                 result, attempted = self._run_python(
                     tool.arguments, state.evidence, deadline, invocation
@@ -172,7 +181,7 @@ class MarketDataWorkflow:
         invocation.report_progress(limit.value)
 
     def _prompt_is_allowed(self, prompt: str, deadline: float, invocation: Invocation) -> bool:
-        require_time_remaining(deadline)
+        _require_to_go_on(deadline, invocation)
         invocation.report_progress("Checking the prompt")
         try:
             with invocation.measure("guardrail"):
@@ -182,7 +191,7 @@ class MarketDataWorkflow:
                 PROMPT_INJECTION, decision="unavailable", error_code=error.code
             )
             raise
-        require_time_remaining(deadline)
+        _require_to_go_on(deadline, invocation)
         blocked = score >= self.guardrail_threshold
         invocation.record_guardrail(
             PROMPT_INJECTION, decision="block" if blocked else "allow", score=score
@@ -295,7 +304,7 @@ class MarketDataWorkflow:
         model_outcome = "query_limit"
         revising_answer = False
         for turn_index in range(self.max_model_turns):
-            require_time_remaining(deadline)
+            _require_to_go_on(deadline, invocation)
             last_model_turn = turn_index == self.max_model_turns - 1
             if last_model_turn:
                 self._reach_limit(Limit.MODEL_TURNS, invocation)
@@ -327,7 +336,7 @@ class MarketDataWorkflow:
                 invocation.record_token_usage(turn.usage)
             revising_answer = False
             invocation.report_progress(f"The model replied after {monotonic() - asked_at:.0f} s")
-            require_time_remaining(deadline)
+            _require_to_go_on(deadline, invocation)
             if not turn.needs_tools:
                 text = THINKING.sub("", turn.text).strip()
                 if turn.hit_output_limit:

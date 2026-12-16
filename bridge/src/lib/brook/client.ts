@@ -1,4 +1,7 @@
-import { readServerEvents } from './sse.ts';
+import { streamKeepaliveMs } from '../conversation.ts';
+import { readServerEvents, StreamSilent } from './sse.ts';
+
+const keepAliveDeadlineMs = 3 * streamKeepaliveMs;
 
 export type ChatTurn = { role: 'user' | 'assistant'; content: string };
 export type BrookFailure = { code: string; message: string };
@@ -71,7 +74,12 @@ async function* post(path: string, body: unknown, token: string, signal: AbortSi
 		signal
 	});
 	if (!response.ok || !response.body) throw new BrookError(await failureOf(response));
-	yield* readServerEvents(response.body);
+	try {
+		yield* readServerEvents(response.body, keepAliveDeadlineMs);
+	} catch (error) {
+		if (error instanceof StreamSilent) throw silent();
+		throw error;
+	}
 }
 
 async function failureOf(response: Response): Promise<BrookFailure> {
@@ -117,5 +125,7 @@ function failureIn(payload: unknown): BrookFailure {
 
 const invalidReply = () =>
 	new BrookError({ code: 'invalid_reply', message: 'Brook sent a reply Bridge cannot read' });
+const silent = () =>
+	new BrookError({ code: 'silent', message: 'Brook stopped responding. Try again' });
 const incomplete = () =>
 	new BrookError({ code: 'incomplete', message: 'The reply ended before it was complete' });

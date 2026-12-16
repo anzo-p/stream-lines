@@ -3,7 +3,7 @@ import logging
 import unittest
 from collections.abc import Callable
 from threading import Event
-from time import monotonic
+from time import monotonic, sleep
 from typing import Any
 from unittest.mock import Mock, patch
 
@@ -114,12 +114,36 @@ class ProgressStreamTests(unittest.TestCase):
                     [{"progress": "Asking the model"}, last],
                 )
 
+    def test_a_caller_that_leaves_stops_the_work(self) -> None:
+        work_stopped = Event()
+
+        def answer(prompt: str, deadline: float, invocation: Invocation, *, model: object) -> Any:
+            invocation.report_progress("Running query 1")
+            started = monotonic()
+            while monotonic() - started < 5 and not invocation.stopped:
+                sleep(0.01)
+            if invocation.stopped:
+                work_stopped.set()
+            return "answered", REPLY
+
+        with self.assertLogs("tug.invocations", level="INFO") as logs:
+            response = self.post(answer, stream=True)
+            next(iter(response.response))
+            response.close()
+
+        self.assertTrue(work_stopped.wait(timeout=5))
+        self.assertEqual(json.loads(logs.records[0].getMessage())["outcome"], "client_disconnected")
+
     def test_a_stream_ends_at_the_deadline(self) -> None:
         release = Event()
+
+        stopped_by_the_deadline = Event()
 
         def answer(prompt: str, deadline: float, invocation: Invocation, *, model: object) -> Any:
             invocation.report_progress("Running query 1")
             release.wait(timeout=5)
+            if invocation.stopped:
+                stopped_by_the_deadline.set()
             return "answered", REPLY
 
         with (
@@ -131,6 +155,7 @@ class ProgressStreamTests(unittest.TestCase):
 
         self.assertIn("timed out", received[-1]["answer"])
         self.assertEqual(json.loads(logs.records[0].getMessage())["outcome"], "timeout")
+        self.assertTrue(stopped_by_the_deadline.wait(timeout=5))
 
 
 def _as_bytes(chunk: str | bytes) -> bytes:

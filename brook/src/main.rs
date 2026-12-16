@@ -1,6 +1,7 @@
 mod app_error;
 mod auth;
 mod clients;
+mod conversation;
 mod http;
 
 use std::{

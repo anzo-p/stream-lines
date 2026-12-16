@@ -1,5 +1,6 @@
+from ..conversation import MAX_PROMPT_CHARS
+
 MAX_BODY_BYTES = 16_384
-MAX_PROMPT_CHARS = 4_000
 INVALID_PROMPT = f"Send a nonempty prompt of at most {MAX_PROMPT_CHARS:,} characters."
 
 

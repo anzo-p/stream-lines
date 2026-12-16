@@ -17,6 +17,10 @@ class RequestDeadlineExceeded(Exception):
     pass
 
 
+class RequestStopped(Exception):
+    """The request ended before its answer, so the work on it stops too."""
+
+
 def require_time_remaining(deadline: float) -> None:
     if monotonic() >= deadline:
         raise RequestDeadlineExceeded

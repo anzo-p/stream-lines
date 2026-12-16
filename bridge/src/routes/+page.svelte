@@ -3,7 +3,8 @@
 	import Sidebar from '#lib/components/Sidebar.svelte';
 	import Thread from '#lib/components/Thread.svelte';
 	import TokenDialog from '#lib/components/TokenDialog.svelte';
-	import { desk, tugModels, type Mode } from '#lib/desk.svelte.ts';
+	import { tugModels } from '#lib/conversation.ts';
+	import { desk, type Mode } from '#lib/desk.svelte.ts';
 	import { session } from '#lib/session.svelte.ts';
 
 	let askingForToken = $state(false);
@@ -101,8 +102,8 @@
 						aria-label="Tug's model"
 						class="rounded-lg bg-transparent px-2 py-1 text-sm text-zinc-600 dark:text-zinc-300"
 					>
-						<option value="">Default model</option>
-						{#each tugModels as model (model)}
+						<option value="">Default ({tugModels.default})</option>
+						{#each tugModels.aliases as model (model)}
 							<option value={model}>{model}</option>
 						{/each}
 					</select>
