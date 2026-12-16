@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import * as cdk from 'aws-cdk-lib';
 import * as agentcore from 'aws-cdk-lib/aws-bedrockagentcore';
 import * as ecr from 'aws-cdk-lib/aws-ecr';
@@ -11,6 +13,26 @@ import { TugSettings } from '../settings';
 
 export const tugRuntimeName = 'tug_market_data';
 export const tugRuntimeArnParameterName = '/stream-lines/tug/runtime-arn';
+
+const tugModelsFile = join(__dirname, '../../../tug/models.json');
+
+type TugModel = { model_id: string; max_tokens: number; temperature?: number; calls_per_minute?: number };
+type TugModels = { default: string; models: Record<string, TugModel> };
+
+/** The models Tug may use, by alias, and the alias it uses when a request names none. */
+function tugModels(): TugModels {
+  const listing = JSON.parse(readFileSync(tugModelsFile, 'utf8')) as TugModels;
+  const problems = Object.entries(listing.models ?? {})
+    .filter(([, model]) => typeof model.model_id !== 'string' || !Number.isInteger(model.max_tokens))
+    .map(([alias]) => `${alias} needs a model_id and a whole number of max_tokens`);
+  if (!listing.models || !(listing.default in listing.models)) {
+    problems.push(`default ${listing.default} must be one of the models`);
+  }
+  if (problems.length > 0) {
+    throw new Error(`${tugModelsFile}: ${problems.join('; ')}`);
+  }
+  return listing;
+}
 
 interface TugStackProps extends cdk.NestedStackProps {
   appBucket: s3.IBucket;
@@ -35,15 +57,7 @@ export class TugStack extends cdk.NestedStack {
       settings,
       workgroupName
     } = props;
-    const modelProfiles = {
-      astra: { model_id: 'global.openai.gpt-6.2-astra', max_tokens: 8192 },
-      ergo: { model_id: 'global.amazon.ergo-1.0', max_tokens: 16_384, calls_per_minute: 9 },
-      gpt: { model_id: 'global.openai.gpt-6.2-sol', max_tokens: 8192 },
-      nova: { model_id: 'eu.amazon.nova-2-lite-v1:0', max_tokens: 4096, temperature: 0 },
-      opus: { model_id: 'eu.anthropic.claude-opus-5-5', max_tokens: 8192 },
-      sonnet: { model_id: 'eu.anthropic.claude-sonnet-5-5', max_tokens: 8192 }
-    };
-    const defaultModel: keyof typeof modelProfiles = 'ergo';
+    const { default: defaultModel, models: modelProfiles } = tugModels();
     const runtimeName = tugRuntimeName;
     const interpreter = new agentcore.CfnCodeInterpreterCustom(this, 'CodeInterpreter', {
       name: 'tug_market_data_python',

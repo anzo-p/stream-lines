@@ -1,0 +1,11 @@
+{
+  "default": "ergo",
+  "models": {
+    "astra": { "model_id": "global.openai.gpt-6.2-astra", "max_tokens": 8192 },
+    "ergo": { "model_id": "global.amazon.ergo-1.0", "max_tokens": 16384, "calls_per_minute": 9 },
+    "gpt": { "model_id": "global.openai.gpt-6.2-sol", "max_tokens": 8192 },
+    "nova": { "model_id": "eu.amazon.nova-2-lite-v1:0", "max_tokens": 4096, "temperature": 0 },
+    "opus": { "model_id": "eu.anthropic.claude-opus-5-5", "max_tokens": 8192 },
+    "sonnet": { "model_id": "eu.anthropic.claude-sonnet-5-5", "max_tokens": 8192 }
+  }
+}

@@ -18,11 +18,6 @@ pip install -e ".[dev]"
 
 export AWS_REGION=eu-north-1 AWS_DEFAULT_REGION=eu-north-1
 export TUG_ATHENA_WORKGROUP=athenaWorkGroup
-export TUG_DEFAULT_MODEL=ergo
-export TUG_BEDROCK_MODELS='{
-  "ergo": {"model_id": "global.amazon.ergo-1.0", "max_tokens": 16384, "calls_per_minute": 9},
-  "nova": {"model_id": "eu.amazon.nova-2-lite-v1:0", "max_tokens": 4096, "temperature": 0}
-}'
 # optional, for the Python sandbox
 export TUG_CODE_INTERPRETER_ID="$(aws bedrock-agentcore-control list-code-interpreters \
   --query 'codeInterpreterSummaries[?name==`tug_market_data_python`].codeInterpreterId' --output text)"
@@ -55,7 +50,7 @@ aws bedrock-agentcore invoke-agent-runtime \
   tug-response.json && cat tug-response.json
 ```
 
-`model` is optional. The choices are in [tug-stack.ts](../infra/lib/services/tug-stack.ts).
+`model` is optional. The choices and the default are in [models.json](models.json), the only list of Tug's models. Infra deploys Tug with it.
 
 ## Call it through Brook
 
@@ -82,7 +77,7 @@ Tug refuses to answer if a table in Athena does not match the schema. Then publi
 ruff check . && ruff format --check . && mypy && python -m unittest discover -s tests
 ```
 
-This asks the real models questions with known answers, and costs money. It needs Tug deployed.
+This asks the real models questions with known answers, and costs money. It runs this checkout of Tug on your computer, with the models in `models.json`. If Tug is deployed, it also uses its limits and its Python sandbox. If not, set `TUG_ATHENA_WORKGROUP=athenaWorkGroup`, and Python is off.
 
 ```bash
 python -m evaluation --models nova ergo --repeat 3

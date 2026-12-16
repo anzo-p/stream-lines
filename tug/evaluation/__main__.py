@@ -12,7 +12,7 @@ from typing import Any
 
 import boto3
 
-from tug.app import create_app
+from tug.app import bedrock_models, create_app
 from tug.model_context.catalog import load_catalog
 
 from .grading import problems
@@ -22,6 +22,8 @@ from .reference import known_answers
 OUTPUT = Path(__file__).parent / "output"
 RUNTIME = "tug_market_data"
 TOKEN_KINDS = ("input", "cache_read", "cache_write", "output")
+# Evaluated as this checkout has them in tug/models.json, not as they are deployed.
+CHECKOUT_SETTINGS = {"TUG_BEDROCK_MODELS", "TUG_DEFAULT_MODEL"}
 
 
 class _Summaries(logging.Handler):
@@ -54,7 +56,11 @@ def main() -> None:
         return
 
     _use_deployed_settings()
-    profiles = {"default", *json.loads(os.environ["TUG_BEDROCK_MODELS"])}
+    if "TUG_ATHENA_WORKGROUP" not in os.environ:
+        parser.error("Tug is not deployed, so set TUG_ATHENA_WORKGROUP, such as athenaWorkGroup")
+    if "TUG_CODE_INTERPRETER_ID" not in os.environ:
+        print("Python is off, because its sandbox comes with the deployed Tug.\n")
+    profiles = set(bedrock_models())
     if unknown := set(options.models) - profiles:
         parser.error(f"unknown models {sorted(unknown)}, choose from {sorted(profiles)}")
 
@@ -127,18 +133,26 @@ def _sql(athena: Any, query_id: str) -> str:
 
 
 def _use_deployed_settings() -> None:
-    """Take the models and limits from the deployed runtime. Variables already set here win."""
+    """Take the limits, workgroup and Python sandbox of the deployed Tug, if there is one.
+    Variables already set here win. The models always come from this checkout."""
+    os.environ.setdefault("AWS_REGION", boto3.session.Session().region_name or "")
     control = boto3.client("bedrock-agentcore-control")
     runtimes = control.get_paginator("list_agent_runtimes").paginate()
     runtime_id = next(
-        runtime["agentRuntimeId"]
-        for page in runtimes
-        for runtime in page["agentRuntimes"]
-        if runtime["agentRuntimeName"] == RUNTIME
+        (
+            runtime["agentRuntimeId"]
+            for page in runtimes
+            for runtime in page["agentRuntimes"]
+            if runtime["agentRuntimeName"] == RUNTIME
+        ),
+        None,
     )
+    if runtime_id is None:
+        return
     deployed = control.get_agent_runtime(agentRuntimeId=runtime_id)["environmentVariables"]
     for name, value in deployed.items():
-        os.environ.setdefault(name, value)
+        if name not in CHECKOUT_SETTINGS:
+            os.environ.setdefault(name, value)
 
 
 if __name__ == "__main__":
