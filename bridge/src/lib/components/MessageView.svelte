@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Message } from '#lib/desk.svelte.ts';
+	import { renderMarkdown } from '#lib/markdown.ts';
 
 	let { message }: { message: Message } = $props();
 	const lastStep = $derived(message.progress.at(-1));
@@ -42,7 +43,12 @@
 		{/if}
 
 		{#if message.text}
-			<div class="whitespace-pre-wrap">{message.text}</div>
+			<div
+				class="prose max-w-none overflow-x-auto prose-zinc dark:prose-invert prose-table:my-2 prose-th:px-3 prose-td:px-3"
+			>
+				<!-- eslint-disable-next-line svelte/no-at-html-tags -- renderMarkdown keeps only formatting tags -->
+				{@html renderMarkdown(message.text)}
+			</div>
 		{/if}
 
 		{#if message.failure}
