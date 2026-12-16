@@ -197,8 +197,7 @@ def test_every_dataset_owned_by_beacons_has_an_endpoint() -> None:
     owned = {
         dataset_id
         for dataset_id, entry in registry["datasets"].items()
-        for section in ("athena", ATHENA_SECTION)
-        if entry.get(section, {}).get("owner") == OWNER
+        if entry.get(ATHENA_SECTION, {}).get("owner") == OWNER
     }
 
     assert set(DATASET_IDS_BY_FUNCTION.values()) == owned

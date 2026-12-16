@@ -15,6 +15,7 @@ from .partitions import PartitionPeriod
 
 IDENTIFIER = re.compile(r"[a-z][a-z0-9_]*")
 PARTITION_FORMAT = "yyyy-MM-dd"
+TIME_TYPES = ("timestamp", "date")
 
 
 class CatalogError(ValueError):
@@ -48,16 +49,15 @@ class Table:
     owner: str
     grain: str
     description: str
-    aggregation_period: str
-    timestamp: str
+    partition_date_column: str
     key: tuple[str, ...]
     partition_key: str
     partition_period: PartitionPeriod
     partition_description: str
     columns: tuple[Column, ...]
-    timestamp_semantics: str
-    session_semantics: str
     coverage_semantics: str
+    timestamp_semantics: str | None = None
+    session_semantics: str | None = None
     regular_hours_semantics: str | None = None
     derived_from: tuple[Derivation, ...] = ()
 
@@ -119,10 +119,8 @@ def catalog_from_protocol(registry: Mapping[str, Any], schema: Callable[[str], A
     if not IDENTIFIER.fullmatch(database):
         raise CatalogError(f"athena.database {database} is not a plain lowercase identifier")
 
-    mappings = _object(registry.get("influxMappings"), "datasets.json influxMappings")
     tables = {
-        dataset_id: _table(dataset_id, dataset, mappings, schema)
-        for dataset_id, dataset in queryable.items()
+        dataset_id: _table(dataset_id, dataset, schema) for dataset_id, dataset in queryable.items()
     }
     names = [table.name for table in tables.values()]
     if len(names) != len(set(names)):
@@ -135,12 +133,7 @@ def catalog_from_protocol(registry: Mapping[str, Any], schema: Callable[[str], A
     return Catalog(catalog=catalog, database=database, tables=linked)
 
 
-def _table(
-    dataset_id: str,
-    dataset: Mapping[str, Any],
-    mappings: Mapping[str, Any],
-    schema_of: Callable[[str], Any],
-) -> Table:
+def _table(dataset_id: str, dataset: Mapping[str, Any], schema_of: Callable[[str], Any]) -> Table:
     where = f"datasets.json {dataset_id}"
     athena = _object(dataset.get("athena"), f"{where} athena")
     schema_name = _text(dataset.get("schema"), f"{where} schema")
@@ -181,20 +174,6 @@ def _table(
             raise CatalogError(f"{where} {what} {property_name} has no Athena column")
         return by_property[property_name]
 
-    mapping_name = _text(
-        _object(dataset.get("influx"), f"{where} influx").get("mapping"), f"{where} influx.mapping"
-    )
-    mapping = _object(mappings.get(mapping_name), f"influxMappings {mapping_name}")
-    timestamp = column_of(
-        _object(mapping.get("timestamp"), f"influxMappings {mapping_name} timestamp").get(
-            "property"
-        ),
-        "timestamp",
-    )
-    if timestamp.glue_type != "timestamp":
-        raise CatalogError(
-            f"{where} timestamp column {timestamp.name} must have glueType timestamp"
-        )
     key = tuple(column_of(p, "key").name for p in _list(dataset.get("key"), f"{where} key"))
     if not key:
         raise CatalogError(f"{where} key must name at least one property")
@@ -214,6 +193,12 @@ def _table(
             f"{where} partition key must be a new identifier of glueType string "
             f"and format {PARTITION_FORMAT}"
         )
+    dated_by = column_of(partition.get("property"), "partition key property")
+    if dated_by.glue_type not in TIME_TYPES:
+        raise CatalogError(
+            f"{where} partition key property {dated_by.property} must have "
+            f"glueType {' or '.join(TIME_TYPES)}"
+        )
     try:
         period = PartitionPeriod.parse(
             _text(athena.get("partitionPeriod"), f"{where} athena.partitionPeriod")
@@ -221,15 +206,13 @@ def _table(
     except ValueError as error:
         raise CatalogError(f"{where} athena.partitionPeriod: {error}") from error
 
-    regular_hours = dataset.get("regularTradingHoursSemantics")
     return Table(
         dataset_id=dataset_id,
         name=_text(athena.get("table"), f"{where} athena.table"),
         owner=_text(athena.get("owner"), f"{where} athena.owner"),
         grain=_text(dataset.get("grain"), f"{where} grain"),
         description=_text(schema.get("description"), f"{schema_name} description"),
-        aggregation_period=_text(dataset.get("aggregationPeriod"), f"{where} aggregationPeriod"),
-        timestamp=timestamp.name,
+        partition_date_column=dated_by.name,
         key=key,
         partition_key=partition_key,
         partition_period=period,
@@ -237,14 +220,14 @@ def _table(
             partition.get("description"), f"{where} partition key description"
         ),
         columns=tuple(columns),
-        timestamp_semantics=_text(dataset.get("timestampSemantics"), f"{where} timestampSemantics"),
-        session_semantics=_text(dataset.get("sessionSemantics"), f"{where} sessionSemantics"),
         coverage_semantics=_text(dataset.get("coverageSemantics"), f"{where} coverageSemantics"),
-        regular_hours_semantics=(
-            None
-            if regular_hours is None
-            else _text(regular_hours, f"{where} regularTradingHoursSemantics")
+        timestamp_semantics=(
+            _text(dataset.get("timestampSemantics"), f"{where} timestampSemantics")
+            if dated_by.glue_type == "timestamp"
+            else _optional_text(dataset, "timestampSemantics", where)
         ),
+        session_semantics=_optional_text(dataset, "sessionSemantics", where),
+        regular_hours_semantics=_optional_text(dataset, "regularTradingHoursSemantics", where),
     )
 
 
@@ -312,3 +295,8 @@ def _text(value: object, what: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise CatalogError(f"{what} must be a nonempty string")
     return value
+
+
+def _optional_text(dataset: Mapping[str, Any], field: str, where: str) -> str | None:
+    value = dataset.get(field)
+    return None if value is None else _text(value, f"{where} {field}")

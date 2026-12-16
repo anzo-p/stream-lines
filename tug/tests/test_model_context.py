@@ -107,6 +107,17 @@ class ModelContextTests(unittest.TestCase):
         self.assertIn("75 rows per query.", context)
         self.assertIn("up to 8 SQL attempts", context)
 
+    def test_statements_are_dated_by_fiscal_period_and_have_no_sessions(self) -> None:
+        catalog = load_catalog()
+        context = self.context(catalog)
+        section = context.split(f"## {catalog.database}.company_income_statements\n")[1]
+        section = section.split("\n## ")[0]
+        self.assertNotIn("Sessions:", section)
+        self.assertIn("filter by fiscal_period_type", section)
+        self.assertIn("bounds on the table's fiscal_date_ending or market_timestamp", context)
+        self.assertIn("Name the fiscal period of every amount", context)
+        self.assertIn("needs both: join them on company", context)
+
     def test_daily_rows_join_30_minute_bars_by_new_york_date(self) -> None:
         self.assertIn(
             "joined on securities_daily_change_regular_hours.ticker = "

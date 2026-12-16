@@ -12,10 +12,10 @@ from .dates import column_reference, is_date_filter, partition_bounds, timestamp
 
 @dataclass(frozen=True)
 class Layout:
-    """How one table is partitioned: by the date of its timestamp column, under its partition key."""
+    """How one table is partitioned: by the UTC date of one column, under its partition key."""
 
     table: str
-    timestamp: str
+    partition_date_column: str
     partition_key: str
     partitions: Partitions
 
@@ -25,14 +25,14 @@ def enforce_partition_filters(
 ) -> None:
     """Adds partition filters to every scan with date bounds. Rejects a dated query with a scan
     that has none, so no scan of a dated query reads every partition."""
-    # Recognize simple aliases of each timestamp in outer WHERE clauses as well.
-    timestamp_names = {layout.timestamp for layout in layouts.values()}
+    # Recognize simple aliases of each date column in outer WHERE clauses as well.
+    date_columns = {layout.partition_date_column for layout in layouts.values()}
     for scope, _ in scopes:
         for value in scope.expression.args.get("expressions", ()):
             if isinstance(value, exp.Alias) and any(
-                column_reference(value.this, name, timestamp=True) for name in timestamp_names
+                column_reference(value.this, name, timestamp=True) for name in date_columns
             ):
-                timestamp_names.add(value.alias.lower())
+                date_columns.add(value.alias.lower())
 
     dated_query = False
     unpruned: Layout | None = None
@@ -48,7 +48,7 @@ def enforce_partition_filters(
             for node in find_all_in_scope(query, exp.Filter)
         )
         dated_query = dated_query or any(
-            is_date_filter(predicate, timestamp_names) for predicate in filters
+            is_date_filter(predicate, date_columns) for predicate in filters
         )
         single_source = len(scope.selected_sources) == 1
         for alias, source in scans.items():
@@ -64,7 +64,7 @@ def enforce_partition_filters(
     if dated_query and unpruned is not None:
         raise ValueError(
             f"For every scan of {unpruned.table} in this dated query, put literal DATE or UTC "
-            f"TIMESTAMP bounds on {unpruned.timestamp} inside the SELECT that reads it, or put "
+            f"TIMESTAMP bounds on {unpruned.partition_date_column} inside the SELECT that reads it, or put "
             f"literal YYYY-MM-DD {unpruned.partition_key} bounds in its WHERE clause."
         )
 
@@ -78,7 +78,7 @@ def _prune(
     single_source: bool,
 ) -> bool:
     """Adds the partition filter that the scan's timestamp bounds imply. False without bounds."""
-    bounds = timestamp_bounds(where, layout.timestamp, alias, single_source)
+    bounds = timestamp_bounds(where, layout.partition_date_column, alias, single_source)
     if bounds is None or not any(bounds):
         return False
     partitions = layout.partitions
@@ -94,7 +94,7 @@ def _prune(
         ):
             raise ValueError(
                 f"The {layout.partition_key} filter excludes a partition in the "
-                f"{layout.timestamp} range. Use the literal {layout.timestamp} bounds "
+                f"{layout.partition_date_column} range. Use the literal {layout.partition_date_column} bounds "
                 "and let Tug add the partition filter."
             )
         if explicit == (lower, upper):

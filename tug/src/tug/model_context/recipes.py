@@ -9,6 +9,9 @@ from .catalog import Catalog
 PRICES = "securities-semi-hourly-prices"
 DAILY = "securities-daily-change-regular-hours"
 INDEX = "index-daily-change-regular-hours"
+INCOME = "company-income-statements"
+BALANCE = "company-balance-sheets"
+CASH_FLOWS = "company-cash-flows"
 
 
 @dataclass(frozen=True)
@@ -168,6 +171,85 @@ GROUP BY m.ticker, m.company
 ORDER BY contribution_pct_points DESC
 LIMIT 10""",
     ),
+    Recipe(
+        "Quarterly revenue, net income and net margin of one company, newest first. Always filter "
+        "by fiscal_period_type: an annual row has the same fiscal_date_ending as the last quarter "
+        "of its year",
+        {"income": INCOME},
+        """SELECT fiscal_date_ending, total_revenue, net_income,
+  100.0 * net_income / total_revenue AS net_margin_pct
+FROM {income}
+WHERE ticker = 'MSFT' AND fiscal_period_type = 'quarterly'
+  AND fiscal_date_ending >= DATE '{three_years_ago}'
+ORDER BY fiscal_date_ending DESC
+LIMIT 8""",
+    ),
+    Recipe(
+        "Revenue growth in each company's latest fiscal year, ranked, with free cash flow: "
+        "operating_cashflow minus capital_expenditures. Join statements on ticker, "
+        "fiscal_period_type and fiscal_date_ending, with date bounds on each",
+        {"income": INCOME, "cash_flows": CASH_FLOWS},
+        """WITH annual AS (
+  SELECT ticker, company, fiscal_date_ending, total_revenue,
+    LAG(total_revenue) OVER (PARTITION BY ticker ORDER BY fiscal_date_ending) AS previous_revenue,
+    ROW_NUMBER() OVER (PARTITION BY ticker ORDER BY fiscal_date_ending DESC) AS newest_first
+  FROM {income}
+  WHERE fiscal_period_type = 'annual' AND fiscal_date_ending >= DATE '{three_years_ago}'
+), cash AS (
+  SELECT ticker, fiscal_date_ending, operating_cashflow - capital_expenditures AS free_cash_flow
+  FROM {cash_flows}
+  WHERE fiscal_period_type = 'annual' AND fiscal_date_ending >= DATE '{three_years_ago}'
+)
+SELECT a.ticker, a.company, a.fiscal_date_ending,
+  100.0 * (a.total_revenue / a.previous_revenue - 1) AS revenue_growth_pct, c.free_cash_flow
+FROM annual a
+LEFT JOIN cash c ON c.ticker = a.ticker AND c.fiscal_date_ending = a.fiscal_date_ending
+WHERE a.newest_first = 1 AND a.previous_revenue IS NOT NULL
+ORDER BY revenue_growth_pct DESC
+LIMIT 10""",
+    ),
+    Recipe(
+        "Liabilities against shareholder equity at each fiscal year end of one company. A balance "
+        "sheet describes one day, so never add its rows together",
+        {"balance": BALANCE},
+        """SELECT fiscal_date_ending, total_liabilities, total_shareholder_equity,
+  total_liabilities / total_shareholder_equity AS liabilities_to_equity
+FROM {balance}
+WHERE ticker = 'TSLA' AND fiscal_period_type = 'annual'
+  AND fiscal_date_ending >= DATE '{three_years_ago}'
+ORDER BY fiscal_date_ending""",
+    ),
+    Recipe(
+        "Price to earnings of one company: the latest regular-session close against the earnings "
+        "per share of the last four fiscal quarters, each quarter's net_income divided by its "
+        "common_stock_shares_outstanding. Statements cover the whole company, so join them to the "
+        "prices on company",
+        {"prices": PRICES, "income": INCOME, "balance": BALANCE},
+        """WITH latest_close AS (
+  SELECT company, MAX(market_timestamp) AS bar_start,
+    MAX_BY(closing_price, market_timestamp) AS close
+  FROM {prices}
+  WHERE ticker = 'MSFT' AND regular_trading_hours = true
+    AND market_timestamp >= DATE '{recent}' AND market_timestamp < DATE '{day_after_end}'
+  GROUP BY company
+), quarters AS (
+  SELECT i.company, i.fiscal_date_ending,
+    i.net_income / b.common_stock_shares_outstanding AS earnings_per_share,
+    ROW_NUMBER() OVER (PARTITION BY i.company ORDER BY i.fiscal_date_ending DESC) AS newest_first
+  FROM {income} i
+  JOIN {balance} b ON b.ticker = i.ticker AND b.fiscal_period_type = i.fiscal_period_type
+    AND b.fiscal_date_ending = i.fiscal_date_ending
+  WHERE i.fiscal_period_type = 'quarterly'
+    AND i.fiscal_date_ending >= DATE '{three_years_ago}'
+    AND b.fiscal_date_ending >= DATE '{three_years_ago}'
+)
+SELECT c.bar_start, c.close, SUM(q.earnings_per_share) AS earnings_per_share,
+  c.close / SUM(q.earnings_per_share) AS price_to_earnings, COUNT(*) AS quarters,
+  MIN(q.fiscal_date_ending) AS first_quarter_end, MAX(q.fiscal_date_ending) AS last_quarter_end
+FROM latest_close c
+JOIN quarters q ON q.company = c.company AND q.newest_first <= 4
+GROUP BY c.bar_start, c.close""",
+    ),
 )
 
 
@@ -179,6 +261,7 @@ def example_queries(catalog: Catalog, today: date) -> Iterator[tuple[str, str]]:
         "end": today,
         "day_after_end": today + timedelta(days=1),
         "recent": today - timedelta(days=10),
+        "three_years_ago": date(today.year - 3, 1, 1),
     }
     for recipe in RECIPES:
         if names.keys() >= set(recipe.datasets.values()):

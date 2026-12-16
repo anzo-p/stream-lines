@@ -105,6 +105,7 @@
         "partitionKeys": [
           {
             "name": "partition_start",
+            "property": "marketTimestamp",
             "glueType": "string",
             "format": "yyyy-MM-dd",
             "description": "UTC date on which the partition starts. It says nothing about the last date with data: new rows are added to the end of the newest partition, so a partition whose period contains the current date is still open and holds the days published so far."
@@ -245,6 +246,7 @@
         "partitionKeys": [
           {
             "name": "partition_start",
+            "property": "marketTimestamp",
             "glueType": "string",
             "format": "yyyy-MM-dd",
             "description": "UTC date on which the partition starts. It says nothing about the last date with data: new rows are added to the end of the newest partition, so a partition whose period contains the current date is still open and holds the days published so far."
@@ -400,6 +402,7 @@
         "partitionKeys": [
           {
             "name": "partition_start",
+            "property": "marketTimestamp",
             "glueType": "string",
             "format": "yyyy-MM-dd",
             "description": "UTC date on which the partition starts. It says nothing about the last date with data: new rows are added to the end of the newest partition, so a partition whose period contains the current date is still open and holds the days published so far."
@@ -441,7 +444,7 @@
         "fiscalDateEnding"
       ],
       "coverageSemantics": "A company has rows only for the fiscal periods the provider has, and only after its statements have been fetched. The income statements, balance sheets and cash flow statements are fetched separately, so a company or its latest period can be in one of those tables and not in another. A period is left out if the provider gave no totalRevenue or no netIncome for it. Not every company in the price datasets has been fetched yet, so a company without rows has missing data, not missing statements.",
-      "athenaPendingTugSupport": {
+      "athena": {
         "catalog": "AwsDataCatalog",
         "catalogService": "AWS Glue",
         "database": "stream_lines_market_data",
@@ -678,7 +681,7 @@
         "fiscalDateEnding"
       ],
       "coverageSemantics": "A company has rows only for the fiscal periods the provider has, and only after its balance sheets have been fetched. The income statements, balance sheets and cash flow statements are fetched separately, so a company or its latest period can be in one of those tables and not in another. A period is left out if the provider gave no totalAssets or no totalShareholderEquity for it. Not every company in the price datasets has been fetched yet, so a company without rows has missing data, not missing balance sheets.",
-      "athenaPendingTugSupport": {
+      "athena": {
         "catalog": "AwsDataCatalog",
         "catalogService": "AWS Glue",
         "database": "stream_lines_market_data",
@@ -999,7 +1002,7 @@
         "fiscalDateEnding"
       ],
       "coverageSemantics": "A company has rows only for the fiscal periods the provider has, and only after its cash flow statements have been fetched. The income statements, balance sheets and cash flow statements are fetched separately, so a company or its latest period can be in one of those tables and not in another. A period is left out if the provider gave no operatingCashflow for it. Not every company in the price datasets has been fetched yet, so a company without rows has missing data, not missing statements.",
-      "athenaPendingTugSupport": {
+      "athena": {
         "catalog": "AwsDataCatalog",
         "catalogService": "AWS Glue",
         "database": "stream_lines_market_data",
