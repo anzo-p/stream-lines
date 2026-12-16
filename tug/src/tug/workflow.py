@@ -93,7 +93,14 @@ class MarketDataWorkflow:
             }
 
         conversation, published = self._start_conversation(prompt, invocation, model=model)
-        return self._run_research(conversation, published, deadline, invocation)
+        outcome, reply = self._run_research(conversation, published, deadline, invocation)
+        calls = invocation.bedrock_calls
+        if calls:
+            invocation.report_progress(
+                f"Used {invocation.token_usage.total:,} tokens in {calls} model "
+                + ("call" if calls == 1 else "calls")
+            )
+        return outcome, reply
 
     def _execute_athena_tool(
         self,
@@ -302,6 +309,7 @@ class MarketDataWorkflow:
                     report_progress=invocation.report_progress,
                 )
                 invocation.record_stop_reason(turn.stop_reason)
+                invocation.record_token_usage(turn.usage)
             invocation.report_progress(f"The model replied after {monotonic() - asked_at:.0f} s")
             require_time_remaining(deadline)
             if not turn.needs_tools:

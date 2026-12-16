@@ -364,7 +364,11 @@ class QueryLimitsTests(unittest.TestCase):
                 ("sql-2", QUERY_ATHENA_TOOL, {"sql": "valid"}),
                 ("python", RUN_PYTHON_TOOL, {"code": "print(1)", "query_ids": ["query-2"]}),
             ),
-            {"stopReason": "end_turn", "output": {"message": {"content": [{"text": "40 bars."}]}}},
+            {
+                "stopReason": "end_turn",
+                "output": {"message": {"content": [{"text": "40 bars."}]}},
+                "usage": {"inputTokens": 1200, "outputTokens": 34},
+            },
         ]
 
         with patch("tug.aws.bedrock.sleep"), patch("tug.aws.bedrock.uniform", return_value=2):
@@ -389,6 +393,7 @@ class QueryLimitsTests(unittest.TestCase):
                 "Python finished",
                 "Asking the model",
                 "The model replied after 0 s",
+                "Used 1,234 tokens in 2 model calls",
             ],
         )
 
@@ -442,6 +447,42 @@ class QueryLimitsTests(unittest.TestCase):
         self.answer(max_query_attempts=2, max_model_turns=3)
 
         self.assertEqual(self.invocation.summary(200)["limits_reached"], [])
+
+    def test_adds_up_the_tokens_of_every_model_call(self) -> None:
+        self.tables.query.return_value = query_result("query-1")
+        answer = {"stopReason": "end_turn", "output": {"message": {"content": [{"text": "40."}]}}}
+        self.client.converse.side_effect = [
+            {**tool_turn("query"), "usage": {"inputTokens": 900, "outputTokens": 40}},
+            {
+                **answer,
+                "usage": {
+                    "inputTokens": 120,
+                    "outputTokens": 25,
+                    "cacheReadInputTokens": 800,
+                    "cacheWriteInputTokens": 30,
+                },
+            },
+        ]
+
+        self.answer(max_query_attempts=2, max_model_turns=3)
+
+        summary = self.invocation.summary(200)
+        self.assertEqual(
+            [summary[f"bedrock_{kind}_tokens"] for kind in ("input", "output")], [1020, 65]
+        )
+        self.assertEqual(
+            [summary[f"bedrock_cache_{kind}_tokens"] for kind in ("read", "write")], [800, 30]
+        )
+
+    def test_counts_no_tokens_when_bedrock_reports_none(self) -> None:
+        self.client.converse.side_effect = [
+            {"stopReason": "end_turn", "output": {"message": {"content": [{"text": "40."}]}}}
+        ]
+
+        self.answer(max_query_attempts=2, max_model_turns=3)
+
+        summary = self.invocation.summary(200)
+        self.assertEqual(summary["bedrock_input_tokens"] + summary["bedrock_output_tokens"], 0)
 
     def test_a_throttled_model_call_is_retried(self) -> None:
         throttled = ClientError({"Error": {"Code": "ThrottlingException"}}, "Converse")

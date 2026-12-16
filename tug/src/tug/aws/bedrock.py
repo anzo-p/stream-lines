@@ -1,7 +1,7 @@
 """Run model conversations through the AWS Bedrock Converse API."""
 
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from random import uniform
 from time import monotonic, sleep
 from typing import Any
@@ -9,6 +9,7 @@ from typing import Any
 from botocore.exceptions import ClientError
 
 from ..deadline import RequestDeadlineExceeded
+from ..invocation import TokenUsage
 from .pacing import CallPacer
 
 _TOOL_USE = "tool_use"
@@ -40,6 +41,7 @@ class ModelTurn:
     stop_reason: str
     text: str = ""
     tool_calls: tuple[ToolCall, ...] = ()
+    usage: TokenUsage = field(default_factory=TokenUsage)
 
     @property
     def needs_tools(self) -> bool:
@@ -112,6 +114,7 @@ class Conversation:
                 raise ModelUnavailable(code) from error
             raise
         stop_reason = response["stopReason"]
+        usage = _token_usage(response.get("usage", {}))
         message = response["output"]["message"]
         if stop_reason == _TOOL_USE:
             # Replay the full message, including any signed reasoning blocks.
@@ -128,9 +131,9 @@ class Conversation:
                             arguments if isinstance(arguments, dict) else {},
                         )
                     )
-            return ModelTurn(stop_reason, tool_calls=tuple(calls))
+            return ModelTurn(stop_reason, tool_calls=tuple(calls), usage=usage)
         text = "\n".join(block["text"] for block in message["content"] if "text" in block)
-        return ModelTurn(stop_reason, text=text)
+        return ModelTurn(stop_reason, text=text, usage=usage)
 
     def _converse(
         self,
@@ -177,6 +180,15 @@ class Conversation:
                 "content": [tool_result(call_id, result) for call_id, result in results],
             }
         )
+
+
+def _token_usage(usage: Mapping[str, int]) -> TokenUsage:
+    return TokenUsage(
+        input=usage.get("inputTokens", 0),
+        output=usage.get("outputTokens", 0),
+        cache_read=usage.get("cacheReadInputTokens", 0),
+        cache_write=usage.get("cacheWriteInputTokens", 0),
+    )
 
 
 def _error_code(error: ClientError) -> str | None:

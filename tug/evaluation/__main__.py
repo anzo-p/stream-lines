@@ -21,6 +21,7 @@ from .reference import known_answers
 
 OUTPUT = Path(__file__).parent / "output"
 RUNTIME = "tug_market_data"
+TOKEN_KINDS = ("input", "cache_read", "cache_write", "output")
 
 
 class _Summaries(logging.Handler):
@@ -93,16 +94,26 @@ def main() -> None:
         for result in answered:
             print(
                 f"{_verdict(result)} {model:8} {result['question']:22} "
-                f"{result['elapsed_ms'] / 1000:5.1f}s {result['sql_query_attempts']} sql  "
+                f"{result['elapsed_ms'] / 1000:5.1f}s {result['sql_query_attempts']} sql "
+                f"{sum(_tokens(result).values()):>8,} tokens  "
                 f"{'; '.join(result['problems'] + result['limits_reached'])}"
             )
         replies = [result for result in answered if result["answer"] is not None]
         right = sum(not result["problems"] for result in replies)
-        print(f"{model}: {right} of {len(replies)} right, {len(answered) - len(replies)} failed\n")
+        print(f"{model}: {right} of {len(replies)} right, {len(answered) - len(replies)} failed")
+        totals = {kind: sum(_tokens(result)[kind] for result in answered) for kind in TOKEN_KINDS}
+        print(
+            f"{model} tokens: " + ", ".join(f"{count:,} {kind}" for kind, count in totals.items())
+        )
+        print()
 
     file = OUTPUT / f"{datetime.now():%Y-%m-%dT%H%M%S}.json"
     file.write_text(json.dumps(results, indent=2))
     print(f"Answers: {file}")
+
+
+def _tokens(result: dict[str, Any]) -> dict[str, int]:
+    return {kind: result[f"bedrock_{kind}_tokens"] for kind in TOKEN_KINDS}
 
 
 def _verdict(result: dict[str, Any]) -> str:
