@@ -62,15 +62,15 @@ class Bedrock:
         tools: Sequence[dict[str, Any]],
         *,
         model: BedrockModel,
-    ) -> "_Conversation":
+    ) -> "Conversation":
         pacer = None
         if model.calls_per_minute is not None:
             # Shared by every conversation with the model, because Bedrock counts them together.
             pacer = self._pacers.setdefault(model.model_id, CallPacer(model.calls_per_minute))
-        return _Conversation(self._client, model, prompt, instructions, tools, pacer)
+        return Conversation(self._client, model, prompt, instructions, tools, pacer)
 
 
-class _Conversation:
+class Conversation:
     def __init__(
         self,
         client: Any,

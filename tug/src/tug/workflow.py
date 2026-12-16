@@ -1,13 +1,14 @@
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from enum import Enum
 from functools import partial
 from logging import Logger
 from time import monotonic
 from typing import Any
 
 from .aws.athena import Athena, ResultTooLarge
-from .aws.bedrock import Bedrock, BedrockModel, ToolCall, _Conversation
+from .aws.bedrock import Bedrock, BedrockModel, Conversation, ToolCall
 from .aws.code_interpreter import CodeInterpreter
 from .aws.glue import get_tables
 from .aws.guardrails import PROMPT_INJECTION, Guardrails, GuardrailUnavailable
@@ -26,7 +27,14 @@ from .model_context.tools import (
 )
 
 THINKING = re.compile(r"<thinking\b[^>]*>.*?(?:</thinking\s*>|\Z)", re.IGNORECASE | re.DOTALL)
-MAX_PYTHON_ATTEMPTS = 2
+
+
+class Limit(Enum):
+    """A limit of one request, by the progress update that tells it has been reached."""
+
+    MODEL_TURNS = "No more model turns available"
+    QUERY_ATTEMPTS = "No more queries available"
+    PYTHON_SESSIONS = "No more Python sessions available"
 
 
 @dataclass
@@ -35,7 +43,7 @@ class _ResearchState:
     empty_query_ids: list[str] = field(default_factory=list)
     last_failure: str | None = None
     sql_attempts: int = 0
-    python_attempts: int = 0
+    python_sessions: int = 0
 
 
 class MarketDataWorkflow:
@@ -48,6 +56,7 @@ class MarketDataWorkflow:
         guardrails: Guardrails,
         guardrail_threshold: float,
         max_query_attempts: int,
+        max_python_sessions: int,
         max_model_turns: int,
         tables: AthenaTables,
         logger: Logger,
@@ -57,6 +66,8 @@ class MarketDataWorkflow:
             raise ValueError("TUG_PROMPT_INJECTION_THRESHOLD must be greater than 0 and at most 1.")
         if max_query_attempts < 1:
             raise ValueError("TUG_MAX_QUERY_ATTEMPTS must be at least 1.")
+        if max_python_sessions < 1:
+            raise ValueError("TUG_MAX_PYTHON_SESSIONS must be at least 1.")
         if max_model_turns < 2:
             raise ValueError("TUG_MAX_MODEL_TURNS must be at least 2.")
         self.athena = athena
@@ -65,6 +76,7 @@ class MarketDataWorkflow:
         self.guardrails = guardrails
         self.guardrail_threshold = guardrail_threshold
         self.max_query_attempts = max_query_attempts
+        self.max_python_sessions = max_python_sessions
         self.max_model_turns = max_model_turns
         self.tables = tables
         self.logger = logger
@@ -114,21 +126,31 @@ class MarketDataWorkflow:
                 continue
             if tool.name == QUERY_ATHENA_TOOL and state.sql_attempts < self.max_query_attempts:
                 result = self._run_query(tool, state, published, deadline, invocation)
+                if state.sql_attempts == self.max_query_attempts:
+                    self._reach_limit(Limit.QUERY_ATTEMPTS, invocation)
             else:
                 result = {"error": unavailable}
             results.append((tool.id, result))
 
         for tool in python_calls:
-            if state.python_attempts < MAX_PYTHON_ATTEMPTS:
+            if state.python_sessions < self.max_python_sessions:
                 result, attempted = self._run_python(
                     tool.arguments, state.evidence, deadline, invocation
                 )
                 if attempted:
-                    state.python_attempts += 1
+                    state.python_sessions += 1
+                    if state.python_sessions == self.max_python_sessions:
+                        self._reach_limit(Limit.PYTHON_SESSIONS, invocation)
             else:
                 result = {"error": unavailable}
             results.append((tool.id, result))
         return results
+
+    def _reach_limit(self, limit: Limit, invocation: Invocation) -> None:
+        name = limit.name.lower()
+        invocation.record_limit_reached(name)
+        self.logger.warning("Reached the %s limit (request_id=%s)", name, invocation.request_id)
+        invocation.report_progress(limit.value)
 
     def _prompt_is_allowed(self, prompt: str, deadline: float, invocation: Invocation) -> bool:
         require_time_remaining(deadline)
@@ -166,7 +188,7 @@ class MarketDataWorkflow:
         invocation: Invocation,
     ) -> tuple[dict[str, Any], bool]:
         """Returns (result, attempted). attempted is False for a validation miss, so a
-        malformed call doesn't spend one of the model's few Python attempts on nothing."""
+        malformed call doesn't spend one of the model's few Python sessions on nothing."""
         query_ids = arguments.get("query_ids")
         if (
             not isinstance(query_ids, list)
@@ -244,7 +266,7 @@ class MarketDataWorkflow:
 
     def _run_research(
         self,
-        conversation: _Conversation,
+        conversation: Conversation,
         published: Mapping[str, Partitions],
         deadline: float,
         invocation: Invocation,
@@ -254,15 +276,16 @@ class MarketDataWorkflow:
         model_outcome = "query_limit"
         for turn_index in range(self.max_model_turns):
             require_time_remaining(deadline)
+            last_model_turn = turn_index == self.max_model_turns - 1
+            if last_model_turn:
+                self._reach_limit(Limit.MODEL_TURNS, invocation)
             sql_exhausted = state.sql_attempts >= self.max_query_attempts
             python_available = (
                 self.interpreter is not None
-                and state.python_attempts < MAX_PYTHON_ATTEMPTS
+                and state.python_sessions < self.max_python_sessions
                 and any("rows" in result for result in state.evidence.values())
             )
-            final_turn = (
-                sql_exhausted and not python_available
-            ) or turn_index == self.max_model_turns - 1
+            final_turn = (sql_exhausted and not python_available) or last_model_turn
             if final_turn and not state.evidence:
                 break
             instruction: str | None = None
@@ -324,7 +347,7 @@ class MarketDataWorkflow:
 
     def _start_conversation(
         self, prompt: str, invocation: Invocation, *, model: BedrockModel
-    ) -> tuple[_Conversation, dict[str, Partitions]]:
+    ) -> tuple[Conversation, dict[str, Partitions]]:
         catalog = self.tables.catalog
         with invocation.measure("glue"):
             glue_tables = get_tables(
@@ -338,7 +361,7 @@ class MarketDataWorkflow:
             tools=self.tools,
             max_rows=MAX_SHOWN_ROWS,
             max_query_attempts=self.max_query_attempts,
-            max_python_attempts=MAX_PYTHON_ATTEMPTS,
+            max_python_sessions=self.max_python_sessions,
         )
         conversation = self.bedrock.start_conversation(
             prompt, instructions, self.tools, model=model

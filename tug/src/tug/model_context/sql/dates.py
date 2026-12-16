@@ -1,4 +1,4 @@
-"""Interpret date predicates on a table's timestamp column or partition key for partition pruning."""
+"""Interpret date predicates on a table's partition date column or partition key for pruning."""
 
 import re
 from datetime import date, time, timedelta
@@ -14,11 +14,11 @@ DATE_PREDICATES = (*COMPARISONS, exp.Between, exp.In)
 
 
 def column_reference(
-    expression: exp.Expression, name: str, *, timestamp: bool
+    expression: exp.Expression, name: str, *, date_column: bool
 ) -> exp.Column | None:
-    """The column called name, also inside DATE(...) or CAST(... AS DATE) for a timestamp."""
+    """The column called name, also inside DATE(...) or CAST(... AS DATE) for a date column."""
     expression = expression.unnest()
-    if timestamp and (
+    if date_column and (
         (isinstance(expression, exp.Date) and not expression.args.get("zone"))
         or (isinstance(expression, exp.Cast) and expression.to.this == exp.DataType.Type.DATE)
     ):
@@ -53,10 +53,10 @@ def _literal_day(expression: exp.Expression, *, partition: bool) -> tuple[date, 
     return None
 
 
-def timestamp_bounds(
+def date_column_bounds(
     predicate: exp.Expression, column: str, alias: str, single_source: bool
 ) -> tuple[date | None, date | None] | None:
-    """The first and last UTC dates that predicate allows for the timestamp column of alias."""
+    """The first and last UTC dates that predicate allows for the date column of alias."""
     return _bounds(predicate, column, alias, single_source, partition=False)
 
 
@@ -71,7 +71,7 @@ def _bounds(
     predicate: exp.Expression, name: str, alias: str, single_source: bool, *, partition: bool
 ) -> tuple[date | None, date | None] | None:
     def column(expression: exp.Expression) -> bool:
-        ref = column_reference(expression, name, timestamp=not partition)
+        ref = column_reference(expression, name, date_column=not partition)
         return ref is not None and (ref.table.lower() == alias or (not ref.table and single_source))
 
     predicate = predicate.unnest()
@@ -132,19 +132,19 @@ def _bounds(
     return None
 
 
-def is_date_filter(predicate: exp.Expression, timestamp_names: set[str]) -> bool:
+def is_date_filter(predicate: exp.Expression, date_columns: set[str]) -> bool:
     predicate = predicate.unnest()
     if isinstance(predicate, exp.And):
-        return is_date_filter(predicate.this, timestamp_names) or is_date_filter(
-            predicate.expression, timestamp_names
+        return is_date_filter(predicate.this, date_columns) or is_date_filter(
+            predicate.expression, date_columns
         )
     if isinstance(predicate, exp.Or):
-        return is_date_filter(predicate.this, timestamp_names) and is_date_filter(
-            predicate.expression, timestamp_names
+        return is_date_filter(predicate.this, date_columns) and is_date_filter(
+            predicate.expression, date_columns
         )
     if isinstance(predicate, exp.Not):
         return isinstance(predicate.this.unnest(), COMPARISONS) and is_date_filter(
-            predicate.this, timestamp_names
+            predicate.this, date_columns
         )
     if not isinstance(predicate, DATE_PREDICATES):
         return False
@@ -154,6 +154,5 @@ def is_date_filter(predicate: exp.Expression, timestamp_names: set[str]) -> bool
     ):
         return False
     return any(
-        column.name.lower() in timestamp_names
-        for column in find_all_in_scope(predicate, exp.Column)
+        column.name.lower() in date_columns for column in find_all_in_scope(predicate, exp.Column)
     )
