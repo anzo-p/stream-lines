@@ -94,7 +94,7 @@ def main() -> None:
             print(
                 f"{_verdict(result)} {model:8} {result['question']:22} "
                 f"{result['elapsed_ms'] / 1000:5.1f}s {result['sql_query_attempts']} sql  "
-                f"{'; '.join(result['problems'])}"
+                f"{'; '.join(result['problems'] + result['limits_reached'])}"
             )
         replies = [result for result in answered if result["answer"] is not None]
         right = sum(not result["problems"] for result in replies)

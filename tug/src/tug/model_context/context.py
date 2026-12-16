@@ -21,13 +21,13 @@ def market_data_context(
     tools: Sequence[dict[str, Any]],
     max_rows: int,
     max_query_attempts: int,
-    max_python_attempts: int | None = None,
+    max_python_sessions: int | None = None,
     today: date | None = None,
 ) -> str:
     today = today or datetime.now(timezone.utc).date()
     sections = [instructions.TOOL_SELECTION]
     if any(tool["name"] == RUN_PYTHON_TOOL for tool in tools):
-        sections.append(instructions.python_analysis(max_python_attempts))
+        sections.append(instructions.python_analysis(max_python_sessions))
     sections.append("# Tables")
     sections.extend(
         _describe(catalog, table, published[table.name], catalog.tables[:index])

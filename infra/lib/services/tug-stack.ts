@@ -191,6 +191,7 @@ export class TugStack extends cdk.NestedStack {
         TUG_CODE_INTERPRETER_ID: interpreter.attrCodeInterpreterId,
         TUG_DEFAULT_MODEL: defaultModel,
         TUG_MAX_MODEL_TURNS: settings.maxModelTurns,
+        TUG_MAX_PYTHON_SESSIONS: settings.maxPythonSessions,
         TUG_MAX_QUERY_ATTEMPTS: settings.maxQueryAttempts,
         TUG_PROMPT_INJECTION_THRESHOLD: settings.promptInjectionThreshold
       },

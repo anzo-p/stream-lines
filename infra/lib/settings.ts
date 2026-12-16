@@ -57,6 +57,7 @@ export type ServicesSettings = {
 
 export type TugSettings = {
   maxModelTurns: string;
+  maxPythonSessions: string;
   maxQueryAttempts: string;
   promptInjectionThreshold: string;
 };
@@ -190,6 +191,7 @@ export function readSettings(environment: NodeJS.ProcessEnv = process.env): Sett
       ripplesFlinkBucketName: read.required('S3_RIPPLES_BUCKET'),
       tug: {
         maxModelTurns: read.withDefault('TUG_MAX_MODEL_TURNS', '20'),
+        maxPythonSessions: read.withDefault('TUG_MAX_PYTHON_SESSIONS', '4'),
         maxQueryAttempts: read.withDefault('TUG_MAX_QUERY_ATTEMPTS', '12'),
         promptInjectionThreshold: read.withDefault('TUG_PROMPT_INJECTION_THRESHOLD', '0.6')
       }

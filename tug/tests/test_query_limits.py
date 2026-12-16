@@ -65,6 +65,7 @@ class QueryLimitsTests(unittest.TestCase):
         *,
         max_query_attempts: int,
         max_model_turns: int,
+        max_python_sessions: int = 2,
         interpreter: CodeInterpreter | None = None,
     ) -> tuple[str, dict[str, Any]]:
         workflow = MarketDataWorkflow(
@@ -74,6 +75,7 @@ class QueryLimitsTests(unittest.TestCase):
             guardrails=cast(Guardrails, self.guardrails),
             guardrail_threshold=0.6,
             max_query_attempts=max_query_attempts,
+            max_python_sessions=max_python_sessions,
             max_model_turns=max_model_turns,
             tables=cast(AthenaTables, self.tables),
             logger=logging.getLogger("test-tug-query-limits"),
@@ -389,6 +391,57 @@ class QueryLimitsTests(unittest.TestCase):
                 "The model replied after 0 s",
             ],
         )
+
+    def test_tells_and_logs_each_limit_it_reaches(self) -> None:
+        updates: list[str] = []
+        self.invocation.report_progress = updates.append
+        interpreter = Mock()
+        interpreter.run.return_value = {"output": "40", "truncated": False}
+        self.tables.query.return_value = query_result("query-1")
+        python = {"code": "print(1)", "query_ids": ["query-1"]}
+        self.client.converse.side_effect = [
+            tool_turn("query"),
+            tools_turn(("python", RUN_PYTHON_TOOL, python)),
+            {"stopReason": "end_turn", "output": {"message": {"content": [{"text": "40 bars."}]}}},
+        ]
+
+        with self.assertLogs("test-tug-query-limits", level="WARNING") as logs:
+            outcome, _ = self.answer(
+                max_query_attempts=1,
+                max_python_sessions=1,
+                max_model_turns=3,
+                interpreter=cast(CodeInterpreter, interpreter),
+            )
+
+        self.assertEqual(outcome, "answered")
+        limits = ["query_attempts", "python_sessions", "model_turns"]
+        self.assertEqual(self.invocation.summary(200)["limits_reached"], limits)
+        self.assertEqual(
+            [update for update in updates if update.startswith("No more")],
+            [
+                "No more queries available",
+                "No more Python sessions available",
+                "No more model turns available",
+            ],
+        )
+        self.assertEqual(
+            [message.split(":")[-1] for message in logs.output],
+            [
+                f"Reached the {limit} limit (request_id={self.invocation.request_id})"
+                for limit in limits
+            ],
+        )
+
+    def test_reports_no_limit_that_was_not_reached(self) -> None:
+        self.tables.query.return_value = query_result("query-1")
+        self.client.converse.side_effect = [
+            tool_turn("query"),
+            {"stopReason": "end_turn", "output": {"message": {"content": [{"text": "40 bars."}]}}},
+        ]
+
+        self.answer(max_query_attempts=2, max_model_turns=3)
+
+        self.assertEqual(self.invocation.summary(200)["limits_reached"], [])
 
     def test_a_throttled_model_call_is_retried(self) -> None:
         throttled = ClientError({"Error": {"Code": "ThrottlingException"}}, "Converse")

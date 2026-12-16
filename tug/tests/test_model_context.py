@@ -187,10 +187,10 @@ class ModelContextTests(unittest.TestCase):
                     tools=tools,
                     max_rows=75,
                     max_query_attempts=8,
-                    max_python_attempts=3,
+                    max_python_sessions=3,
                 )
                 if python_enabled:
                     self.assertIn(f"Use {RUN_PYTHON_TOOL}", context)
-                    self.assertIn(f"You have up to 3 {RUN_PYTHON_TOOL} attempts.", context)
+                    self.assertIn(f"You have up to 3 {RUN_PYTHON_TOOL} sessions.", context)
                 else:
                     self.assertNotIn(RUN_PYTHON_TOOL, context)

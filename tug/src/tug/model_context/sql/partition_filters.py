@@ -7,7 +7,7 @@ from sqlglot import exp
 from sqlglot.optimizer.scope import Scope, find_all_in_scope
 
 from ..partitions import Partitions
-from .dates import column_reference, is_date_filter, partition_bounds, timestamp_bounds
+from .dates import column_reference, date_column_bounds, is_date_filter, partition_bounds
 
 
 @dataclass(frozen=True)
@@ -30,7 +30,7 @@ def enforce_partition_filters(
     for scope, _ in scopes:
         for value in scope.expression.args.get("expressions", ()):
             if isinstance(value, exp.Alias) and any(
-                column_reference(value.this, name, timestamp=True) for name in date_columns
+                column_reference(value.this, name, date_column=True) for name in date_columns
             ):
                 date_columns.add(value.alias.lower())
 
@@ -78,7 +78,7 @@ def _prune(
     single_source: bool,
 ) -> bool:
     """Adds the partition filter that the scan's timestamp bounds imply. False without bounds."""
-    bounds = timestamp_bounds(where, layout.partition_date_column, alias, single_source)
+    bounds = date_column_bounds(where, layout.partition_date_column, alias, single_source)
     if bounds is None or not any(bounds):
         return False
     partitions = layout.partitions
