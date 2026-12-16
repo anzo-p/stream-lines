@@ -59,6 +59,7 @@ class Invocation:
         self._submitted_sql: set[str] = set()
         self._queries: dict[str, int | None] = {}
         self._limits_reached: list[str] = []
+        self._answer_markup: str | None = None
 
     @contextmanager
     def measure(self, service: str) -> Iterator[None]:
@@ -125,6 +126,10 @@ class Invocation:
         with self._lock:
             self._limits_reached.append(limit)
 
+    def record_answer_markup(self, handling: str) -> None:
+        with self._lock:
+            self._answer_markup = handling
+
     def record_query(self, query_id: str, bytes_scanned: int | None = None) -> None:
         with self._lock:
             self._queries[query_id] = bytes_scanned
@@ -166,6 +171,7 @@ class Invocation:
                 "bedrock_stop_reason": self._stop_reason,
                 "sql_query_attempts": self._sql_query_attempts,
                 "limits_reached": list(self._limits_reached),
+                "answer_markup": self._answer_markup,
                 "query_ids": list(self._queries),
                 "athena_bytes_scanned": bytes_scanned,
             }

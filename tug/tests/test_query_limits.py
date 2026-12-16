@@ -12,7 +12,7 @@ from tug.aws.bedrock import Bedrock, BedrockModel
 from tug.aws.code_interpreter import CodeInterpreter
 from tug.aws.guardrails import Guardrails
 from tug.invocation import Invocation
-from tug.model_context.instructions import FINAL_ANSWER, PYTHON_AFTER_SQL_LIMIT
+from tug.model_context.instructions import FINAL_ANSWER, MARKDOWN_ONLY, PYTHON_AFTER_SQL_LIMIT
 from tug.model_context.publication import CatalogMismatch
 from tug.model_context.sql.tables import AthenaTables
 from tug.model_context.tools import QUERY_ATHENA_TOOL, RUN_PYTHON_TOOL
@@ -44,6 +44,10 @@ def tools_turn(*calls: tuple[str, str, dict[str, Any]]) -> dict[str, Any]:
             }
         },
     }
+
+
+def text_turn(text: str) -> dict[str, Any]:
+    return {"stopReason": "end_turn", "output": {"message": {"content": [{"text": text}]}}}
 
 
 def query_result(query_id: str) -> dict[str, Any]:
@@ -217,6 +221,50 @@ class QueryLimitsTests(unittest.TestCase):
         self.assertTrue(reply["answer"].endswith("**Partial answer**\n\n40 bars."))
         self.assertEqual(reply["query_ids"], ["query-1"])
         self.assertEqual(self.invocation.summary(200)["bedrock_stop_reason"], "max_tokens")
+
+    def test_asks_once_for_markdown_in_place_of_html(self) -> None:
+        self.tables.query.return_value = query_result("query-1")
+        html = "<table><tr><td>40</td></tr></table>"
+        markdown = "| bars |\n|---|\n| 40 |"
+        self.client.converse.side_effect = [
+            tool_turn("query"),
+            text_turn(html),
+            text_turn(markdown),
+        ]
+
+        outcome, reply = self.answer(max_query_attempts=1, max_model_turns=4)
+
+        self.assertEqual((outcome, reply["answer"]), ("answered", markdown))
+        self.assertEqual(
+            self.client.converse.call_args.kwargs["messages"][-2:],
+            [
+                {"role": "assistant", "content": [{"text": html}]},
+                {"role": "user", "content": [{"text": MARKDOWN_ONLY}]},
+            ],
+        )
+        self.assertEqual(self.invocation.summary(200)["answer_markup"], "rewrite_requested")
+
+    def test_removes_markup_that_the_rewrite_keeps(self) -> None:
+        self.tables.query.return_value = query_result("query-1")
+        self.client.converse.side_effect = [
+            tool_turn("query"),
+            text_turn("<b>40</b> bars ![chart](https://example.com/chart.png)"),
+            text_turn("<b>40</b> bars."),
+        ]
+
+        outcome, reply = self.answer(max_query_attempts=2, max_model_turns=4)
+
+        self.assertEqual((outcome, reply["answer"]), ("answered", "40 bars."))
+        self.assertEqual(self.invocation.summary(200)["answer_markup"], "removed")
+
+    def test_removes_markup_from_an_answer_on_the_last_turn(self) -> None:
+        self.tables.query.return_value = query_result("query-1")
+        self.client.converse.side_effect = [tool_turn("query"), text_turn("<b>40</b> bars.")]
+
+        outcome, reply = self.answer(max_query_attempts=2, max_model_turns=2)
+
+        self.assertEqual((outcome, reply["answer"]), ("answered", "40 bars."))
+        self.assertEqual(self.client.converse.call_count, 2)
 
     def test_output_limit_can_be_reported_without_evidence_or_text(self) -> None:
         self.client.converse.return_value = {
@@ -463,6 +511,7 @@ class QueryLimitsTests(unittest.TestCase):
         self.answer(max_query_attempts=2, max_model_turns=3)
 
         self.assertEqual(self.invocation.summary(200)["limits_reached"], [])
+        self.assertIsNone(self.invocation.summary(200)["answer_markup"])
 
     def test_adds_up_the_tokens_of_every_model_call(self) -> None:
         self.tables.query.return_value = query_result("query-1")

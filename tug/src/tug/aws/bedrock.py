@@ -187,6 +187,11 @@ class Conversation:
         if wait:
             sleep(wait)
 
+    def ask_to_revise(self, answer: str, instruction: str) -> None:
+        """Replies to the answer of the last turn, so that the next turn revises it."""
+        self._messages.append({"role": "assistant", "content": [{"text": answer}]})
+        self._messages.append({"role": "user", "content": [{"text": instruction}]})
+
     def add_tool_results(self, results: Sequence[tuple[str, dict[str, Any]]]) -> None:
         self._messages.append(
             {
