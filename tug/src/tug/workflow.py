@@ -15,8 +15,9 @@ from .aws.glue import get_tables
 from .aws.guardrails import PROMPT_INJECTION, Guardrails, GuardrailUnavailable
 from .deadline import require_time_remaining
 from .invocation import Invocation
+from .markup import has_markup, without_markup
 from .model_context.context import market_data_context
-from .model_context.instructions import FINAL_ANSWER, PYTHON_AFTER_SQL_LIMIT
+from .model_context.instructions import FINAL_ANSWER, MARKDOWN_ONLY, PYTHON_AFTER_SQL_LIMIT
 from .model_context.partitions import Partitions
 from .model_context.publication import published_partitions
 from .model_context.sql.guard import MAX_RESULT_ROWS
@@ -47,6 +48,7 @@ class _ResearchState:
     last_failure: str | None = None
     sql_attempts: int = 0
     python_sessions: int = 0
+    asked_for_markdown: bool = False
 
 
 class MarketDataWorkflow:
@@ -291,6 +293,7 @@ class MarketDataWorkflow:
         state = _ResearchState()
         model_answer = "I found some results, but the research limit was reached before I could summarize them."
         model_outcome = "query_limit"
+        revising_answer = False
         for turn_index in range(self.max_model_turns):
             require_time_remaining(deadline)
             last_model_turn = turn_index == self.max_model_turns - 1
@@ -306,10 +309,12 @@ class MarketDataWorkflow:
             if final_turn and not state.evidence:
                 break
             instruction: str | None = None
-            if final_turn:
-                instruction = FINAL_ANSWER
-            elif sql_exhausted:
-                instruction = PYTHON_AFTER_SQL_LIMIT
+            # A turn that revises the answer already has its instruction.
+            if not revising_answer:
+                if final_turn:
+                    instruction = FINAL_ANSWER
+                elif sql_exhausted:
+                    instruction = PYTHON_AFTER_SQL_LIMIT
             invocation.report_progress(f"Asking {conversation.model_name}")
             asked_at = monotonic()
             with invocation.measure("bedrock"):
@@ -320,6 +325,7 @@ class MarketDataWorkflow:
                 )
                 invocation.record_stop_reason(turn.stop_reason)
                 invocation.record_token_usage(turn.usage)
+            revising_answer = False
             invocation.report_progress(f"The model replied after {monotonic() - asked_at:.0f} s")
             require_time_remaining(deadline)
             if not turn.needs_tools:
@@ -328,10 +334,24 @@ class MarketDataWorkflow:
                     answer = "The model reached its output limit before it could finish the answer."
                     query_ids = list(state.evidence) or state.empty_query_ids
                     if text and state.evidence:
-                        answer += f"\n\n**Partial answer**\n\n{text}"
+                        answer += f"\n\n**Partial answer**\n\n{without_markup(text)}"
                     elif not query_ids and state.last_failure:
                         answer += f" {state.last_failure}"
                     return "model_output_limit", {"answer": answer, "query_ids": query_ids}
+                if has_markup(text):
+                    if state.evidence and not state.asked_for_markdown and not last_model_turn:
+                        state.asked_for_markdown = True
+                        revising_answer = True
+                        invocation.record_answer_markup("rewrite_requested")
+                        invocation.report_progress(
+                            "The answer had HTML, SVG or an image, so asking for Markdown"
+                        )
+                        conversation.ask_to_revise(text, MARKDOWN_ONLY)
+                        # In case the next turn brings no answer.
+                        model_answer, model_outcome = without_markup(text), "answered"
+                        continue
+                    invocation.record_answer_markup("removed")
+                    text = without_markup(text)
                 model_answer = text or "The model returned no answer."
                 model_outcome = "answered" if text else "no_model_answer"
                 break
