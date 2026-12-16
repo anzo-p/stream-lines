@@ -398,7 +398,7 @@ class QueryLimitsTests(unittest.TestCase):
             updates,
             [
                 "Checking the prompt",
-                "Asking the model",
+                "Asking fixture",
                 "The model is busy. Trying again in 2 s",
                 "The model replied after 0 s",
                 "Running query 1",
@@ -407,7 +407,7 @@ class QueryLimitsTests(unittest.TestCase):
                 "Query 2 returned more than 1 rows",
                 "Running Python",
                 "Python finished",
-                "Asking the model",
+                "Asking fixture",
                 "The model replied after 0 s",
                 "Used 1,234 tokens in 2 model calls",
             ],

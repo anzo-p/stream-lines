@@ -1,5 +1,6 @@
 """Run model conversations through the AWS Bedrock Converse API."""
 
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from random import uniform
@@ -15,6 +16,8 @@ from .pacing import CallPacer
 _TOOL_USE = "tool_use"
 _BUSY = {"ThrottlingException", "ServiceUnavailableException"}
 _LONGEST_WAITS_WHEN_BUSY = (2, 4, 8, 16, 16)
+# An inference profile's geography, if any, then the provider: global.amazon.ergo-1.0
+_MODEL_ID = re.compile(r"(?:(?:global|us|us-gov|eu|apac|jp|au|ca)\.)?[a-z0-9]+\.(?P<name>.+)")
 
 
 @dataclass(frozen=True)
@@ -24,6 +27,12 @@ class BedrockModel:
     temperature: float | None = None
     calls_per_minute: float | None = None
     cache_prompt: bool = False
+
+    @property
+    def name(self) -> str:
+        """The model and its version, such as ergo-1.0 or claude-sonnet-5-5."""
+        model_id = _MODEL_ID.fullmatch(self.model_id)
+        return model_id["name"] if model_id else self.model_id
 
 
 class ModelUnavailable(Exception):
@@ -86,6 +95,7 @@ class Conversation:
         self._client = client
         self._pacer = pacer
         self._model_id = model.model_id
+        self.model_name = model.name
         self._inference_config: dict[str, int | float] = {"maxTokens": model.max_tokens}
         if model.temperature is not None:
             self._inference_config["temperature"] = model.temperature

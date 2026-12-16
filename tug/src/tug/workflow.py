@@ -310,7 +310,7 @@ class MarketDataWorkflow:
                 instruction = FINAL_ANSWER
             elif sql_exhausted:
                 instruction = PYTHON_AFTER_SQL_LIMIT
-            invocation.report_progress("Asking the model")
+            invocation.report_progress(f"Asking {conversation.model_name}")
             asked_at = monotonic()
             with invocation.measure("bedrock"):
                 turn = conversation.next_turn(
