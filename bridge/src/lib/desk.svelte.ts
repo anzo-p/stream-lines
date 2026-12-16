@@ -1,0 +1,165 @@
+import {
+	askChat,
+	askMarketData,
+	BrookError,
+	type BrookFailure,
+	type ChatTurn
+} from './brook/client.ts';
+import { session } from './session.svelte.ts';
+
+export type Mode = 'chat' | 'market-data';
+
+export type Message = {
+	id: string;
+	role: 'user' | 'assistant';
+	text: string;
+	/** Tug's steps before its answer. */
+	progress: string[];
+	failure: BrookFailure | null;
+	pending: boolean;
+};
+
+export type Conversation = {
+	id: string;
+	title: string;
+	mode: Mode;
+	/** Tug's model, or '' for Tug's default. */
+	model: string;
+	messages: Message[];
+	updatedAt: number;
+};
+
+// The aliases in tug/models.json
+export const tugModels = ['nova', 'sonnet', 'opus', 'ergo', 'gpt', 'astra'];
+
+const storageKey = 'bridge.conversations.v1';
+const titleLength = 60;
+
+/** The conversations, kept in this browser, and the one being written to. */
+class Desk {
+	conversations = $state<Conversation[]>(load());
+	activeId = $state<string | null>(null);
+	busy = $state(false);
+	/** For the next new conversation. */
+	newMode = $state<Mode>('market-data');
+	newModel = $state('');
+	#controller: AbortController | null = null;
+
+	get active(): Conversation | null {
+		return this.conversations.find((conversation) => conversation.id === this.activeId) ?? null;
+	}
+
+	startNew() {
+		this.activeId = null;
+	}
+
+	open(id: string) {
+		this.activeId = id;
+	}
+
+	remove(id: string) {
+		if (this.busy && this.activeId === id) return;
+		this.conversations = this.conversations.filter((conversation) => conversation.id !== id);
+		if (this.activeId === id) this.activeId = null;
+		save(this.conversations);
+	}
+
+	stop() {
+		this.#controller?.abort();
+	}
+
+	async send(prompt: string) {
+		if (this.busy) return;
+		const conversation = this.active ?? this.#create(prompt);
+		const history = completedTurns(conversation.messages);
+		conversation.messages.push(message('user', prompt), message('assistant', '', true));
+		// The proxy that $state made, so that changes show on screen.
+		const reply = conversation.messages[conversation.messages.length - 1];
+		const controller = new AbortController();
+		this.#controller = controller;
+		this.busy = true;
+		try {
+			if (conversation.mode === 'chat') {
+				const turns: ChatTurn[] = [...history, { role: 'user', content: prompt }];
+				for await (const update of askChat(turns, session.token, controller.signal)) {
+					reply.text += update.text;
+				}
+			} else {
+				const model = conversation.model || undefined;
+				for await (const update of askMarketData(prompt, model, session.token, controller.signal)) {
+					if (update.kind === 'progress') reply.progress.push(update.message);
+					else reply.text = update.answer;
+				}
+			}
+		} catch (error) {
+			reply.failure = controller.signal.aborted
+				? { code: 'stopped', message: 'Stopped' }
+				: error instanceof BrookError
+					? error.failure
+					: { code: 'network', message: 'Could not reach Brook' };
+		} finally {
+			reply.pending = false;
+			conversation.updatedAt = Date.now();
+			this.busy = false;
+			this.#controller = null;
+			save(this.conversations);
+		}
+	}
+
+	#create(prompt: string): Conversation {
+		const title = prompt.length > titleLength ? prompt.slice(0, titleLength - 1) + '…' : prompt;
+		this.conversations.unshift({
+			id: crypto.randomUUID(),
+			title,
+			mode: this.newMode,
+			model: this.newModel,
+			messages: [],
+			updatedAt: Date.now()
+		});
+		this.activeId = this.conversations[0].id;
+		return this.conversations[0];
+	}
+}
+
+export const desk = new Desk();
+
+/** Question and answer pairs that completed. Bedrock needs the roles to alternate. */
+export function completedTurns(messages: Message[]): ChatTurn[] {
+	const turns: ChatTurn[] = [];
+	for (let i = 0; i + 1 < messages.length; i += 2) {
+		const [question, answer] = [messages[i], messages[i + 1]];
+		if (answer.failure || answer.pending || !answer.text) continue;
+		turns.push(
+			{ role: 'user', content: question.text },
+			{ role: 'assistant', content: answer.text }
+		);
+	}
+	return turns;
+}
+
+function message(role: Message['role'], text: string, pending = false): Message {
+	return { id: crypto.randomUUID(), role, text, progress: [], failure: null, pending };
+}
+
+function load(): Conversation[] {
+	if (typeof localStorage === 'undefined') return [];
+	try {
+		const stored: unknown = JSON.parse(localStorage.getItem(storageKey) ?? '[]');
+		if (!Array.isArray(stored)) return [];
+		const conversations = stored as Conversation[];
+		// A reply that was streaming when the page closed will not finish.
+		for (const reply of conversations.flatMap((conversation) => conversation.messages)) {
+			if (reply.pending) {
+				reply.pending = false;
+				reply.failure ??= { code: 'interrupted', message: 'The page closed before the reply' };
+			}
+		}
+		return conversations;
+	} catch {
+		return [];
+	}
+}
+
+function save(conversations: Conversation[]) {
+	localStorage.setItem(storageKey, JSON.stringify($state.snapshot(conversations)));
+}
