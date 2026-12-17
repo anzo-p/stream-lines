@@ -4,7 +4,7 @@ FROM python:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app/beacons
-COPY beacons/pyproject.toml beacons/README.md ./
+COPY beacons/pyproject.toml ./
 COPY beacons/src/ ./src/
 # Editable, because Beacons looks for protocol next to its own folder.
 RUN pip install --no-cache-dir -e .

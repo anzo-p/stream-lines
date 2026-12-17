@@ -27,11 +27,9 @@ From the repository root, on an up-to-date `main`:
 ```bash
 git switch main && git pull
 
-# The newest commit on main that made CI build each image.
-# --first-parent: CI tags images with the merge commit on main.
-# The paths are those in ci-tug.yaml and ci-brook.yaml. Changes to .md files build nothing.
-TUG_TAG=$(git log --first-parent -1 --format=%H -- tug protocol/json-schema ':!*.md')
-BROOK_TAG=$(git log --first-parent -1 --format=%H -- brook protocol/json-schema/conversation.json ':!*.md')
+# the images we seek are tagged with the commits that merged them into main
+TUG_TAG=$(git log --first-parent -1 --format=%H -- tug protocol/json-schema ':!*.md' ':!*/docs/*' ':!*/doc/*')
+BROOK_TAG=$(git log --first-parent -1 --format=%H -- brook protocol/json-schema/conversation.json ':!*.md' ':!*/docs/*' ':!*/doc/*')
 
 # Is each image there? An error means CI is still building it, or failed.
 aws ecr describe-images --repository-name stream-lines-tug --image-ids imageTag=$TUG_TAG \
