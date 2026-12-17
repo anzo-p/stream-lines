@@ -1,13 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import conversation from '../../../protocol/json-schema/conversation.json';
-import { tugModels } from './conversation.ts';
+import { modelName, tugModels } from './conversation.ts';
 
 describe('tugModels', () => {
 	it('offers only the models in use, the default among them', () => {
 		const models: Record<string, { status: string }> = conversation.tugModels.models;
 
-		expect(tugModels.aliases.length).toBeGreaterThan(0);
-		expect(tugModels.aliases.every((alias) => models[alias].status === 'inUse')).toBe(true);
-		expect(tugModels.aliases).toContain(tugModels.default);
+		const aliases = tugModels.inUse.map(({ alias }) => alias);
+
+		expect(aliases.length).toBeGreaterThan(0);
+		expect(aliases.every((alias) => models[alias].status === 'inUse')).toBe(true);
+		expect(aliases).toContain(tugModels.default);
+	});
+});
+
+describe('modelName', () => {
+	it('names the model and its version, as Tug does', () => {
+		expect(modelName('global.amazon.ergo-1.0')).toBe('ergo-1.0');
+		expect(modelName('eu.amazon.nova-2-lite-v1:0')).toBe('nova-2-lite-v1:0');
+		expect(modelName('openai.gpt-6.2-astra')).toBe('gpt-6.2-astra');
+		expect(modelName('fixture')).toBe('fixture');
 	});
 });

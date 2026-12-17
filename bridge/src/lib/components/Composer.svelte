@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import { maxPromptChars } from '#lib/conversation.ts';
 
 	type Props = {
@@ -7,9 +8,10 @@
 		/** Returns false to keep the prompt in the box, unsent. */
 		onsend: (prompt: string) => boolean;
 		onstop: () => void;
+		beforeSend?: Snippet;
 	};
 
-	let { busy, placeholder, onsend, onstop }: Props = $props();
+	let { busy, placeholder, onsend, onstop, beforeSend }: Props = $props();
 	let prompt = $state('');
 	let box: HTMLTextAreaElement;
 	const maxHeightPx = 240;
@@ -53,6 +55,7 @@
 		aria-label="Prompt"
 		class="max-h-60 flex-1 resize-none bg-transparent py-2 leading-6 outline-none placeholder:text-zinc-400"
 	></textarea>
+	{@render beforeSend?.()}
 	{#if busy}
 		<button
 			type="button"
