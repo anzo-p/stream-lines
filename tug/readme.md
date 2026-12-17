@@ -82,3 +82,7 @@ This asks the real models questions with known answers, and costs money. It runs
 ```bash
 python -m evaluation --models nova ergo --repeat 3
 ```
+
+## Conversation starters
+
+Bridge's starters are filled by an LLM: see [starters](starters/readme.md).
