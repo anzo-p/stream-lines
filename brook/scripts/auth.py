@@ -29,7 +29,7 @@ LOCAL = Issuer("https://brook.local", "https://brook.local/api", "brook-local", 
 
 
 def deployed(domain):
-    # The same values as brookTokenIssuer in infra/lib/experience/main-stack.ts
+    # The same values as brookTokenIssuer in infra/lib/experience/brook.ts
     return Issuer(f"https://{domain}", f"https://{domain}/api", "brook-cli", "brook-owner", 60 * 60)
 
 

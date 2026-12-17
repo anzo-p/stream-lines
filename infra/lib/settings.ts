@@ -3,6 +3,8 @@ import * as os from 'os';
 import * as path from 'path';
 
 export type BrookSettings = {
+  /** Bridge's page, which reaches Brook at its own address. */
+  bridgeDomainName: string;
   domainName: string;
   hostedZoneName: string;
   jwtPublicKey: string;
@@ -153,13 +155,15 @@ export function readSettings(environment: NodeJS.ProcessEnv = process.env): Sett
   };
 
   const brookDomainName = read.required('BROOK_DOMAIN_NAME');
+  const hostedZoneName = read.required('BROOK_HOSTED_ZONE_NAME');
   const configHome = environment.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
 
   const settings: Settings = {
     account: read.required('AWS_ACCOUNT_ID'),
     brook: {
+      bridgeDomainName: read.withDefault('BRIDGE_DOMAIN_NAME', `bridge.${hostedZoneName}`),
       domainName: brookDomainName,
-      hostedZoneName: read.required('BROOK_HOSTED_ZONE_NAME'),
+      hostedZoneName,
       jwtPublicKey: brookDomainName
         ? read.fileText(
             'BROOK_JWT_PUBLIC_KEY_FILE',
