@@ -8,6 +8,7 @@ import * as ssm from 'aws-cdk-lib/aws-ssm';
 import * as cr from 'aws-cdk-lib/custom-resources';
 import { Construct } from 'constructs';
 import { tugModelsInUse } from '../conversation';
+import { imageTagFromContext } from '../image-tag';
 import { TugSettings } from '../settings';
 
 export const tugRuntimeName = 'tug_market_data';
@@ -45,7 +46,7 @@ export class TugStack extends cdk.NestedStack {
     });
 
     // AgentCore keeps the image it started with, so an update in place needs another tag than latest.
-    const imageTag = this.node.tryGetContext('tugImageTag') ?? 'latest';
+    const imageTag = imageTagFromContext(this, 'tugImageTag');
     const ecrRepository = ecr.Repository.fromRepositoryName(this, 'EcrRepository', 'stream-lines-tug');
 
     const runtimeArnPattern = this.formatArn({

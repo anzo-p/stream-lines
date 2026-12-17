@@ -8,6 +8,7 @@ import * as logs from 'aws-cdk-lib/aws-logs';
 import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
 import { tugRuntimeArnParameterName, tugRuntimeName } from '../services/tug-stack';
 import { patienceSeconds } from '../conversation';
+import { imageTagFromContext } from '../image-tag';
 import { BrookSettings } from '../settings';
 import { EdgeStack } from './edge-stack';
 
@@ -70,7 +71,7 @@ export function addBrook(
   });
 
   // Tug deploys use the same pattern: a new tag in context moves the function to the new image.
-  const imageTag = stack.node.tryGetContext('brookImageTag') ?? 'latest';
+  const imageTag = imageTagFromContext(stack, 'brookImageTag');
   const ecrRepository = ecr.Repository.fromRepositoryName(stack, 'EcrRepository', 'stream-lines-brook');
 
   const logGroup = new logs.LogGroup(stack, 'Logs', {
