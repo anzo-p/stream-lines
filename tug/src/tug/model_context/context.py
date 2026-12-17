@@ -29,10 +29,7 @@ def market_data_context(
     if any(tool["name"] == RUN_PYTHON_TOOL for tool in tools):
         sections.append(instructions.python_analysis(max_python_sessions))
     sections.append("# Tables")
-    sections.extend(
-        _describe(catalog, table, published[table.name], catalog.tables[:index])
-        for index, table in enumerate(catalog.tables)
-    )
+    sections.extend(describe_tables(catalog, published))
     sections.append(f"# Writing SQL\n\nToday's UTC date is {today.isoformat()}.")
     date_columns = sorted({table.partition_date_column for table in catalog.tables})
     sections.append(
@@ -49,6 +46,14 @@ def market_data_context(
         sections.extend([f"# Example queries\n\n{instructions.EXAMPLES}", *examples])
     sections.append(f"# Answering\n\n{instructions.ANSWER}")
     return "\n\n".join(sections)
+
+
+def describe_tables(catalog: Catalog, published: Mapping[str, Partitions]) -> list[str]:
+    """Each table as the model reads it: its meaning, columns and the dates it covers."""
+    return [
+        _describe(catalog, table, published[table.name], catalog.tables[:index])
+        for index, table in enumerate(catalog.tables)
+    ]
 
 
 def _describe(

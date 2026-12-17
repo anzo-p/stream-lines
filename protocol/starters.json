@@ -1,0 +1,137 @@
+{
+  "levels": {
+    "simple": "One table and one or two SQL queries, such as the biggest movers of one period.",
+    "deep": "Several queries, comparisons or calculations across companies, periods or tables, still well within a few minutes of work."
+  },
+  "sections": {
+    "market": {
+      "about": "Prices, trading and moves of the companies and the index.",
+      "simple": {
+        "wanted": 15,
+        "starters": [
+          "Which companies drove the index this month?",
+          "How did the semiconductor stocks do this week?",
+          "Which five companies had the biggest regular-hours gains this week?",
+          "Which five companies had the most regular-hours trading value yesterday?",
+          "How did the index’s close change each trading day last week?",
+          "What was Nvidia’s largest regular-hours daily price range this month?",
+          "Which Tesla half-hour window had the highest trading value this week?",
+          "How did Apple’s extended-hours price move after yesterday’s regular close?",
+          "How did Microsoft’s return compare with Amazon’s over the last year?",
+          "What was Boeing’s biggest close-to-close drop last month?",
+          "Did Costco close above its regular-hours average price yesterday?",
+          "How did JPMorgan’s daily trading value change during this month?",
+          "Which energy stock rose the most this week: Exxon, Chevron or ConocoPhillips?",
+          "What was the index’s biggest one-day decline in the last year?",
+          "What was Meta’s average daily regular-hours price range last month?"
+        ]
+      },
+      "deep": {
+        "wanted": 15,
+        "starters": [
+          "Which five stocks lagged the index the most this month based on close-to-close returns?",
+          "How did Nvidia's average daily regular-hours trading value this week compare with the prior four weeks?",
+          "Which of Apple, Microsoft and Alphabet had the smallest average daily regular-hours price range last month?",
+          "What share of last week's regular-hours trading value came from the five most traded companies?",
+          "How often did the index rise on days when both Amazon and Meta fell during the last year?",
+          "Which five companies had yesterday's regular-hours trading value furthest above their prior 20-session average?",
+          "Which five companies most often closed above their daily volume-weighted average price last month?",
+          "How did Goldman Sachs and Morgan Stanley's daily trading ranges compare on the index's up and down days last month?",
+          "How did Broadcom's close-to-close returns correlate with the index on a daily basis over the last year?",
+          "Which five companies had the largest price moves from yesterday's regular close to the end of after-hours trading?",
+          "How did Tesla's returns within this week's overnight windows compare with its next-day regular-hours returns?",
+          "Which five companies had the biggest positive turnaround from last month's return to this month so far?",
+          "How did Costco's average daily trading value and price range this week compare with last week?",
+          "Which of Exxon, Chevron and ConocoPhillips had the smallest day-to-day swings in trading value last month?",
+          "What was the index's average regular-hours high-low range on days it closed higher versus lower last month?"
+        ]
+      }
+    },
+    "financials": {
+      "about": "The companies' income statements, balance sheets and cash flows.",
+      "simple": {
+        "wanted": 15,
+        "starters": [
+          "Which five companies grew revenue the most between the last two fiscal years?",
+          "Which five companies had the biggest net income turnaround in the latest fiscal year?",
+          "How did Nvidia's gross profit and operating income change over the last three fiscal years?",
+          "Which five companies had the highest operating margin in the latest fiscal year?",
+          "Which five companies generated the most free cash flow in the latest fiscal year?",
+          "Which five companies improved operating cash flow the most in the latest fiscal year?",
+          "How did Pfizer's research and development spending change over the last three fiscal years?",
+          "Which five companies spent the most on share buybacks in the latest fiscal year?",
+          "Which five companies paid the largest dividends in the latest fiscal year?",
+          "How did Amazon's operating cash flow and capital expenditures change over the last three fiscal years?",
+          "Which five companies grew total assets the most between the last two fiscal year ends?",
+          "Which of JPMorgan, Bank of America and Citigroup grew shareholder equity the most in the latest fiscal year?",
+          "How did inventories at Costco, Home Depot and Target change between the last two fiscal year ends?",
+          "Which five companies reduced long-term debt the most in the latest fiscal year?",
+          "How did Apple's cash and short-term investments change over the last three fiscal year ends?"
+        ]
+      },
+      "deep": {
+        "wanted": 15,
+        "starters": [
+          "Which five companies had operating cash flow furthest above net income in the latest fiscal year?",
+          "How did Microsoft's free cash flow margin compare with Alphabet's over the last three fiscal years?",
+          "Which five companies had the highest research and development expense relative to revenue in the latest fiscal year?",
+          "How did ExxonMobil's capital expenditures compare with Chevron's and ConocoPhillips' over the last three fiscal years?",
+          "Which five companies had the highest return on equity in the latest fiscal year?",
+          "How did AT&T's long-term debt and interest expense change over the last three fiscal years?",
+          "Which five companies had the most goodwill and intangible assets relative to total assets at the latest fiscal year end?",
+          "How did Walmart's inventory growth compare with its revenue growth over the last three fiscal years?",
+          "Which five companies had the strongest current ratio at the latest fiscal year end?",
+          "How did Adobe's operating margin compare with Salesforce's over the last three fiscal years?",
+          "Which five companies grew revenue the most year over year in the latest reported quarter?",
+          "How did Eli Lilly's revenue and operating margin change over the last four reported quarters?",
+          "How did Verizon's free cash flow compare with its dividend payments over the last three fiscal years?",
+          "Which five companies had the highest stock-based compensation relative to operating cash flow in the latest fiscal year?",
+          "How did Coca-Cola's effective tax rate compare with PepsiCo's over the last three fiscal years?"
+        ]
+      }
+    },
+    "joined": {
+      "about": "Prices or moves together with the companies' financials.",
+      "simple": {
+        "wanted": 15,
+        "starters": [
+          "Which five companies with rising revenue last fiscal year had the biggest regular-hours gains this month?",
+          "Which five companies with positive free cash flow last fiscal year fell the most this week?",
+          "How did Nvidia's revenue growth in the latest fiscal year compare with its stock return over the last year?",
+          "Which of JPMorgan, Bank of America and Citigroup had rising annual net income and the biggest stock gain this month?",
+          "Which five companies with the highest net margins last fiscal year had the biggest stock moves this week?",
+          "How did Microsoft's free cash flow margin last fiscal year compare with its stock return this year?",
+          "Which five companies with falling long-term debt last fiscal year had the strongest stock returns last month?",
+          "How did Apple's annual operating income growth compare with its share-price return over the last year?",
+          "Did ExxonMobil's stock gain this month exceed its latest annual revenue growth?",
+          "How did stock returns this month compare with latest-quarter revenue growth for Walmart, Target and Costco?",
+          "How did Tesla's latest annual operating margin compare with its stock return over the last year?",
+          "Which five companies with a net loss last fiscal year had the biggest stock rebounds this month?",
+          "How did Amazon's latest annual capital spending growth compare with its stock return this year?",
+          "Which five companies with the highest return on equity last fiscal year had the strongest stock returns this week?",
+          "Which five companies with shrinking inventories last fiscal year had the biggest stock gains this month?"
+        ]
+      },
+      "deep": {
+        "wanted": 15,
+        "starters": [
+          "How did Nvidia and AMD’s latest-quarter gross margins compare with their stock returns this month?",
+          "Did Intel’s stock return over the last year outpace its latest annual revenue growth?",
+          "How did Pfizer, Merck and AbbVie’s annual R&D growth compare with their stock returns this month?",
+          "How did Walmart, Target and Costco’s annual inventory turnover compare with their stock returns this month?",
+          "How did Boeing’s annual operating cash flow turnaround compare with its stock return this year?",
+          "Did Chevron’s annual free cash flow cover dividends and buybacks, and how did its stock do this month?",
+          "How did Home Depot and Lowe’s annual return on assets compare with their stock returns this month?",
+          "How did Disney and Comcast’s annual free cash flow margins compare with their stock returns this year?",
+          "How did Coca-Cola and PepsiCo’s annual dividend growth compare with their stock returns this month?",
+          "How did Visa and Mastercard’s latest-quarter net margins compare with their stock returns this month?",
+          "Which five companies with negative annual free cash flow had the highest regular-hours trading value yesterday?",
+          "Which five companies with rising annual cash reserves beat the index by the most last month?",
+          "Which five companies with falling year-over-year quarterly operating margins gained the most after yesterday’s close?",
+          "Which five companies with annual net losses but positive operating cash flow had the biggest stock gains this week?",
+          "Which five companies with the largest annual increases in share buybacks had the strongest stock returns last month?"
+        ]
+      }
+    }
+  }
+}

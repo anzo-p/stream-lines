@@ -16,25 +16,13 @@ from tug.app import create_app
 from tug.model_context.catalog import load_catalog
 from tug.models import bedrock_models
 
+from .deployed import Summaries, use_deployed_settings
 from .grading import problems
 from .questions import QUESTIONS, Question
 from .reference import known_answers
 
 OUTPUT = Path(__file__).parent / "output"
-RUNTIME = "tug_market_data"
 TOKEN_KINDS = ("input", "cache_read", "cache_write", "output")
-
-
-class _Summaries(logging.Handler):
-    """Tug's own log line for each request, by request id."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.by_request: dict[str, dict[str, Any]] = {}
-
-    def emit(self, record: logging.LogRecord) -> None:
-        summary = json.loads(record.getMessage())
-        self.by_request[summary["request_id"]] = summary
 
 
 def main() -> None:
@@ -54,7 +42,7 @@ def main() -> None:
             print(f"{question.id}: {expected[question.id] or 'no data'}")
         return
 
-    _use_deployed_settings()
+    use_deployed_settings()
     if "TUG_ATHENA_WORKGROUP" not in os.environ:
         parser.error("Tug is not deployed, so set TUG_ATHENA_WORKGROUP, such as athenaWorkGroup")
     if "TUG_CODE_INTERPRETER_ID" not in os.environ:
@@ -63,7 +51,7 @@ def main() -> None:
     if unknown := set(options.models) - profiles:
         parser.error(f"unknown models {sorted(unknown)}, choose from {sorted(profiles)}")
 
-    summaries = _Summaries()
+    summaries = Summaries()
     completions = logging.getLogger("tug.invocations")
     completions.addHandler(summaries)  # Also keeps Tug from printing these lines.
     app = create_app()
@@ -129,28 +117,6 @@ def _verdict(result: dict[str, Any]) -> str:
 
 def _sql(athena: Any, query_id: str) -> str:
     return athena.get_query_execution(QueryExecutionId=query_id)["QueryExecution"]["Query"]
-
-
-def _use_deployed_settings() -> None:
-    """Take the limits, workgroup and Python sandbox of the deployed Tug, if there is one.
-    Variables already set here win. The models always come from this checkout."""
-    os.environ.setdefault("AWS_REGION", boto3.session.Session().region_name or "")
-    control = boto3.client("bedrock-agentcore-control")
-    runtimes = control.get_paginator("list_agent_runtimes").paginate()
-    runtime_id = next(
-        (
-            runtime["agentRuntimeId"]
-            for page in runtimes
-            for runtime in page["agentRuntimes"]
-            if runtime["agentRuntimeName"] == RUNTIME
-        ),
-        None,
-    )
-    if runtime_id is None:
-        return
-    deployed = control.get_agent_runtime(agentRuntimeId=runtime_id)["environmentVariables"]
-    for name, value in deployed.items():
-        os.environ.setdefault(name, value)
 
 
 if __name__ == "__main__":
