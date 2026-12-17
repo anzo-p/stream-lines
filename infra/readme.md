@@ -22,21 +22,15 @@ Infra and the images must come from the same commit, because they share settings
 
 ### Find the image for each service
 
-From the repository root, on an up-to-date `main`:
+In `infra/`, on an up-to-date `main`:
 
 ```bash
 git switch main && git pull
-
-# the images we seek are tagged with the commits that merged them into main
-TUG_TAG=$(git log --first-parent -1 --format=%H -- tug protocol/json-schema ':!*.md' ':!*/docs/*' ':!*/doc/*')
-BROOK_TAG=$(git log --first-parent -1 --format=%H -- brook protocol/json-schema/conversation.json ':!*.md' ':!*/docs/*' ':!*/doc/*')
-
-# Is each image there? An error means CI is still building it, or failed.
-aws ecr describe-images --repository-name stream-lines-tug --image-ids imageTag=$TUG_TAG \
-  --query 'imageDetails[0].imagePushedAt' --output text
-aws ecr describe-images --repository-name stream-lines-brook --image-ids imageTag=$BROOK_TAG \
-  --query 'imageDetails[0].imagePushedAt' --output text
+TUG_TAG=$(scripts/image-tag.sh tug)
+BROOK_TAG=$(scripts/image-tag.sh brook)
 ```
+
+Each image is tagged with the commit that merged its service into `main`. The script finds that commit on `origin/main`, from any folder or branch, and checks that ECR has its image. If not, it says so and leaves the tag empty. The deploy then stops before it changes anything.
 
 A new tag is what makes CloudFormation update Tug or Brook. With the same tag, it sees no change and leaves the old image running (because synth sees just `latest` again).
 
