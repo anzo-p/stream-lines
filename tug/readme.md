@@ -4,7 +4,7 @@
   <img src="docs/tug.png" alt="Tug image" />
 </div>
 
-Tug is an AI Agent that *tugs* around an LLM for it to reach and settle into discoveries in the financial data of stream-lines.
+Tug is an AI Agent that **tugs** around an LLM for it to reach and settle into discoveries in the financial data of stream-lines.
 
 It runs on AWS Bedrock AgentCore. The LLM queries our Athena tables, may analyze the results in a Python sandbox, and answers.
 

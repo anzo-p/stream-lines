@@ -6,7 +6,7 @@
 
 Floorist lays **parquets** with the loving care and nimble hands of a **florist**.
 
-This service exports price data from InfluxDB to Parquet files on S3 and publishes them as Athena tables for [Tug](../tug/readme.md).
+This service exports price data from InfluxDB to Parquet files on S3 and publishes them as Athena tables, for [Tug](../tug/readme.md).
 
 ## Run
 

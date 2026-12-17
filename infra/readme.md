@@ -1,25 +1,55 @@
 # Infra
 
-The AWS side of stream-lines, as seven CDK stacks:
+The AWS CDK stacks that run StreamLines.
 
-- **StreamLines-Infra** stays up: the network, InfluxDB on its own machine, and a bastion to reach it.
-- **StreamLines-Parthenon** stays up: the Glue database and the Athena workgroup. Termination protection keeps it from being deleted.
-- **StreamLines-Services** comes and goes: the services and [Tug](../tug/readme.md).
-- **StreamLines-Experience** stays up: the public face, [Brook](../brook/README.md) on Lambda behind CloudFront, at your domain.
-- **StreamLines-Edge** holds its certificate and firewall in us-east-1, where CloudFront needs them.
-- **StreamLines-GitHub** is deployed once: the role that lets GitHub Actions upload images and restart services, without stored keys.
-- **StreamLines-Budget** is deployed once, in us-east-1 where budgets must be: with `BUDGET_ALERT_EMAIL` in `.env`, it emails you when the month's costs pass each amount in `BUDGET_ALERTS_USD`, by default `66,100`.
+## Stacks
 
-Data lives outside the stacks, the InfluxDB drive, in S3, and DynamoDB, so it survives when they are removed.
+| Stack | Stays up | Idle costs | Holds |
+|---|---|---|---|
+| StreamLines-Infra | yes | the InfluxDB machine, its drive and the bastion | The network, InfluxDB on its own machine, and a bastion to reach it |
+| StreamLines-Parthenon | yes, protected from deletion | no | The Glue database and the Athena workgroup. They can be rebuilt from the Parquet files. |
+| StreamLines-Services | free to tear down to save costs | the NAT gateway and the running ECS tasks | All the computing in the deep backend. When it's back up, historical data recovers fully ([Beacons](../beacons/README.md), [Currents](../currents/readme.md), [Floorist](../floorist/README.md), [Gather](../gather/readme.md), [Narwhal](../narwhal/readme.md) and [Tug](../tug/readme.md)). Real-time data, the individual trades and quotes, does not ([Ingest](../ingest/readme.md) and [Ripples](../ripples/readme.md)). |
+| StreamLines-Experience | yes | not really | The public face: [Brook](../brook/README.md) on Lambda behind CloudFront, at your domain |
+| StreamLines-Edge | yes | a little: the firewall | The certificate and firewall for StreamLines-Experience, in us-east-1 where CloudFront needs them |
+| StreamLines-GitHub | yes, deployed once | no | The role that lets GitHub Actions upload images and restart services, without stored keys |
+| StreamLines-Budget | up to you | no | Emails you when the month's costs pass notification limits that you can set, see lib/settings for `BUDGET_ALERTS_USD` |
 
-## Deploy the services
+Data lives outside the stacks: on the InfluxDB drive, in S3 and in DynamoDB. It survives when the stacks are removed.
 
-Log in to AWS. Then in `infra/`:
+## Deploy
+
+Infra and the images must come from the same commit, because they share settings and `protocol/json-schema/conversation.json`.
+
+### Find the image for each service
+
+From the repository root, on an up-to-date `main`:
+
+```bash
+git switch main && git pull
+
+# The newest commit on main that made CI build each image.
+# --first-parent: CI tags images with the merge commit on main.
+# The paths are those in ci-tug.yaml and ci-brook.yaml. Changes to .md files build nothing.
+TUG_TAG=$(git log --first-parent -1 --format=%H -- tug protocol/json-schema ':!*.md')
+BROOK_TAG=$(git log --first-parent -1 --format=%H -- brook protocol/json-schema/conversation.json ':!*.md')
+
+# Is each image there? An error means CI is still building it, or failed.
+aws ecr describe-images --repository-name stream-lines-tug --image-ids imageTag=$TUG_TAG \
+  --query 'imageDetails[0].imagePushedAt' --output text
+aws ecr describe-images --repository-name stream-lines-brook --image-ids imageTag=$BROOK_TAG \
+  --query 'imageDetails[0].imagePushedAt' --output text
+```
+
+A new tag is what makes CloudFormation update Tug or Brook. With the same tag, it sees no change and leaves the old image running (because synth sees just `latest` again).
+
+### 1. Deploying Services
+
+Deploy first, because Brook uses Tug's runtime. In `infra/`:
 
 ```bash
 npm ci
-npx cdk diff StreamLines-Services -c runMode=slim
-npx cdk deploy StreamLines-Services -c runMode=slim
+npx cdk diff StreamLines-Services -c runMode=slim -c tugImageTag=$TUG_TAG
+npx cdk deploy StreamLines-Services -c runMode=slim -c tugImageTag=$TUG_TAG --require-approval broadening
 ```
 
 The deploy also creates or updates StreamLines-Parthenon.
@@ -28,41 +58,25 @@ The deploy also creates or updates StreamLines-Parthenon.
 |------------------|------------------------------------------------------------------------------------------------|
 | `slim`           | Historical data only: Gather as a scheduled task, Currents, Narwhal, Floorist, Beacons and Tug |
 | `budget`         | Also real-time data: Ingest, Ripples and Kinesis. Gather runs all the time                     |
-| `core` (default) | The same as `budget`, but Gather and Currents don't use the cheaper Spot machines              |
+| `core` (default) | The same as `budget`, but Gather and Currents don't use the cheaper Spot machines. Sometimes AWS has no spots available. |
 
-**The stack deletes itself every day at 17:00 one hour after NYSE regular hours**, to save money. This is alright, as gather will recover from where it left off. To keep the services stack, add `-c autoTeardown=false` and remove it yourself later:
+**The stack deletes itself every day at 17:00**, one hour after NYSE regular hours, to save money. Gather goes on from where it left off. To keep the stack, add `-c autoTeardown=false`, and remove it manually if needed:
 
 ```bash
 npx cdk destroy StreamLines-Services
 ```
 
-A new stack gives Tug a new address, shown as `TugRuntimeArn` after the deploy. The deployed Brook finds it by itself.
+A new stack gives Tug a new address. Brook needs it and will discover it by itself.
 
-## Deploy Brook
-
-Once, bootstrap us-east-1, and make the key pair that signs your tokens:
+### 2. Deploying Experience
 
 ```bash
-npx cdk bootstrap aws://<account>/us-east-1
-python3 ../brook/scripts/auth.py --domain brook.example.com
+npx cdk deploy StreamLines-Experience -c brookImageTag=$BROOK_TAG --require-approval broadening
 ```
 
-Add to `.env` your domain and its Route 53 hosted zone:
+It also deploys StreamLines-Edge.
 
-```bash
-BROOK_DOMAIN_NAME=brook.example.com
-BROOK_HOSTED_ZONE_NAME=example.com
-```
-
-Then deploy. It also deploys StreamLines-Edge.
-
-```bash
-npx cdk deploy StreamLines-Experience
-```
-
-The firewall costs about $7 a month. To update Brook, deploy with `-c brookImageTag=<commit ID>`.
-
-## Update a service
+## Update the other services
 
 A push to `main` tests the service and uploads its image to ECR, tagged `latest` and with the commit ID. Scheduled tasks use it on their next run, and CI restarts the services that run all the time. To restart one by hand, here Currents:
 
@@ -72,12 +86,6 @@ CLUSTER="$(aws ecs list-clusters --query "clusterArns[?contains(@, 'StreamLines'
 SERVICE="$(aws ecs list-services --cluster "$CLUSTER" --query "serviceArns[?contains(@, 'Currents')] | [0]" --output text)"
 
 aws ecs update-service --cluster "$CLUSTER" --service "$SERVICE" --force-new-deployment
-```
-
-A new stack starts Tug from `latest`. To update a running Tug, deploy with a commit ID:
-
-```bash
-npx cdk deploy StreamLines-Services -c runMode=slim -c tugImageTag=<commit ID>
 ```
 
 To go back to an older image, point `latest` at its commit ID, and restart the service if needed:
@@ -90,7 +98,9 @@ docker buildx imagetools create -t "$REGISTRY/stream-lines-gather:latest" "$REGI
 
 To run Gather at once, see [its readme](../gather/readme.md#run-as-an-ecs-task).
 
-## Open InfluxDB
+## InfluxDB
+
+### Open it
 
 InfluxDB has no public address. Reach it through the bastion with AWS SSM, which needs no SSH keys or open ports. Install the [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html) first.
 
@@ -131,7 +141,15 @@ sudo docker ps
 curl -s http://localhost:8086/health
 ```
 
-## Replace the InfluxDB machine
+### Check the disk space
+
+On the machine, the data drive is at `/mnt/influxdb-data`:
+
+```bash
+df -h /mnt/influxdb-data
+```
+
+### Replace the machine
 
 For example, for a newer Amazon Linux. The data drive stays, but it fits only one machine at a time, so the old machine goes first. Take the services down, then stop the old machine, so that the drive comes off cleanly, and snapshot the drive in case:
 
@@ -153,19 +171,19 @@ Then deploy as in [step 4](#set-up-a-new-account), with the endpoints. The new m
 
 ## Set up a new account
 
-Needed once. Everything goes to `eu-north-1`.
+Needed once. Everything goes to `eu-north-1`, except Edge and Budget, which go to `us-east-1`.
 
 **1. Create what lives outside the stacks**
 
-| What             | Details                                                                                                                    |
-|------------------|----------------------------------------------------------------------------------------------------------------------------|
-| S3 buckets       | Three: one for the app, and one each for the checkpoints of Currents and Ripples                                           |
-| ECR repositories | `stream-lines-` +  `beacons`, `brook`, `currents`, `floorist`, `gather`, `influxdb`, `ingest`, `narwhal`, `ripples`, `tug` |
-| DynamoDB table   | `StreamLinesGatherTable`, with the string keys `pk` and `sk`                                                               |
-| EBS volume       | `gp3` in `eu-north-1a`, left unattached. It holds all InfluxDB data, with its users, tokens and dashboards                 |
-| EC2 key pair     | For the InfluxDB machine                                                                                                   |
+| What             | Details                                                                                                                   |
+|------------------|---------------------------------------------------------------------------------------------------------------------------|
+| S3 buckets       | Three: one for the app, and one each for the checkpoints of Currents and Ripples                                          |
+| ECR repositories | `stream-lines-` + `beacons`, `brook`, `currents`, `floorist`, `gather`, `influxdb`, `ingest`, `narwhal`, `ripples`, `tug` |
+| DynamoDB table   | `StreamLinesGatherTable`, with the string keys `pk` and `sk`                                                              |
+| EBS volume       | `gp3` in `eu-north-1a`, left unattached. It holds all InfluxDB data, with its users, tokens and dashboards                |
+| EC2 key pair     | For the InfluxDB machine                                                                                                  |
 
-To create it, and keep its private key to yourself:
+To create the key pair, and keep its private key to yourself:
 
 ```bash
 (umask 077; aws ec2 create-key-pair --key-name <name> --query KeyMaterial --output text > ~/.ssh/<name>.pem)
@@ -173,17 +191,17 @@ To create it, and keep its private key to yourself:
 
 **2. Add the secrets** to AWS Secrets Manager
 
-| Secret                                                                            | Key                                                                      |
-|-----------------------------------------------------------------------------------|--------------------------------------------------------------------------|
-| `prod/alpaca/api`                                                                 | `alpaca.authentication.api-key`, `alpaca.authentication.api-secret`      |
-| `prod/fred/api`                                                                   | `fred.authentication.api-key`                                            |
-| `prod/alphaVantage/api`                                                           | `alpha-vantage.authentication.api-key`                                   |
-| `prod/internal/shared-secret`                                                     | `internal.shared-secret`                                                 |
-| `prod/influxdb/admin-token/init`                                                  | Plain text, a long random token of your own                              |
-| `prod/influxdb/admin-password/init`                                               | Plain text, the password of the first InfluxDB user                      |
-| `prod/influxdb/market-data-historical/read` and `/read-write`                     | `influxdb.token`                                                         |
-| `prod/influxdb/market-data-realtime/read` and `/write`                            | `influxdb.token`                                                         |
-| `prod/influxdb/training-data/read-write`                                          | `influxdb.token`                                                         |
+| Secret                                                        | Key                                                                 |
+|---------------------------------------------------------------|---------------------------------------------------------------------|
+| `prod/alpaca/api`                                             | `alpaca.authentication.api-key`, `alpaca.authentication.api-secret` |
+| `prod/fred/api`                                               | `fred.authentication.api-key`                                       |
+| `prod/alphaVantage/api`                                       | `alpha-vantage.authentication.api-key`                              |
+| `prod/internal/shared-secret`                                 | `internal.shared-secret`                                            |
+| `prod/influxdb/admin-token/init`                              | Plain text, a long random token of your own                         |
+| `prod/influxdb/admin-password/init`                           | Plain text, the password of the first InfluxDB user                 |
+| `prod/influxdb/market-data-historical/read` and `/read-write` | `influxdb.token`                                                    |
+| `prod/influxdb/market-data-realtime/read` and `/write`        | `influxdb.token`                                                    |
+| `prod/influxdb/training-data/read-write`                      | `influxdb.token`                                                    |
 
 The `influxdb.token` values come in step 5.
 
@@ -208,9 +226,9 @@ It is done when the log says `InfluxDB started`. Check that the health command a
 npx cdk deploy StreamLines-Infra
 ```
 
-Later on, always run `npx cdk diff StreamLines-Infra` first. If it wants to replace the InfluxDB machine, [replace it by hand](#replace-the-influxdb-machine) instead.
+Later on, always run `npx cdk diff StreamLines-Infra` first. If it wants to replace the InfluxDB machine, [replace it by hand](#replace-the-machine) instead.
 
-**5. Create the InfluxDB buckets and tokens.** [Open InfluxDB](#open-influxdb), and log in with `INFLUXDB_INIT_USERNAME` and the password above. Create the buckets named in `.env`, and one token for each secret above.
+**5. Create the InfluxDB buckets and tokens.** [Open InfluxDB](#open-it), and log in with `INFLUXDB_INIT_USERNAME` and the password above. Create the buckets named in `.env`, and one token for each secret above.
 
 **6. Let GitHub in, and upload the images.** Deploy the role, and save its address as a variable on GitHub:
 
@@ -223,7 +241,27 @@ gh variable set AWS_ROLE_ARN --body "$(aws cloudformation describe-stacks \
 
 Only runs on `main` can use the role. If the repository moves or gets a new name, change it in `bin/infra.ts`. Then run the CI/CD workflow of each service on `main`.
 
-Then [deploy the services](#deploy-the-services).
+**7. Prepare Brook.** Bootstrap us-east-1, and make the key pair that signs your tokens:
+
+```bash
+npx cdk bootstrap aws://<account>/us-east-1
+python3 ../brook/scripts/auth.py --domain brook.example.com
+```
+
+Add to `.env` your domain and its Route 53 hosted zone:
+
+```bash
+BROOK_DOMAIN_NAME=brook.example.com
+BROOK_HOSTED_ZONE_NAME=example.com
+```
+
+**8. Optionally, add the budget.** Add `BUDGET_ALERT_EMAIL` to `.env`, and `BUDGET_ALERTS_USD` for other amounts than the default `66,100`. Then:
+
+```bash
+npx cdk deploy StreamLines-Budget
+```
+
+Then [deploy](#deploy).
 
 ## Check
 
