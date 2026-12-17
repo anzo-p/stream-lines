@@ -1,9 +1,9 @@
 <script lang="ts">
 	import Composer from '#lib/components/Composer.svelte';
+	import ModelPicker from '#lib/components/ModelPicker.svelte';
 	import Sidebar from '#lib/components/Sidebar.svelte';
 	import Thread from '#lib/components/Thread.svelte';
 	import TokenDialog from '#lib/components/TokenDialog.svelte';
-	import { tugModels } from '#lib/conversation.ts';
 	import { desk, type Mode } from '#lib/desk.svelte.ts';
 	import { session } from '#lib/session.svelte.ts';
 
@@ -52,7 +52,22 @@
 		class="fixed inset-y-0 left-0 z-20 w-64 -translate-x-full bg-zinc-50 transition-transform md:static md:translate-x-0 dark:bg-zinc-950"
 		class:translate-x-0={sidebarOpen}
 	>
-		<Sidebar onpick={() => (sidebarOpen = false)} />
+		<Sidebar onpick={() => (sidebarOpen = false)}>
+			{#snippet account()}
+				<button
+					type="button"
+					onclick={() => {
+						askingForToken = true;
+						sidebarOpen = false;
+					}}
+					class="w-full rounded-lg px-3 py-2 text-left text-sm {hasToken
+						? 'text-zinc-500 hover:bg-zinc-200 dark:hover:bg-zinc-800'
+						: 'bg-amber-100 text-amber-900 dark:bg-amber-900 dark:text-amber-100'}"
+				>
+					{hasToken ? `Token · ${minutesLeft} min left` : 'Add token'}
+				</button>
+			{/snippet}
+		</Sidebar>
 	</aside>
 	{#if sidebarOpen}
 		<button
@@ -78,9 +93,7 @@
 
 			{#if desk.active}
 				<span class="text-sm text-zinc-500">
-					{modes.find((option) => option.value === desk.active?.mode)?.label}{desk.active.model
-						? ` · ${desk.active.model}`
-						: ''}
+					{modes.find((option) => option.value === desk.active?.mode)?.label}
 				</span>
 			{:else}
 				<div class="flex rounded-full bg-zinc-100 p-0.5 text-sm dark:bg-zinc-800" role="radiogroup">
@@ -96,29 +109,7 @@
 						</button>
 					{/each}
 				</div>
-				{#if desk.newMode === 'market-data'}
-					<select
-						bind:value={desk.newModel}
-						aria-label="Tug's model"
-						class="rounded-lg bg-transparent px-2 py-1 text-sm text-zinc-600 dark:text-zinc-300"
-					>
-						<option value="">Default ({tugModels.default})</option>
-						{#each tugModels.aliases as model (model)}
-							<option value={model}>{model}</option>
-						{/each}
-					</select>
-				{/if}
 			{/if}
-
-			<button
-				type="button"
-				onclick={() => (askingForToken = true)}
-				class="ml-auto rounded-full px-3 py-1 text-sm {hasToken
-					? 'text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800'
-					: 'bg-amber-100 text-amber-900 dark:bg-amber-900 dark:text-amber-100'}"
-			>
-				{hasToken ? `Token · ${minutesLeft} min` : 'Add token'}
-			</button>
 		</header>
 
 		{#if desk.active}
@@ -129,6 +120,7 @@
 					placeholder={mode === 'chat' ? 'Message' : 'Ask about the market'}
 					onsend={send}
 					onstop={() => desk.stop()}
+					beforeSend={mode === 'market-data' ? modelPicker : undefined}
 				/>
 			</div>
 		{:else}
@@ -142,6 +134,7 @@
 						placeholder={mode === 'chat' ? 'Message' : 'Ask about the market'}
 						onsend={send}
 						onstop={() => desk.stop()}
+						beforeSend={mode === 'market-data' ? modelPicker : undefined}
 					/>
 				</div>
 				{#if mode === 'market-data'}
@@ -163,5 +156,9 @@
 		{/if}
 	</main>
 </div>
+
+{#snippet modelPicker()}
+	<ModelPicker model={desk.model} onchoose={(model: string) => desk.chooseModel(model)} />
+{/snippet}
 
 <TokenDialog bind:open={askingForToken} />

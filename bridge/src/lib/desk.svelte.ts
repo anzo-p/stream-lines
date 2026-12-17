@@ -47,6 +47,20 @@ class Desk {
 		return this.conversations.find((conversation) => conversation.id === this.activeId) ?? null;
 	}
 
+	/** Tug's model for the next question, or '' for Tug's default. */
+	get model(): string {
+		return this.active ? this.active.model : this.newModel;
+	}
+
+	chooseModel(model: string) {
+		if (this.active) {
+			this.active.model = model;
+			this.#save();
+		} else {
+			this.newModel = model;
+		}
+	}
+
 	startNew() {
 		this.activeId = null;
 	}

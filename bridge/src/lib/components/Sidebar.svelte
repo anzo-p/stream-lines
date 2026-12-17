@@ -1,7 +1,9 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import { desk } from '#lib/desk.svelte.ts';
 
-	let { onpick }: { onpick: () => void } = $props();
+	/** account: the bottom of the sidebar, for the token now and the user's account later. */
+	let { onpick, account }: { onpick: () => void; account: Snippet } = $props();
 	const newest = $derived([...desk.conversations].sort((a, b) => b.updatedAt - a.updatedAt));
 </script>
 
@@ -53,4 +55,8 @@
 			</li>
 		{/each}
 	</ul>
+
+	<div class="border-t border-zinc-200 pt-2 dark:border-zinc-800">
+		{@render account()}
+	</div>
 </nav>
