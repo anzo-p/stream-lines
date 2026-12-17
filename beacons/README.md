@@ -1,12 +1,12 @@
 # Beacons
 
 <div align="center">
-  <img src="docs/beacon.png" alt="Beacon image" />
+  <img src="docs/beacons.png" alt="Beacon image" />
 </div>
 
-Beacons are something to look out for when the weather is foggy or stormy.
+Beacons are something to look out for when the weather is foggy or stormy, like company fundamentals when the markets go wild.
 
-This service fetches the income statements, balance sheets and cash flows of some 200 companies from Alpha Vantage and publishes them as Athena tables for [Tug](../tug).
+This service fetches the income statements, balance sheets and cash flows of some 200 companies from Alpha Vantage and publishes them as Athena tables, for [Tug](../tug).
 
 ## Run
 
