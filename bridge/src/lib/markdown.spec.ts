@@ -23,12 +23,28 @@ describe('renderMarkdown', () => {
 		expect(html).toContain('bold');
 	});
 
-	it('keeps only web links, and opens them in a new tab', () => {
-		const html = renderMarkdown('[source](https://example.com) [bad](javascript:alert(1))');
+	it('keeps only https links, opens them in a new tab and shows where they lead', () => {
+		const html = renderMarkdown(
+			'[source](https://example.com) [bad](javascript:alert(1)) [plain](http://example.com)'
+		);
 
 		expect(html).toContain(
-			'<a href="https://example.com" target="_blank" rel="noopener noreferrer">source</a>'
+			'<a href="https://example.com" target="_blank" rel="noopener noreferrer">source (example.com)</a>'
 		);
 		expect(html).not.toContain('javascript:');
+		expect(html).not.toContain('http://');
+	});
+
+	it('shows no address twice when the text already names it', () => {
+		expect(renderMarkdown('[see example.com](https://example.com/a)')).toContain(
+			'>see example.com</a>'
+		);
+	});
+
+	it('removes characters that hide or reverse text', () => {
+		const hidden = 'pay\u200B\u202Emoc.live\u202C\u2066 now\u{E0041}\uFEFF';
+
+		expect(renderMarkdown(hidden)).toBe('<p>paymoc.live now</p>\n');
+		expect(renderMarkdown('👨\u200D👩')).toContain('\u200D');
 	});
 });

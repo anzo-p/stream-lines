@@ -1,0 +1,41 @@
+name: Bridge CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "bridge/**"
+      - "protocol/json-schema/conversation.json"
+      - "protocol/starters.json"
+      - "!**/*.md"
+      - "!**/docs/**"
+      - "!**/doc/**"
+  pull_request:
+    branches: [main]
+    paths:
+      - "bridge/**"
+      - "protocol/json-schema/conversation.json"
+      - "protocol/starters.json"
+      - ".github/workflows/ci-bridge.yaml"
+      - ".github/workflows/service.yaml"
+      - "!**/*.md"
+      - "!**/docs/**"
+      - "!**/doc/**"
+  workflow_dispatch:
+
+jobs:
+  bridge:
+    uses: ./.github/workflows/service.yaml
+    permissions:
+      contents: read
+    with:
+      service: bridge
+      node: "24"
+      # The audit fails on high or critical advisories only. Moderate ones show in its output.
+      checks: |
+        npm ci
+        npm run lint
+        npm run check
+        npm test
+        npm run build
+        npm audit --audit-level=high
