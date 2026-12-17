@@ -8,6 +8,8 @@ on:
       - "protocol/json-schema/**"
       - "protocol/companies.yaml"
       - "!**/*.md"
+      - "!**/docs/**"
+      - "!**/doc/**"
   pull_request:
     branches: [main]
     paths:
@@ -17,6 +19,8 @@ on:
       - ".github/workflows/ci-beacons.yaml"
       - ".github/workflows/service.yaml"
       - "!**/*.md"
+      - "!**/docs/**"
+      - "!**/doc/**"
   workflow_dispatch:
 
 jobs:

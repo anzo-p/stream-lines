@@ -1,7 +1,6 @@
 **
 !tug/
 !tug/pyproject.toml
-!tug/readme.md
 !tug/src/
 !tug/src/**
 !protocol/

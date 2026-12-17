@@ -1,7 +1,6 @@
 **
 !beacons/
 !beacons/pyproject.toml
-!beacons/README.md
 !beacons/src/
 !beacons/src/**
 !protocol/

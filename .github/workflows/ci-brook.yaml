@@ -7,6 +7,8 @@ on:
       - "brook/**"
       - "protocol/json-schema/conversation.json"
       - "!**/*.md"
+      - "!**/docs/**"
+      - "!**/doc/**"
   pull_request:
     branches: [main]
     paths:
@@ -15,6 +17,8 @@ on:
       - ".github/workflows/ci-brook.yaml"
       - ".github/workflows/service.yaml"
       - "!**/*.md"
+      - "!**/docs/**"
+      - "!**/doc/**"
   workflow_dispatch:
 
 jobs:
