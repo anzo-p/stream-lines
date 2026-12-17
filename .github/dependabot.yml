@@ -1,0 +1,10 @@
+version: 2
+updates:
+  # Bridge runs in visitors' browsers, so its packages are kept up to date.
+  - package-ecosystem: npm
+    directory: /bridge
+    schedule:
+      interval: weekly
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
