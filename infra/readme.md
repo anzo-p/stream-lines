@@ -9,8 +9,8 @@ The AWS CDK stacks that run StreamLines.
 | StreamLines-Infra | yes | the InfluxDB machine, its drive and the bastion | The network, InfluxDB on its own machine, and a bastion to reach it |
 | StreamLines-Parthenon | yes, protected from deletion | no | The Glue database and the Athena workgroup. They can be rebuilt from the Parquet files. |
 | StreamLines-Services | free to tear down to save costs | the NAT gateway and the running ECS tasks | All the computing in the deep backend. When it's back up, historical data recovers fully ([Beacons](../beacons/README.md), [Currents](../currents/readme.md), [Floorist](../floorist/README.md), [Gather](../gather/readme.md), [Narwhal](../narwhal/readme.md) and [Tug](../tug/readme.md)). Real-time data, the individual trades and quotes, does not ([Ingest](../ingest/readme.md) and [Ripples](../ripples/readme.md)). |
-| StreamLines-Experience | yes | not really | The public face: [Brook](../brook/README.md) on Lambda behind CloudFront, at your domain |
-| StreamLines-Edge | yes | a little: the firewall | The certificate and firewall for StreamLines-Experience, in us-east-1 where CloudFront needs them |
+| StreamLines-Experience | yes | not really | The public face: [Brook](../brook/README.md) on Lambda behind CloudFront, at your domain, and [Bridge](../bridge/README.md)'s page at `bridge.` your domain, with Brook under `/v1` |
+| StreamLines-Edge | yes | a little: the firewall | The certificates and the firewall for StreamLines-Experience, in us-east-1 where CloudFront needs them |
 | StreamLines-GitHub | yes, deployed once | no | The role that lets GitHub Actions upload images and restart services, without stored keys |
 | StreamLines-Budget | up to you | no | Emails you when the month's costs pass notification limits that you can set, see lib/settings for `BUDGET_ALERTS_USD` |
 
@@ -68,11 +68,14 @@ A new stack gives Tug a new address. Brook needs it and will discover it by itse
 
 ### 2. Deploying Experience
 
+It also uploads Bridge's page, so build Bridge first. Without a build, the page stays as it was.
+
 ```bash
+(cd ../bridge && npm ci && npm run build)
 npx cdk deploy StreamLines-Experience -c brookImageTag=$BROOK_TAG --require-approval broadening
 ```
 
-It also deploys StreamLines-Edge.
+It also deploys StreamLines-Edge. Bridge is at `bridge.` your domain, or at `BRIDGE_DOMAIN_NAME` if you set it.
 
 ## Update the other services
 

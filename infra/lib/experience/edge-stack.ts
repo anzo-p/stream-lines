@@ -9,16 +9,21 @@ interface EdgeStackProps extends cdk.StackProps {
   settings: BrookSettings;
 }
 
-/** What CloudFront needs from us-east-1: the certificate and the firewall. */
+/** What CloudFront needs from us-east-1: the certificates of Brook and Bridge, and the firewall of both. */
 export class EdgeStack extends cdk.Stack {
   readonly certificate: acm.ICertificate;
+  readonly bridgeCertificate: acm.ICertificate;
   readonly webAclArn: string;
 
   constructor(scope: Construct, id: string, props: EdgeStackProps) {
     super(scope, id, props);
 
-    const { domainName, hostedZoneName } = props.settings;
+    const { bridgeDomainName, domainName, hostedZoneName } = props.settings;
     this.certificate = new DomainCertificate(this, 'Domain', { domainName, hostedZoneName }).certificate;
-    this.webAclArn = new Firewall(this, 'Firewall').webAclArn;
+    this.bridgeCertificate = new DomainCertificate(this, 'BridgeDomain', {
+      domainName: bridgeDomainName,
+      hostedZoneName
+    }).certificate;
+    this.webAclArn = new Firewall(this, 'Firewall', { bridgeDomainName }).webAclArn;
   }
 }
