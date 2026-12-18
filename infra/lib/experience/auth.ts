@@ -18,6 +18,7 @@ const cdkRequiresPasswordSignIn = true;
 const devServer = 'http://localhost:5173/';
 const previewServer = 'http://localhost:4173/';
 const timeToFetchTheCodeFromEmail = cdk.Duration.minutes(10);
+const cognitoIgnoresOwnCodeEmailUnlessMfaIsOptional = cognito.Mfa.OPTIONAL;
 
 export function addAuth(stack: cdk.Stack, settings: BrookSettings): { tokens: TokenIssuer; signIn: SignIn } {
   const users = new cognito.UserPool(stack, 'Users', {
@@ -25,11 +26,12 @@ export function addAuth(stack: cdk.Stack, settings: BrookSettings): { tokens: To
     deletionProtection: true,
     email: cognito.UserPoolEmail.withSES({
       fromEmail: settings.signInCodesFrom,
-      fromName: 'Bridge',
+      fromName: settings.hostedZoneName,
       sesVerifiedDomain: settings.hostedZoneName
     }),
     featurePlan: cognito.FeaturePlan.ESSENTIALS,
-    mfa: cognito.Mfa.OFF,
+    mfa: cognitoIgnoresOwnCodeEmailUnlessMfaIsOptional,
+    mfaSecondFactor: { email: true, otp: false, sms: false },
     removalPolicy: cdk.RemovalPolicy.RETAIN,
     selfSignUpEnabled: false,
     signInAliases: { email: true },
@@ -37,6 +39,10 @@ export function addAuth(stack: cdk.Stack, settings: BrookSettings): { tokens: To
     signInPolicy: { allowedFirstAuthFactors: { emailOtp: true, password: cdkRequiresPasswordSignIn } },
     standardAttributes: { email: { mutable: true, required: true } }
   });
+
+  const codeEmail = users.node.defaultChild as cognito.CfnUserPool;
+  codeEmail.emailAuthenticationSubject = `Your code to ${settings.bridgeDomainName}`;
+  codeEmail.emailAuthenticationMessage = 'Fill {####} as your \'Verification code\' and enter';
 
   const chat = new cognito.ResourceServerScope({ scopeName: 'chat', scopeDescription: 'Ask Brook' });
   const brook = users.addResourceServer('Brook', { identifier: 'brook', scopes: [chat] });
