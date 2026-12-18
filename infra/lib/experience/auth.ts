@@ -82,6 +82,6 @@ export function addAuth(stack: cdk.Stack, settings: BrookSettings): { tokens: To
       scopes: scopes.map((scope) => scope.scopeName).join(' '),
       url: domain.baseUrl()
     },
-    tokens: { issuer: `https://${users.userPoolProviderUrl}`, clientId: bridge.userPoolClientId }
+    tokens: { clientId: bridge.userPoolClientId, issuer: users.userPoolProviderUrl }
   };
 }
