@@ -99,7 +99,13 @@ aws cognito-idp admin-create-user --user-pool-id "$POOL" --username "$EMAIL" --m
 
 `aws sesv2 get-account --query ProductionAccessEnabled` tells whether SES is out of its sandbox. Out of it, skip the SES step.
 
-To let someone out, `aws cognito-idp admin-delete-user --user-pool-id "$POOL" --username "$EMAIL"`. Their refresh token stops working at once, and their access token within 15 minutes.
+To remove user `"$EMAIL"`, run:
+
+```bash
+aws cognito-idp admin-delete-user --user-pool-id "$POOL" --username "$EMAIL"
+```
+
+Their refresh token stops working at once, and their access token within 15 minutes.
 
 ## Update the other services
 
