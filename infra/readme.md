@@ -4,7 +4,7 @@ The AWS CDK stacks that run StreamLines.
 
 ## Stacks
 
-| Stack | Stays up | Idle costs | Holds |
+| Stack | Stays up | Idle costs | Content |
 |---|---|---|---|
 | StreamLines-Infra | yes | the InfluxDB machine, its drive and the bastion | The network, InfluxDB on its own machine, and a bastion to reach it |
 | StreamLines-Parthenon | yes, protected from deletion | no | The Glue database and the Athena workgroup. They can be rebuilt from the Parquet files. |
@@ -99,7 +99,7 @@ aws cognito-idp admin-create-user --user-pool-id "$POOL" --username "$EMAIL" --m
 
 `aws sesv2 get-account --query ProductionAccessEnabled` tells whether SES is out of its sandbox. Out of it, skip the SES step.
 
-To remove user `"$EMAIL"`, run:
+### Remove user
 
 ```bash
 aws cognito-idp admin-delete-user --user-pool-id "$POOL" --username "$EMAIL"
