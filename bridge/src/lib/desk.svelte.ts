@@ -80,6 +80,13 @@ class Desk {
 		this.#controller?.abort();
 	}
 
+	forgetAll() {
+		this.stop();
+		this.conversations = [];
+		this.activeId = null;
+		localStorage.removeItem(storageKey);
+	}
+
 	async send(prompt: string) {
 		if (this.busy) return;
 		const conversation = this.active ?? this.#create(prompt);
