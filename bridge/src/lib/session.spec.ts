@@ -1,16 +1,86 @@
-import { describe, expect, it } from 'vitest';
-import { expiryOf } from './session.svelte.ts';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const config = {
+	signInUrl: 'https://sign-in.test',
+	clientId: 'bridge-test',
+	scopes: 'openid email brook/chat'
+};
 const tokenWith = (claims: object) =>
 	`e30.${btoa(JSON.stringify(claims)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}.sig`;
 
-describe('expiryOf', () => {
-	it('reads the expiry of an access token', () => {
-		expect(expiryOf(tokenWith({ exp: 1_800_000_000 }))).toBe(1_800_000_000_000);
+describe('refreshing', () => {
+	const stored = new Map<string, string>();
+	const memory = {
+		getItem: (key: string) => stored.get(key) ?? null,
+		setItem: (key: string, value: string) => void stored.set(key, value),
+		removeItem: (key: string) => void stored.delete(key)
+	};
+	const tokenResponses: Response[] = [];
+	const fetch = vi.fn((path: string, init?: RequestInit) => {
+		void init;
+		return Promise.resolve(
+			path === '/config.json'
+				? Response.json(config)
+				: (tokenResponses.shift() ?? new Response(null, { status: 500 }))
+		);
 	});
 
-	it('refuses what is not a token', () => {
-		expect(expiryOf('hello')).toBeNull();
-		expect(expiryOf(tokenWith({ sub: 'x' }))).toBeNull();
+	beforeEach(() => {
+		vi.resetModules();
+		stored.clear();
+		tokenResponses.length = 0;
+		fetch.mockClear();
+		vi.stubGlobal('localStorage', memory);
+		vi.stubGlobal('fetch', fetch);
+	});
+	afterEach(() => vi.unstubAllGlobals());
+
+	const freshModule = () => import('./session.svelte.ts');
+	const tokenRequests = () => fetch.mock.calls.filter(([path]) => path === '/oauth2/token');
+
+	it('keeps the new refresh token, and shares one request between callers', async () => {
+		stored.set('bridge.refreshToken', 'old-refresh');
+		tokenResponses.push(
+			Response.json({
+				access_token: 'new-access',
+				id_token: tokenWith({ email: 'you@example.com' }),
+				refresh_token: 'new-refresh',
+				expires_in: 900
+			})
+		);
+		const { freshAccessToken, session } = await freshModule();
+
+		const tokens = await Promise.all([freshAccessToken(), freshAccessToken()]);
+
+		expect(tokens).toEqual(['new-access', 'new-access']);
+		expect(tokenRequests()).toHaveLength(1);
+		expect(tokenRequests()[0][1]?.body).toContain('refresh_token=old-refresh');
+		expect(stored.get('bridge.refreshToken')).toBe('new-refresh');
+		expect(session).toMatchObject({ signedIn: true, email: 'you@example.com' });
+		expect(await freshAccessToken()).toBe('new-access');
+		expect(tokenRequests()).toHaveLength(1);
+	});
+
+	it('signs you out when Cognito refuses the refresh token, but not when it is down', async () => {
+		stored.set('bridge.refreshToken', 'old-refresh');
+		tokenResponses.push(
+			new Response(null, { status: 503 }),
+			Response.json({ error: 'invalid_grant' }, { status: 400 })
+		);
+		const { freshAccessToken, session } = await freshModule();
+
+		expect(await freshAccessToken()).toBe('');
+		expect(stored.get('bridge.refreshToken')).toBe('old-refresh');
+
+		expect(await freshAccessToken()).toBe('');
+		expect(stored.has('bridge.refreshToken')).toBe(false);
+		expect(session).toMatchObject({ signedIn: false, problem: 'Please sign in again' });
+	});
+
+	it('asks nothing without a refresh token', async () => {
+		const { freshAccessToken } = await freshModule();
+
+		expect(await freshAccessToken()).toBe('');
+		expect(fetch).not.toHaveBeenCalled();
 	});
 });

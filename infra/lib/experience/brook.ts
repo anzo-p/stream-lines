@@ -10,21 +10,14 @@ import { tugRuntimeArnParameterName, tugRuntimeName } from '../services/tug-stac
 import { patienceSeconds } from '../conversation';
 import { imageTagFromContext } from '../image-tag';
 import { BrookSettings } from '../settings';
+import { TokenIssuer } from './auth';
 import { EdgeStack } from './edge-stack';
-
-// The same values as deployed() in brook/scripts/auth.py
-// auth is still in coming up but at least we have secured the endpoint
-export function brookTokenIssuer(domainName: string) {
-  return { audience: `https://${domainName}/api`, clientId: 'brook-cli', issuer: `https://${domainName}` };
-}
 
 const functionTimeout = cdk.Duration.seconds(patienceSeconds('brookLambda'));
 const maxConcurrentRequests = 5; // Enforced by rate limit
 const originTokenHeader = 'x-origin-verify';
 
-// Calls without a bearer token get Brook's own 401 at the edge, before they start the Lambda. Like Brook, it takes
-// the scheme in any case, and spaces before the token.
-const refuseWithoutToken = `
+const refuseBeforeLambdaWithoutToken = `
 function handler(event) {
   var authorization = event.request.headers.authorization;
   if (authorization && /^Bearer +[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$/i.test(authorization.value)) {
@@ -42,19 +35,12 @@ interface BrookProps {
   edge: EdgeStack;
   settings: BrookSettings;
   sharedDistributionProps: Partial<cloudfront.DistributionProps>;
+  tokens: TokenIssuer;
 }
-
-/**
- * Brook on Lambda, behind its own distribution at its domain. Returns the distribution, and the route to Brook,
- * which Bridge's distribution also takes under /v1. The resources go straight into the stack, so that they keep
- * their names in it.
- */
 export function addBrook(
   stack: cdk.Stack,
-  { edge, settings, sharedDistributionProps }: BrookProps
+  { edge, settings, sharedDistributionProps, tokens }: BrookProps
 ): { distribution: cloudfront.Distribution; toBrook: cloudfront.BehaviorOptions } {
-  const tokenIssuer = brookTokenIssuer(settings.domainName);
-
   const originToken = new secretsmanager.Secret(stack, 'OriginToken', {
     description: 'CloudFront sends it to Brook, so that Brook refuses calls that bypass CloudFront',
     generateSecretString: { excludePunctuation: true, includeSpace: false, passwordLength: 64 }
@@ -70,7 +56,6 @@ export function addBrook(
     }
   });
 
-  // Tug deploys use the same pattern: a new tag in context moves the function to the new image.
   const imageTag = imageTagFromContext(stack, 'brookImageTag');
   const ecrRepository = ecr.Repository.fromRepositoryName(stack, 'EcrRepository', 'stream-lines-brook');
 
@@ -96,10 +81,8 @@ export function addBrook(
       AWS_LWA_INVOKE_MODE: 'response_stream',
       AWS_LWA_PORT: '8080',
       AWS_LWA_READINESS_CHECK_PATH: '/healthz',
-      BROOK_JWT_AUDIENCE: tokenIssuer.audience,
-      BROOK_JWT_CLIENT_ID: tokenIssuer.clientId,
-      BROOK_JWT_ISSUER: tokenIssuer.issuer,
-      BROOK_JWT_PUBLIC_KEY: settings.jwtPublicKey,
+      BROOK_JWT_CLIENT_ID: tokens.clientId,
+      BROOK_JWT_ISSUER: tokens.issuer,
       BROOK_LISTEN_ADDR: '127.0.0.1:8080',
       BROOK_MODEL_ID: settings.modelId,
       BROOK_ORIGIN_TOKEN_SECRET: originToken.secretArn,
@@ -136,7 +119,6 @@ export function addBrook(
   const toBrook: cloudfront.BehaviorOptions = {
     origin: new origins.FunctionUrlOrigin(functionUrl, {
       customHeaders: { [originTokenHeader]: originToken.secretValue.unsafeUnwrap() },
-      // Streamed replies send a keepalive every 15 seconds. A reply that is not streamed must come within this.
       readTimeout: cdk.Duration.seconds(60),
       keepaliveTimeout: cdk.Duration.seconds(60)
     }),
@@ -151,7 +133,7 @@ export function addBrook(
         function: new cloudfront.Function(stack, 'RefuseWithoutToken', {
           comment: 'Answers 401 to calls to Brook without a bearer token',
           runtime: cloudfront.FunctionRuntime.JS_2_0,
-          code: cloudfront.FunctionCode.fromInline(refuseWithoutToken)
+          code: cloudfront.FunctionCode.fromInline(refuseBeforeLambdaWithoutToken)
         })
       }
     ]
@@ -168,7 +150,6 @@ export function addBrook(
   return { distribution, toBrook };
 }
 
-/** Brook's /v1/chat streams from one model, through an inference profile or directly. */
 function modelStatements(stack: cdk.Stack, modelId: string): iam.PolicyStatement[] {
   const actions = ['bedrock:InvokeModelWithResponseStream'];
   const isProfile = /^(global|eu|us|apac)\./.test(modelId);

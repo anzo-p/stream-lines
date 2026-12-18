@@ -4,6 +4,7 @@ import * as cdk from 'aws-cdk-lib';
 import { BudgetStack } from '../lib/budget/main-stack';
 import { EdgeStack } from '../lib/experience/edge-stack';
 import { ExperienceStack } from '../lib/experience/main-stack';
+import { MailStack } from '../lib/experience/mail-stack';
 import { GitHubStack } from '../lib/github/main-stack';
 import { InfraCoreStack } from '../lib/infra-core/main-stack';
 import { ParthenonStack } from '../lib/parthenon/main-stack';
@@ -19,14 +20,6 @@ const env = { account: settings.account, region: settings.region };
 const app = new cdk.App();
 
 new GitHubStack(app, 'StreamLines-GitHub', { env, branch: 'main', repository: 'anzo-p/stream-lines' });
-
-// CloudFormation creates budgets in us-east-1 only.
-if (settings.budget.alertEmail) {
-  new BudgetStack(app, 'StreamLines-Budget', {
-    env: { account: settings.account, region: 'us-east-1' },
-    settings: settings.budget
-  });
-}
 
 const infra = new InfraCoreStack(app, 'StreamLines-Infra', { env, settings: settings.infraCore });
 
@@ -44,16 +37,27 @@ new ServicesStack(app, 'StreamLines-Services', {
   vpc: infra.vpc
 });
 
-// CloudFront takes its certificate and web ACL from us-east-1 only.
+// CloudFront certificates and web ACL from us-east-1 only.
 const edge = new EdgeStack(app, 'StreamLines-Edge', {
   env: { account: settings.account, region: 'us-east-1' },
   crossRegionReferences: true,
   settings: settings.brook
 });
 
-new ExperienceStack(app, 'StreamLines-Experience', {
+const mail = new MailStack(app, 'StreamLines-Mail', { env, settings: settings.brook });
+
+const experience = new ExperienceStack(app, 'StreamLines-Experience', {
   env,
   crossRegionReferences: true,
   edge,
   settings: settings.brook
 });
+experience.addDependency(mail, 'Cognito sends sign-in codes from the domain that Mail verifies in SES');
+
+// Budgets in us-east-1 only.
+if (settings.budget.alertEmail) {
+  new BudgetStack(app, 'StreamLines-Budget', {
+    env: { account: settings.account, region: 'us-east-1' },
+    settings: settings.budget
+  });
+}

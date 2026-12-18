@@ -18,7 +18,6 @@ export AWS_REGION=eu-north-1
 export BROOK_MODEL_ID=amazon.nova-lite-v1:0   # for /v1/chat
 export BROOK_JWT_PUBLIC_KEY_FILE="$AUTH/public-key.pem"
 export BROOK_JWT_ISSUER=https://brook.local
-export BROOK_JWT_AUDIENCE=https://brook.local/api
 export BROOK_JWT_CLIENT_ID=brook-local
 export TUG_RUNTIME_ARN="$(aws cloudformation describe-stacks \
   --stack-name StreamLines-Services \
@@ -61,19 +60,9 @@ The longest prompt, chat question and chat are in [conversation.json](../protoco
 
 ## Ask the deployed Brook
 
-[Deploy it](../infra/readme.md#deploy-brook) first. Its tokens last an hour:
+It takes only the tokens that you get by signing in to [Bridge](../bridge/README.md), so ask through Bridge. Without a key file, Brook checks tokens against the keys that `BROOK_JWT_ISSUER` publishes, as the deployed one does with Cognito's.
 
-```bash
-python3 scripts/auth.py --domain brook.example.com --renew
-TOKEN="$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/brook/brook.example.com/access-token")"
-
-curl -N https://brook.example.com/v1/market-data/chat \
-  -H "Authorization: Bearer $TOKEN" \
-  -H 'Content-Type: application/json' \
-  --data '{"stream":true,"prompt":"Which companies drove the index this month?"}'
-```
-
-Use `"stream": true`. CloudFront drops a reply that takes over 60 seconds unless it is streamed. While Services is down, market data replies 503 `tug_offline`.
+CloudFront drops a reply that takes over 60 seconds unless it is streamed. While Services is down, market data replies 503 `tug_offline`.
 
 ## Check
 

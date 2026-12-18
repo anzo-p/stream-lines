@@ -7,7 +7,6 @@ interface BudgetStackProps extends cdk.StackProps {
   settings: BudgetSettings;
 }
 
-/** Emails when the month's actual costs pass each amount. The highest amount is the budget. */
 export class BudgetStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: BudgetStackProps) {
     super(scope, id, props);

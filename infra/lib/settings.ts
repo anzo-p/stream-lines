@@ -1,14 +1,11 @@
-import * as fs from 'fs';
-import * as os from 'os';
-import * as path from 'path';
-
 export type BrookSettings = {
   /** Bridge's page, which reaches Brook at its own address. */
   bridgeDomainName: string;
   domainName: string;
   hostedZoneName: string;
-  jwtPublicKey: string;
   modelId: string;
+  signInDomainPrefix: string;
+  signInCodesFrom: string;
 };
 
 export type BudgetSettings = {
@@ -104,17 +101,6 @@ class EnvironmentReader {
     return value;
   }
 
-  /** The text of the file that the variable names, or of the default file. */
-  fileText(name: string, defaultPath: string, hint: string): string {
-    const filePath = this.withDefault(name, defaultPath);
-    try {
-      return fs.readFileSync(filePath, 'utf8');
-    } catch {
-      this.problems.push(`${name}: cannot read ${filePath}. ${hint}`);
-      return '';
-    }
-  }
-
   /** Comma-separated positive amounts, in increasing order. */
   amounts(name: string, defaultValue: string): number[] {
     const value = this.withDefault(name, defaultValue);
@@ -154,24 +140,20 @@ export function readSettings(environment: NodeJS.ProcessEnv = process.env): Sett
     url: read.required('INFLUXDB_URL')
   };
 
-  const brookDomainName = read.required('BROOK_DOMAIN_NAME');
   const hostedZoneName = read.required('BROOK_HOSTED_ZONE_NAME');
-  const configHome = environment.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
 
   const settings: Settings = {
     account: read.required('AWS_ACCOUNT_ID'),
     brook: {
       bridgeDomainName: read.withDefault('BRIDGE_DOMAIN_NAME', `bridge.${hostedZoneName}`),
-      domainName: brookDomainName,
+      domainName: read.required('BROOK_DOMAIN_NAME'),
       hostedZoneName,
-      jwtPublicKey: brookDomainName
-        ? read.fileText(
-            'BROOK_JWT_PUBLIC_KEY_FILE',
-            path.join(configHome, 'brook', brookDomainName, 'public-key.pem'),
-            `Run brook/scripts/auth.py --domain ${brookDomainName}`
-          )
-        : '',
-      modelId: read.withDefault('BROOK_MODEL_ID', 'eu.amazon.nova-2-lite-v1:0')
+      modelId: read.withDefault('BROOK_MODEL_ID', 'eu.amazon.nova-2-lite-v1:0'),
+      signInDomainPrefix: read.withDefault(
+        'BRIDGE_SIGN_IN_DOMAIN_PREFIX',
+        `${hostedZoneName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-bridge`
+      ),
+      signInCodesFrom: read.withDefault('BRIDGE_SIGN_IN_CODES_FROM', `no-reply@${hostedZoneName}`)
     },
     budget: {
       alertEmail: read.optionalEmail('BUDGET_ALERT_EMAIL'),
