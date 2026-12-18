@@ -24,5 +24,6 @@ data class VixDto(
         value.trim()
             .takeUnless { it.isEmpty() || it == "." }
             ?.toDoubleOrNull()
+            ?.takeIf { it.isFinite() && it >= 0 }
             ?.let { Vix(date, it) }
 }

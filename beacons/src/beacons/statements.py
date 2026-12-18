@@ -200,6 +200,8 @@ def _parse_value(column: Column, raw: Any) -> Value:
 
     match column.arrow_type:
         case ArrowType.TEXT:
+            if column.text_pattern and not column.text_pattern.search(text):
+                raise _Unreadable("not in the schema's pattern")
             return text
         case ArrowType.NUMBER:
             if not NUMBER.fullmatch(text):

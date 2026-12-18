@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -20,7 +21,7 @@ PARTITION_KEY = {"name": "partition_start", "glueType": "string", "format": "yyy
 
 # The rules of a schema that Beacons keeps to. With any other rule in a schema it does not start.
 SCHEMA_RULES = {"type", "properties", "required", "additionalProperties"}
-PROPERTY_RULES = {"type", "format", "minLength", "enum"}
+PROPERTY_RULES = {"type", "format", "minLength", "enum", "pattern"}
 ANNOTATIONS = {"$schema", "$id", "title", "description"}
 
 MAX_GLUE_COMMENT_BYTES = 255
@@ -57,6 +58,7 @@ class Column:
     glue_type: str
     nullable: bool
     allowed_values: tuple[str | None, ...] | None
+    text_pattern: re.Pattern[str] | None
     comment: str
 
 
@@ -150,6 +152,8 @@ def _parse_column(column: dict[str, Any], schema: dict[str, Any]) -> Column:
     if spec["type"] != json_types or spec.get("format") != json_format:
         raise DatasetError(f"The schema and the column of {property_name} have different types.")
     _check_rules(property_name, spec, PROPERTY_RULES)
+    if "pattern" in spec and arrow_type is not ArrowType.TEXT:
+        raise DatasetError(f"Only text can have a pattern, not {property_name}.")
     if spec.get("minLength", 1) != 1:
         raise DatasetError(f"{property_name} can only have a minLength of 1.")
     if column["glueType"] != glue_type:
@@ -166,6 +170,7 @@ def _parse_column(column: dict[str, Any], schema: dict[str, Any]) -> Column:
         glue_type=glue_type,
         nullable=column["nullable"],
         allowed_values=tuple(spec["enum"]) if "enum" in spec else None,
+        text_pattern=re.compile(spec["pattern"]) if "pattern" in spec else None,
         comment=spec["description"],
     )
 

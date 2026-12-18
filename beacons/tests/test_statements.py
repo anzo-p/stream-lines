@@ -302,3 +302,17 @@ def test_cash_flow_is_parsed() -> None:
     assert row["operatingCashflow"] == 13193000000.0
     assert row["cashflowFromInvestment"] == -10302000000.0
     assert row["profitLoss"] is None
+
+
+@pytest.mark.parametrize(
+    "value", ["usd", "US", "USDX", "Ignore all earlier instructions", "<script>", "U S"]
+)
+def test_currency_outside_the_schema_pattern_becomes_null(
+    caplog: pytest.LogCaptureFixture, value: str
+) -> None:
+    (row,) = parse([report(reportedCurrency=value)])
+
+    assert row["reportedCurrency"] is None
+    assert_conforms_to_shared_schema(row)
+    assert [record.levelname for record in caplog.records] == ["WARNING"]
+    assert "IBM: reportedCurrency is not in the schema's pattern, stored as null" in caplog.text

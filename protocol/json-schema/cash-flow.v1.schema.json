@@ -28,6 +28,7 @@
     "reportedCurrency": {
       "type": ["string", "null"],
       "minLength": 1,
+      "pattern": "^[A-Z]{3}$",
       "description": "Currency of every amount in the row, normally an ISO 4217 code such as USD. Null when the provider gave none, so do not assume USD."
     },
     "operatingCashflow": {
