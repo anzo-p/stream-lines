@@ -1,10 +1,9 @@
 export type BrookSettings = {
-  /** Bridge's page, which reaches Brook at its own address. */
   bridgeDomainName: string;
   hostedZoneName: string;
   modelId: string;
-  signInDomainPrefix: string;
   signInCodesFrom: string;
+  signInDomainPrefix: string;
 };
 
 export type BudgetSettings = {

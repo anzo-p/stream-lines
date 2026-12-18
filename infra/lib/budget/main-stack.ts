@@ -14,10 +14,10 @@ export class BudgetStack extends cdk.Stack {
     const { alertEmail, alertsUsd } = props.settings;
     new budgets.CfnBudget(this, 'MonthlyBudget', {
       budget: {
+        budgetLimit: { amount: Math.max(...alertsUsd), unit: 'USD' },
         budgetName: 'stream-lines-monthly',
         budgetType: 'COST',
         timeUnit: 'MONTHLY',
-        budgetLimit: { amount: Math.max(...alertsUsd), unit: 'USD' }
       },
       notificationsWithSubscribers: alertsUsd.map((threshold) => ({
         notification: {

@@ -54,23 +54,19 @@ export function addBrook(stack: cdk.Stack, { settings, tokens }: BrookProps): cl
   const ecrRepository = ecr.Repository.fromRepositoryName(stack, 'EcrRepository', 'stream-lines-brook');
 
   const logGroup = new logs.LogGroup(stack, 'Logs', {
+    removalPolicy: cdk.RemovalPolicy.DESTROY,
     retention: logs.RetentionDays.ONE_WEEK,
-    removalPolicy: cdk.RemovalPolicy.DESTROY
   });
 
   const tugRuntimeArnParameter = stack.formatArn({
-    service: 'ssm',
     resource: 'parameter',
-    resourceName: tugRuntimeArnParameterName.slice(1)
+    resourceName: tugRuntimeArnParameterName.slice(1),
+    service: 'ssm',
   });
 
   const brook = new lambda.DockerImageFunction(stack, 'Function', {
-    code: lambda.DockerImageCode.fromEcr(ecrRepository, { tagOrDigest: imageTag }),
     architecture: lambda.Architecture.ARM_64,
-    memorySize: 256,
-    timeout: functionTimeout,
-    reservedConcurrentExecutions: maxConcurrentRequests,
-    logGroup,
+    code: lambda.DockerImageCode.fromEcr(ecrRepository, { tagOrDigest: imageTag }),
     environment: {
       AWS_LWA_INVOKE_MODE: 'response_stream',
       AWS_LWA_PORT: '8080',
@@ -82,7 +78,11 @@ export function addBrook(stack: cdk.Stack, { settings, tokens }: BrookProps): cl
       BROOK_ORIGIN_TOKEN_SECRET: originToken.secretArn,
       BROOK_TUG_SESSION_KEY_SECRET: tugSessionKey.secretArn,
       TUG_RUNTIME_ARN_PARAMETER: tugRuntimeArnParameterName
-    }
+    },
+    logGroup,
+    memorySize: 256,
+    reservedConcurrentExecutions: maxConcurrentRequests,
+    timeout: functionTimeout,
   });
 
   originToken.grantRead(brook);
@@ -91,9 +91,9 @@ export function addBrook(stack: cdk.Stack, { settings, tokens }: BrookProps): cl
     new iam.PolicyStatement({ actions: ['ssm:GetParameter'], resources: [tugRuntimeArnParameter] })
   );
   const tugRuntimes = stack.formatArn({
-    service: 'bedrock-agentcore',
     resource: 'runtime',
-    resourceName: tugRuntimeName + '-*'
+    resourceName: tugRuntimeName + '-*',
+    service: 'bedrock-agentcore',
   });
   brook.addToRolePolicy(
     new iam.PolicyStatement({
@@ -111,26 +111,26 @@ export function addBrook(stack: cdk.Stack, { settings, tokens }: BrookProps): cl
   });
 
   const toBrook: cloudfront.BehaviorOptions = {
-    origin: new origins.FunctionUrlOrigin(functionUrl, {
-      customHeaders: { [originTokenHeader]: originToken.secretValue.unsafeUnwrap() },
-      readTimeout: cdk.Duration.seconds(60),
-      keepaliveTimeout: cdk.Duration.seconds(60)
-    }),
     allowedMethods: cloudfront.AllowedMethods.ALLOW_ALL,
     cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
-    originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
-    responseHeadersPolicy: cloudfront.ResponseHeadersPolicy.SECURITY_HEADERS,
-    viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.HTTPS_ONLY,
     functionAssociations: [
       {
         eventType: cloudfront.FunctionEventType.VIEWER_REQUEST,
         function: new cloudfront.Function(stack, 'RefuseWithoutToken', {
+          code: cloudfront.FunctionCode.fromInline(refuseBeforeLambdaWithoutToken),
           comment: 'Answers 401 to calls to Brook without a bearer token',
           runtime: cloudfront.FunctionRuntime.JS_2_0,
-          code: cloudfront.FunctionCode.fromInline(refuseBeforeLambdaWithoutToken)
         })
       }
-    ]
+    ],
+    origin: new origins.FunctionUrlOrigin(functionUrl, {
+      customHeaders: { [originTokenHeader]: originToken.secretValue.unsafeUnwrap() },
+      keepaliveTimeout: cdk.Duration.seconds(60),
+      readTimeout: cdk.Duration.seconds(60),
+    }),
+    originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
+    responseHeadersPolicy: cloudfront.ResponseHeadersPolicy.SECURITY_HEADERS,
+    viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.HTTPS_ONLY,
   };
 
   return toBrook;
@@ -140,22 +140,22 @@ function modelStatements(stack: cdk.Stack, modelId: string): iam.PolicyStatement
   const actions = ['bedrock:InvokeModelWithResponseStream'];
   const isProfile = /^(global|eu|us|apac)\./.test(modelId);
   const foundationModel = (region: string, id: string) =>
-    stack.formatArn({ service: 'bedrock', region, account: '', resource: 'foundation-model', resourceName: id });
+    stack.formatArn({ account: '', region, resource: 'foundation-model', resourceName: id, service: 'bedrock' });
   if (!isProfile) {
     return [new iam.PolicyStatement({ actions, resources: [foundationModel(stack.region, modelId)] })];
   }
-  const profileArn = stack.formatArn({ service: 'bedrock', resource: 'inference-profile', resourceName: modelId });
+  const profileArn = stack.formatArn({ resource: 'inference-profile', resourceName: modelId, service: 'bedrock' });
   const regions = modelId.startsWith('global.') ? [stack.region, ''] : ['*'];
   return [
     new iam.PolicyStatement({
       actions,
+      conditions: { StringEquals: { 'aws:RequestedRegion': stack.region } },
       resources: [profileArn],
-      conditions: { StringEquals: { 'aws:RequestedRegion': stack.region } }
     }),
     new iam.PolicyStatement({
       actions,
+      conditions: { ArnEquals: { 'bedrock:InferenceProfileArn': profileArn } },
       resources: regions.map((region) => foundationModel(region, modelId.slice(modelId.indexOf('.') + 1))),
-      conditions: { ArnEquals: { 'bedrock:InferenceProfileArn': profileArn } }
     })
   ];
 }
