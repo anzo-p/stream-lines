@@ -6,16 +6,22 @@ The AWS CDK stacks that run StreamLines.
 
 | Stack | Stays up | Idle costs | Content |
 |---|---|---|---|
-| StreamLines-Infra | yes | the InfluxDB machine, its drive and the bastion | The network, InfluxDB on its own machine, and a bastion to reach it |
-| StreamLines-Parthenon | yes, protected from deletion | no | The Glue database and the Athena workgroup.<br>They can be rebuilt from the Parquet files. |
-| StreamLines-Services | free to tear down to save costs | the NAT gateway and<br>the running ECS tasks | All the computing in the deep backend. When it's back up, historical data<br>recovers fully ([Beacons](../beacons/README.md), [Currents](../currents/readme.md), [Floorist](../floorist/README.md), [Gather](../gather/readme.md), [Narwhal](../narwhal/readme.md) and [Tug](../tug/readme.md)).<br>Real-time data, the individual trades and quotes, does not ([Ingest](../ingest/readme.md) and [Ripples](../ripples/readme.md)). |
-| StreamLines-Experience | yes | not really | The public face: [Brook](../brook/README.md) on Lambda behind CloudFront, at your domain, and<br>[Bridge](../bridge/README.md)'s page at `bridge.` your domain, with Brook under `/v1`. |
-| StreamLines-Mail | yes, deployed once | no | Lets SES send Bridge's sign-in codes from your domain |
-| StreamLines-Edge | yes | a little: the firewall | The certificates and the firewall for StreamLines-Experience, in us-east-1<br>where CloudFront needs them |
-| StreamLines-GitHub | yes, deployed once | no | The role that lets GitHub Actions upload images and restart services,<br>without stored keys |
-| StreamLines-Budget | if budget alerts desired | no | Emails you when the month's costs pass notification limits that you can set,<br>see lib/settings for `BUDGET_ALERTS_USD` |
+| StreamLines‑GitHub | yes, deployed once | no | The role that lets GitHub Actions upload images and restart services, without stored keys. |
+| StreamLines‑Infra | yes | the InfluxDB machine, its drive and the bastion | The network, InfluxDB on its own machine, and a bastion to reach it. |
+| StreamLines‑Parthenon | yes, protected from deletion | no | The Glue database and the Athena workgroup. They could be rebuilt from Parquet files but that takes time. |
+| StreamLines‑Services | free to tear down to save costs | the NAT gateway and the running ECS tasks | All the computing in the deep backend. When it's back up, historical data recovers fully ([Beacons](../beacons/README.md), [Currents](../currents/readme.md), [Floorist](../floorist/README.md), [Gather](../gather/readme.md), [Narwhal](../narwhal/readme.md) and [Tug](../tug/readme.md)). Real-time data, the individual trades and quotes, does not ([Ingest](../ingest/readme.md) and [Ripples](../ripples/readme.md)). |
+| StreamLines‑Edge | yes | a little: the firewall | The certificates and the firewall for StreamLines-Experience, in us-east-1 for CloudFront. |
+| StreamLines‑Mail | yes, deployed once | no | Lets SES send Bridge's sign-in codes. Otherwise 'part of' StreamLines-Experience but DNS needs a few moments until Cognito can see them. |
+| StreamLines‑Experience | yes | not really | The public face of the app, where [Brook](../brook/README.md) sits on Lambda behind CloudFront and uses [Bridge](../bridge/README.md) as gateway to Tug in backend. |
+| StreamLines‑Budget | if budget alerts desired | no | Emails you when the month's costs pass notification limits that you can set, see lib/settings for `BUDGET_ALERTS_USD`. |
 
-Data lives outside the stacks: on the InfluxDB drive, in S3 and in DynamoDB. It survives when the stacks are removed.
+### Notes
+
+- StreamLines-Services first deploys -Infra, and -Parthenon too, but doesnt tear them down.
+
+- StreamLines-Experience first deploys -Mail and waits for its completion, and then -Edge too.
+
+- Data lives outside the stacks: on the InfluxDB drive, in S3 and in DynamoDB. It survives when the stacks are removed.
 
 ## Deploy
 

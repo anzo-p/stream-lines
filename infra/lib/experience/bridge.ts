@@ -28,7 +28,7 @@ export function addBridge(
     blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
     encryption: s3.BucketEncryption.S3_MANAGED,
     enforceSSL: true,
-    removalPolicy: cdk.RemovalPolicy.DESTROY,
+    removalPolicy: cdk.RemovalPolicy.DESTROY
   });
   const distribution = new cloudfront.Distribution(stack, 'BridgeDistribution', {
     ...sharedDistributionProps,
@@ -57,7 +57,7 @@ export function addBridge(
       responseHeadersPolicy: bridgeHeaders(stack),
       viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS
     },
-    domainNames: [settings.bridgeDomainName],
+    domainNames: [settings.bridgeDomainName]
   });
   uploadBridge(stack, bridgeFiles, distribution, signIn);
   return distribution;
@@ -78,7 +78,7 @@ function bridgeHeaders(stack: cdk.Stack): cloudfront.ResponseHeadersPolicy {
       frameOptions: { frameOption: cloudfront.HeadersFrameOption.DENY, override: true },
       referrerPolicy: { referrerPolicy: cloudfront.HeadersReferrerPolicy.NO_REFERRER, override: true },
       strictTransportSecurity: { accessControlMaxAge: cdk.Duration.days(365), override: true }
-    },
+    }
   });
 }
 
@@ -96,7 +96,7 @@ function uploadBridge(stack: cdk.Stack, bucket: s3.IBucket, distribution: cloudf
     exclude: ['*'],
     include: [hashedFiles],
     prune: false,
-    sources: [s3deploy.Source.asset(bridgeBuild)],
+    sources: [s3deploy.Source.asset(bridgeBuild)]
   });
   const page = new s3deploy.BucketDeployment(stack, 'BridgePage', {
     cacheControl: [s3deploy.CacheControl.fromString('no-cache')],
@@ -109,9 +109,9 @@ function uploadBridge(stack: cdk.Stack, bucket: s3.IBucket, distribution: cloudf
       s3deploy.Source.jsonData('config.json', {
         clientId: signIn.clientId,
         scopes: signIn.scopes,
-        signInUrl: signIn.url,
+        signInUrl: signIn.url
       })
-    ],
+    ]
   });
   // page names the hashed files, so they go first.
   page.node.addDependency(hashed);

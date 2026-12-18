@@ -40,7 +40,7 @@ export class GitHubStack extends cdk.Stack {
       {
         actions: ['ecr:GetAuthorizationToken'],
         resources: ['*'],
-        sid: 'LogInToEcr',
+        sid: 'LogInToEcr'
       },
       {
         actions: [
@@ -53,17 +53,17 @@ export class GitHubStack extends cdk.Stack {
           'ecr:UploadLayerPart'
         ],
         resources: [this.formatArn({ service: 'ecr', resource: 'repository', resourceName: 'stream-lines-*' })],
-        sid: 'UploadImages',
+        sid: 'UploadImages'
       },
       {
         actions: ['ecs:ListClusters', 'ecs:ListServices'],
         resources: ['*'],
-        sid: 'FindServices',
+        sid: 'FindServices'
       },
       {
         actions: ['ecs:UpdateService'],
         resources: [this.formatArn({ service: 'ecs', resource: 'service', resourceName: 'StreamLines-*/*' })],
-        sid: 'RestartServices',
+        sid: 'RestartServices'
       }
     ];
     for (const statement of statements) {

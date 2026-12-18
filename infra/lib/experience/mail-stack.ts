@@ -18,7 +18,7 @@ export class MailStack extends cdk.Stack {
     new route53.TxtRecord(this, 'RejectMailWithoutTheDomainsSignature', {
       recordName: '_dmarc',
       values: ['v=DMARC1; p=reject'],
-      zone,
+      zone
     });
     new route53.TxtRecord(this, 'NoServerSendsAsTheDomain', { values: ['v=spf1 -all'], zone });
     new route53.MxRecord(this, 'TheDomainReceivesNoMail', { values: [{ priority: 0, hostName: '.' }], zone });

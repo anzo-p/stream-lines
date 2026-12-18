@@ -55,13 +55,13 @@ export function addBrook(stack: cdk.Stack, { settings, tokens }: BrookProps): cl
 
   const logGroup = new logs.LogGroup(stack, 'Logs', {
     removalPolicy: cdk.RemovalPolicy.DESTROY,
-    retention: logs.RetentionDays.ONE_WEEK,
+    retention: logs.RetentionDays.ONE_WEEK
   });
 
   const tugRuntimeArnParameter = stack.formatArn({
     resource: 'parameter',
     resourceName: tugRuntimeArnParameterName.slice(1),
-    service: 'ssm',
+    service: 'ssm'
   });
 
   const brook = new lambda.DockerImageFunction(stack, 'Function', {
@@ -82,7 +82,7 @@ export function addBrook(stack: cdk.Stack, { settings, tokens }: BrookProps): cl
     logGroup,
     memorySize: 256,
     reservedConcurrentExecutions: maxConcurrentRequests,
-    timeout: functionTimeout,
+    timeout: functionTimeout
   });
 
   originToken.grantRead(brook);
@@ -93,7 +93,7 @@ export function addBrook(stack: cdk.Stack, { settings, tokens }: BrookProps): cl
   const tugRuntimes = stack.formatArn({
     resource: 'runtime',
     resourceName: tugRuntimeName + '-*',
-    service: 'bedrock-agentcore',
+    service: 'bedrock-agentcore'
   });
   brook.addToRolePolicy(
     new iam.PolicyStatement({
@@ -119,18 +119,18 @@ export function addBrook(stack: cdk.Stack, { settings, tokens }: BrookProps): cl
         function: new cloudfront.Function(stack, 'RefuseWithoutToken', {
           code: cloudfront.FunctionCode.fromInline(refuseBeforeLambdaWithoutToken),
           comment: 'Answers 401 to calls to Brook without a bearer token',
-          runtime: cloudfront.FunctionRuntime.JS_2_0,
+          runtime: cloudfront.FunctionRuntime.JS_2_0
         })
       }
     ],
     origin: new origins.FunctionUrlOrigin(functionUrl, {
       customHeaders: { [originTokenHeader]: originToken.secretValue.unsafeUnwrap() },
       keepaliveTimeout: cdk.Duration.seconds(60),
-      readTimeout: cdk.Duration.seconds(60),
+      readTimeout: cdk.Duration.seconds(60)
     }),
     originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
     responseHeadersPolicy: cloudfront.ResponseHeadersPolicy.SECURITY_HEADERS,
-    viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.HTTPS_ONLY,
+    viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.HTTPS_ONLY
   };
 
   return toBrook;
@@ -150,12 +150,12 @@ function modelStatements(stack: cdk.Stack, modelId: string): iam.PolicyStatement
     new iam.PolicyStatement({
       actions,
       conditions: { StringEquals: { 'aws:RequestedRegion': stack.region } },
-      resources: [profileArn],
+      resources: [profileArn]
     }),
     new iam.PolicyStatement({
       actions,
       conditions: { ArnEquals: { 'bedrock:InferenceProfileArn': profileArn } },
-      resources: regions.map((region) => foundationModel(region, modelId.slice(modelId.indexOf('.') + 1))),
+      resources: regions.map((region) => foundationModel(region, modelId.slice(modelId.indexOf('.') + 1)))
     })
   ];
 }

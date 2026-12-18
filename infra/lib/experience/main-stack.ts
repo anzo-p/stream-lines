@@ -33,7 +33,7 @@ export class ExperienceStack extends cdk.Stack {
       settings,
       sharedDistributionProps,
       signIn: auth.signIn,
-      toBrook,
+      toBrook
     });
 
     const zone = route53.HostedZone.fromLookup(this, 'Zone', { domainName: settings.hostedZoneName });

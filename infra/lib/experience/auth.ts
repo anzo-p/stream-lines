@@ -42,7 +42,7 @@ export function addAuth(stack: cdk.Stack, settings: BrookSettings): { tokens: To
 
   const codeEmail = users.node.defaultChild as cognito.CfnUserPool;
   codeEmail.emailAuthenticationSubject = `Your code to ${settings.bridgeDomainName}`;
-  codeEmail.emailAuthenticationMessage = 'Fill {####} as your \'Verification code\' and enter';
+  codeEmail.emailAuthenticationMessage = "Fill {####} as your 'Verification code' and enter";
 
   const chat = new cognito.ResourceServerScope({ scopeName: 'chat', scopeDescription: 'Ask Brook' });
   const brook = users.addResourceServer('Brook', { identifier: 'brook', scopes: [chat] });

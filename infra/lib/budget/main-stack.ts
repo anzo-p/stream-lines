@@ -17,7 +17,7 @@ export class BudgetStack extends cdk.Stack {
         budgetLimit: { amount: Math.max(...alertsUsd), unit: 'USD' },
         budgetName: 'stream-lines-monthly',
         budgetType: 'COST',
-        timeUnit: 'MONTHLY',
+        timeUnit: 'MONTHLY'
       },
       notificationsWithSubscribers: alertsUsd.map((threshold) => ({
         notification: {

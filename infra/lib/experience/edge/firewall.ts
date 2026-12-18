@@ -93,7 +93,7 @@ export class Firewall extends Construct {
         }
       ],
       scope: 'CLOUDFRONT',
-      visibilityConfig: visibility('brook'),
+      visibilityConfig: visibility('brook')
     });
     this.webAclArn = webAcl.attrArn;
   }
