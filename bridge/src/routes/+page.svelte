@@ -27,10 +27,21 @@
 	let sidebarOpen = $state(false);
 	const mode = $derived(desk.active?.mode ?? desk.newMode);
 
-	const modes: { value: Mode; label: string }[] = [
-		{ value: 'market-data', label: 'Market data' },
-		{ value: 'chat', label: 'Chat' }
+	const modes: { value: Mode; label: string; placeholder: string; note: string }[] = [
+		{
+			value: 'market-data',
+			label: 'Market research',
+			placeholder: 'Ask about the market',
+			note: 'Researches the daily prices of about 200 large S&P 500 companies. AI can make mistakes, and the data can have gaps.'
+		},
+		{
+			value: 'chat',
+			label: 'Bedrock chat',
+			placeholder: 'Message',
+			note: 'Just chats with a model on AWS Bedrock, without the market data. AI can make mistakes.'
+		}
 	];
+	const modeDetails = $derived(modes.find((option) => option.value === mode) ?? modes[0]);
 	let starters = $state(pickStarters());
 
 	onMount(() => {
@@ -155,11 +166,12 @@
 			<div class="mx-auto w-full max-w-3xl px-4 pb-4">
 				<Composer
 					busy={desk.busy}
-					placeholder={mode === 'chat' ? 'Message' : 'Ask about the market'}
+					placeholder={modeDetails.placeholder}
 					onsend={send}
 					onstop={() => desk.stop()}
 					beforeSend={mode === 'market-data' ? modelPicker : undefined}
 				/>
+				{@render modeNote()}
 			</div>
 		{:else}
 			<div class="flex flex-1 flex-col items-center gap-6 overflow-y-auto px-4 pt-[22vh] pb-8">
@@ -169,11 +181,12 @@
 				<div class="w-full max-w-3xl">
 					<Composer
 						busy={desk.busy}
-						placeholder={mode === 'chat' ? 'Message' : 'Ask about the market'}
+						placeholder={modeDetails.placeholder}
 						onsend={send}
 						onstop={() => desk.stop()}
 						beforeSend={mode === 'market-data' ? modelPicker : undefined}
 					/>
+					{@render modeNote()}
 				</div>
 				{#if mode === 'market-data' && starters.length > 0}
 					<div class="flex max-w-3xl flex-col items-center gap-2">
@@ -220,6 +233,10 @@
 
 {#snippet modelPicker()}
 	<ModelPicker model={desk.model} onchoose={(model: string) => desk.chooseModel(model)} />
+{/snippet}
+
+{#snippet modeNote()}
+	<p class="mt-2 text-center text-xs text-zinc-500">{modeDetails.note}</p>
 {/snippet}
 
 {#snippet signInButton(extraClasses: string)}
