@@ -11,7 +11,6 @@ import { patienceSeconds } from '../conversation';
 import { imageTagFromContext } from '../image-tag';
 import { BrookSettings } from '../settings';
 import { TokenIssuer } from './auth';
-import { EdgeStack } from './edge-stack';
 
 const functionTimeout = cdk.Duration.seconds(patienceSeconds('brookLambda'));
 const maxConcurrentRequests = 5; // Enforced by rate limit
@@ -32,15 +31,10 @@ function handler(event) {
 }`;
 
 interface BrookProps {
-  edge: EdgeStack;
   settings: BrookSettings;
-  sharedDistributionProps: Partial<cloudfront.DistributionProps>;
   tokens: TokenIssuer;
 }
-export function addBrook(
-  stack: cdk.Stack,
-  { edge, settings, sharedDistributionProps, tokens }: BrookProps
-): { distribution: cloudfront.Distribution; toBrook: cloudfront.BehaviorOptions } {
+export function addBrook(stack: cdk.Stack, { settings, tokens }: BrookProps): cloudfront.BehaviorOptions {
   const originToken = new secretsmanager.Secret(stack, 'OriginToken', {
     description: 'CloudFront sends it to Brook, so that Brook refuses calls that bypass CloudFront',
     generateSecretString: { excludePunctuation: true, includeSpace: false, passwordLength: 64 }
@@ -139,15 +133,7 @@ export function addBrook(
     ]
   };
 
-  const distribution = new cloudfront.Distribution(stack, 'Distribution', {
-    ...sharedDistributionProps,
-    comment: 'Brook',
-    certificate: edge.certificate,
-    domainNames: [settings.domainName],
-    defaultBehavior: toBrook
-  });
-
-  return { distribution, toBrook };
+  return toBrook;
 }
 
 function modelStatements(stack: cdk.Stack, modelId: string): iam.PolicyStatement[] {

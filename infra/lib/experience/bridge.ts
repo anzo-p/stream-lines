@@ -40,7 +40,7 @@ export function addBridge(
       origin: origins.S3BucketOrigin.withOriginAccessControl(bridgeFiles, {
         originAccessLevels: [
           cloudfront.AccessLevel.READ,
-          cloudfront.AccessLevel.LIST   // lets S3 answer 404 when file missing, instead of 403
+          cloudfront.AccessLevel.LIST // lets S3 answer 404 when file missing, instead of 403
         ]
       }),
       allowedMethods: cloudfront.AllowedMethods.ALLOW_GET_HEAD,
