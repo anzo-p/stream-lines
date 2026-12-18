@@ -1,7 +1,6 @@
 export type BrookSettings = {
   /** Bridge's page, which reaches Brook at its own address. */
   bridgeDomainName: string;
-  domainName: string;
   hostedZoneName: string;
   modelId: string;
   signInDomainPrefix: string;
@@ -146,7 +145,6 @@ export function readSettings(environment: NodeJS.ProcessEnv = process.env): Sett
     account: read.required('AWS_ACCOUNT_ID'),
     brook: {
       bridgeDomainName: read.withDefault('BRIDGE_DOMAIN_NAME', `bridge.${hostedZoneName}`),
-      domainName: read.required('BROOK_DOMAIN_NAME'),
       hostedZoneName,
       modelId: read.withDefault('BROOK_MODEL_ID', 'eu.amazon.nova-2-lite-v1:0'),
       signInDomainPrefix: read.withDefault(

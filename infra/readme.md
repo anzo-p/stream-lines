@@ -6,14 +6,14 @@ The AWS CDK stacks that run StreamLines.
 
 | Stack | Stays up | Idle costs | Content |
 |---|---|---|---|
-| StreamLines-Infra | yes | the InfluxDB machine, its drive and the bastion | The network, InfluxDB on its own machine, and a bastion to reach it |
-| StreamLines-Parthenon | yes, protected from deletion | no | The Glue database and the Athena workgroup. They can be rebuilt from the Parquet files. |
-| StreamLines-Services | free to tear down to save costs | the NAT gateway and the running ECS tasks | All the computing in the deep backend. When it's back up, historical data recovers fully ([Beacons](../beacons/README.md), [Currents](../currents/readme.md), [Floorist](../floorist/README.md), [Gather](../gather/readme.md), [Narwhal](../narwhal/readme.md) and [Tug](../tug/readme.md)). Real-time data, the individual trades and quotes, does not ([Ingest](../ingest/readme.md) and [Ripples](../ripples/readme.md)). |
-| StreamLines-Experience | yes | not really | The public face: [Brook](../brook/README.md) on Lambda behind CloudFront, at your domain, and [Bridge](../bridge/README.md)'s page at `bridge.` your domain, with Brook under `/v1`. Also the users who may sign in to Bridge. |
+| StreamLines-Infra | yes | the InfluxDB machine,<br>its drive and the bastion | The network, InfluxDB on its own machine, and a bastion to reach it |
+| StreamLines-Parthenon | yes, protected from<br>deletion | no | The Glue database and the Athena workgroup.<br>They can be rebuilt from the Parquet files. |
+| StreamLines-Services | free to tear down<br>to save costs | the NAT gateway and<br>the running ECS tasks | All the computing in the deep backend. When it's back up, historical data<br>recovers fully ([Beacons](../beacons/README.md), [Currents](../currents/readme.md), [Floorist](../floorist/README.md), [Gather](../gather/readme.md), [Narwhal](../narwhal/readme.md) and [Tug](../tug/readme.md)).<br>Real-time data, the individual trades and quotes, does not ([Ingest](../ingest/readme.md) and [Ripples](../ripples/readme.md)). |
+| StreamLines-Experience | yes | not really | The public face: [Brook](../brook/README.md) on Lambda behind CloudFront, at your domain, and<br>[Bridge](../bridge/README.md)'s page at `bridge.` your domain, with Brook under `/v1`. |
 | StreamLines-Mail | yes, deployed once | no | Lets SES send Bridge's sign-in codes from your domain |
-| StreamLines-Edge | yes | a little: the firewall | The certificates and the firewall for StreamLines-Experience, in us-east-1 where CloudFront needs them |
-| StreamLines-GitHub | yes, deployed once | no | The role that lets GitHub Actions upload images and restart services, without stored keys |
-| StreamLines-Budget | up to you | no | Emails you when the month's costs pass notification limits that you can set, see lib/settings for `BUDGET_ALERTS_USD` |
+| StreamLines-Edge | yes | a little: the firewall | The certificates and the firewall for StreamLines-Experience, in us-east-1<br>where CloudFront needs them |
+| StreamLines-GitHub | yes, deployed once | no | The role that lets GitHub Actions upload images and restart services,<br>without stored keys |
+| StreamLines-Budget | if budget alerts desired| no | Emails you when the month's costs pass notification limits that you can set,<br>see lib/settings for `BUDGET_ALERTS_USD` |
 
 Data lives outside the stacks: on the InfluxDB drive, in S3 and in DynamoDB. It survives when the stacks are removed.
 
@@ -278,10 +278,9 @@ Only runs on `main` can use the role. If the repository moves or gets a new name
 npx cdk bootstrap aws://<account>/us-east-1
 ```
 
-Add to `.env` your domain and its Route 53 hosted zone:
+Add to `.env` your domain's Route 53 hosted zone:
 
 ```bash
-BROOK_DOMAIN_NAME=brook.example.com
 BROOK_HOSTED_ZONE_NAME=example.com
 ```
 

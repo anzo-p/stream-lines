@@ -27,26 +27,20 @@ export class ExperienceStack extends cdk.Stack {
     };
 
     const auth = addAuth(this, settings);
-    const brook = addBrook(this, { edge, settings, sharedDistributionProps, tokens: auth.tokens });
+    const toBrook = addBrook(this, { settings, tokens: auth.tokens });
     const bridge = addBridge(this, {
       edge,
       settings,
       sharedDistributionProps,
-      toBrook: brook.toBrook,
+      toBrook,
       signIn: auth.signIn
     });
 
     const zone = route53.HostedZone.fromLookup(this, 'Zone', { domainName: settings.hostedZoneName });
-    for (const [id, site, domainName] of [
-      ['', brook.distribution, settings.domainName],
-      ['Bridge', bridge, settings.bridgeDomainName]
-    ] as const) {
-      const alias = route53.RecordTarget.fromAlias(new targets.CloudFrontTarget(site));
-      new route53.ARecord(this, `${id}Ipv4`, { zone, recordName: domainName, target: alias });
-      new route53.AaaaRecord(this, `${id}Ipv6`, { zone, recordName: domainName, target: alias });
-    }
+    const toBridge = route53.RecordTarget.fromAlias(new targets.CloudFrontTarget(bridge));
+    new route53.ARecord(this, 'BridgeIpv4', { zone, recordName: settings.bridgeDomainName, target: toBridge });
+    new route53.AaaaRecord(this, 'BridgeIpv6', { zone, recordName: settings.bridgeDomainName, target: toBridge });
 
-    new cdk.CfnOutput(this, 'Url', { value: `https://${settings.domainName}` });
     new cdk.CfnOutput(this, 'BridgeUrl', { value: `https://${settings.bridgeDomainName}` });
   }
 }
