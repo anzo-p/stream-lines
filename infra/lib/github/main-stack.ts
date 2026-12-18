@@ -38,12 +38,11 @@ export class GitHubStack extends cdk.Stack {
 
     const statements: iam.PolicyStatementProps[] = [
       {
-        sid: 'LogInToEcr',
         actions: ['ecr:GetAuthorizationToken'],
-        resources: ['*']
+        resources: ['*'],
+        sid: 'LogInToEcr',
       },
       {
-        sid: 'UploadImages',
         actions: [
           'ecr:BatchCheckLayerAvailability',
           'ecr:BatchGetImage',
@@ -53,17 +52,18 @@ export class GitHubStack extends cdk.Stack {
           'ecr:PutImage',
           'ecr:UploadLayerPart'
         ],
-        resources: [this.formatArn({ service: 'ecr', resource: 'repository', resourceName: 'stream-lines-*' })]
+        resources: [this.formatArn({ service: 'ecr', resource: 'repository', resourceName: 'stream-lines-*' })],
+        sid: 'UploadImages',
       },
       {
-        sid: 'FindServices',
         actions: ['ecs:ListClusters', 'ecs:ListServices'],
-        resources: ['*']
+        resources: ['*'],
+        sid: 'FindServices',
       },
       {
-        sid: 'RestartServices',
         actions: ['ecs:UpdateService'],
-        resources: [this.formatArn({ service: 'ecs', resource: 'service', resourceName: 'StreamLines-*/*' })]
+        resources: [this.formatArn({ service: 'ecs', resource: 'service', resourceName: 'StreamLines-*/*' })],
+        sid: 'RestartServices',
       }
     ];
     for (const statement of statements) {

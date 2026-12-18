@@ -15,26 +15,35 @@ interface BridgeProps {
   edge: EdgeStack;
   settings: BrookSettings;
   sharedDistributionProps: Partial<cloudfront.DistributionProps>;
-  toBrook: cloudfront.BehaviorOptions;
   signIn: SignIn;
+  toBrook: cloudfront.BehaviorOptions;
 }
 
 export function addBridge(
   stack: cdk.Stack,
-  { edge, settings, sharedDistributionProps, toBrook, signIn }: BridgeProps
+  { edge, settings, sharedDistributionProps, signIn, toBrook }: BridgeProps
 ): cloudfront.Distribution {
   const bridgeFiles = new s3.Bucket(stack, 'BridgeFiles', {
+    autoDeleteObjects: true,
     blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
     encryption: s3.BucketEncryption.S3_MANAGED,
     enforceSSL: true,
     removalPolicy: cdk.RemovalPolicy.DESTROY,
-    autoDeleteObjects: true
   });
   const distribution = new cloudfront.Distribution(stack, 'BridgeDistribution', {
     ...sharedDistributionProps,
+    additionalBehaviors: {
+      '/v1/*': toBrook,
+      '/oauth2/*': {
+        allowedMethods: cloudfront.AllowedMethods.ALLOW_ALL,
+        cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
+        origin: new origins.HttpOrigin(signIn.domainName),
+        originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
+        viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.HTTPS_ONLY
+      }
+    },
     comment: 'Bridge, with Brook under /v1 and sign-in under /oauth2',
     certificate: edge.bridgeCertificate,
-    domainNames: [settings.bridgeDomainName],
     defaultRootObject: 'index.html',
     defaultBehavior: {
       origin: origins.S3BucketOrigin.withOriginAccessControl(bridgeFiles, {
@@ -48,16 +57,7 @@ export function addBridge(
       responseHeadersPolicy: bridgeHeaders(stack),
       viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS
     },
-    additionalBehaviors: {
-      '/v1/*': toBrook,
-      '/oauth2/*': {
-        origin: new origins.HttpOrigin(signIn.domainName),
-        allowedMethods: cloudfront.AllowedMethods.ALLOW_ALL,
-        cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
-        originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
-        viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.HTTPS_ONLY
-      }
-    }
+    domainNames: [settings.bridgeDomainName],
   });
   uploadBridge(stack, bridgeFiles, distribution, signIn);
   return distribution;
@@ -66,6 +66,12 @@ export function addBridge(
 function bridgeHeaders(stack: cdk.Stack): cloudfront.ResponseHeadersPolicy {
   return new cloudfront.ResponseHeadersPolicy(stack, 'BridgeHeaders', {
     comment: "Bridge's page: no framing, no other windows, HTTPS only, no sniffing, no referrer",
+    customHeadersBehavior: {
+      customHeaders: [
+        { header: 'Cross-Origin-Opener-Policy', value: 'same-origin', override: true },
+        { header: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()', override: true }
+      ]
+    },
     securityHeadersBehavior: {
       contentSecurityPolicy: { contentSecurityPolicy: "frame-ancestors 'none'", override: true },
       contentTypeOptions: { override: true },
@@ -73,12 +79,6 @@ function bridgeHeaders(stack: cdk.Stack): cloudfront.ResponseHeadersPolicy {
       referrerPolicy: { referrerPolicy: cloudfront.HeadersReferrerPolicy.NO_REFERRER, override: true },
       strictTransportSecurity: { accessControlMaxAge: cdk.Duration.days(365), override: true }
     },
-    customHeadersBehavior: {
-      customHeaders: [
-        { header: 'Cross-Origin-Opener-Policy', value: 'same-origin', override: true },
-        { header: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()', override: true }
-      ]
-    }
   });
 }
 
@@ -91,27 +91,27 @@ function uploadBridge(stack: cdk.Stack, bucket: s3.IBucket, distribution: cloudf
   }
   const hashedFiles = '_app/immutable/*';
   const hashed = new s3deploy.BucketDeployment(stack, 'BridgeHashedFiles', {
-    sources: [s3deploy.Source.asset(bridgeBuild)],
+    cacheControl: [s3deploy.CacheControl.fromString('public, max-age=31536000, immutable')],
     destinationBucket: bucket,
     exclude: ['*'],
     include: [hashedFiles],
     prune: false,
-    cacheControl: [s3deploy.CacheControl.fromString('public, max-age=31536000, immutable')]
+    sources: [s3deploy.Source.asset(bridgeBuild)],
   });
   const page = new s3deploy.BucketDeployment(stack, 'BridgePage', {
+    cacheControl: [s3deploy.CacheControl.fromString('no-cache')],
+    destinationBucket: bucket,
+    distribution,
+    distributionPaths: ['/*'],
+    exclude: [hashedFiles],
     sources: [
       s3deploy.Source.asset(bridgeBuild),
       s3deploy.Source.jsonData('config.json', {
-        signInUrl: signIn.url,
         clientId: signIn.clientId,
-        scopes: signIn.scopes
+        scopes: signIn.scopes,
+        signInUrl: signIn.url,
       })
     ],
-    destinationBucket: bucket,
-    exclude: [hashedFiles],
-    cacheControl: [s3deploy.CacheControl.fromString('no-cache')],
-    distribution,
-    distributionPaths: ['/*']
   });
   // page names the hashed files, so they go first.
   page.node.addDependency(hashed);

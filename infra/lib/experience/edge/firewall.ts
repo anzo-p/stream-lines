@@ -56,14 +56,12 @@ export class Firewall extends Construct {
     super(scope, id);
 
     const webAcl = new wafv2.CfnWebACL(this, 'WebAcl', {
-      scope: 'CLOUDFRONT',
       defaultAction: { allow: {} },
-      visibilityConfig: visibility('brook'),
       rules: [
         {
+          action: { block: { customResponse: { responseCode: 429 } } },
           name: 'RequestsPerIp',
           priority: 0,
-          action: { block: { customResponse: { responseCode: 429 } } },
           statement: {
             rateBasedStatement: {
               aggregateKeyType: 'IP',
@@ -75,9 +73,9 @@ export class Firewall extends Construct {
           visibilityConfig: visibility('brook-requests-per-ip')
         },
         {
+          action: { block: {} },
           name: 'OnlyPublicRoutes',
           priority: 1,
-          action: { block: {} },
           statement: {
             notStatement: {
               statement: {
@@ -93,7 +91,9 @@ export class Firewall extends Construct {
           },
           visibilityConfig: visibility('brook-only-public-routes')
         }
-      ]
+      ],
+      scope: 'CLOUDFRONT',
+      visibilityConfig: visibility('brook'),
     });
     this.webAclArn = webAcl.attrArn;
   }

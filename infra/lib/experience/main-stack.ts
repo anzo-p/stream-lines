@@ -32,14 +32,14 @@ export class ExperienceStack extends cdk.Stack {
       edge,
       settings,
       sharedDistributionProps,
+      signIn: auth.signIn,
       toBrook,
-      signIn: auth.signIn
     });
 
     const zone = route53.HostedZone.fromLookup(this, 'Zone', { domainName: settings.hostedZoneName });
     const toBridge = route53.RecordTarget.fromAlias(new targets.CloudFrontTarget(bridge));
-    new route53.ARecord(this, 'BridgeIpv4', { zone, recordName: settings.bridgeDomainName, target: toBridge });
-    new route53.AaaaRecord(this, 'BridgeIpv6', { zone, recordName: settings.bridgeDomainName, target: toBridge });
+    new route53.ARecord(this, 'BridgeIpv4', { recordName: settings.bridgeDomainName, target: toBridge, zone });
+    new route53.AaaaRecord(this, 'BridgeIpv6', { recordName: settings.bridgeDomainName, target: toBridge, zone });
 
     new cdk.CfnOutput(this, 'BridgeUrl', { value: `https://${settings.bridgeDomainName}` });
   }
