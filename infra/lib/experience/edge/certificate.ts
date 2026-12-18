@@ -7,7 +7,6 @@ interface DomainCertificateProps {
   hostedZoneName: string;
 }
 
-/** The HTTPS certificate of the domain, which only Amazon may issue. */
 export class DomainCertificate extends Construct {
   readonly certificate: acm.ICertificate;
 

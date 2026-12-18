@@ -6,7 +6,7 @@ import {
 	type ChatTurn
 } from './brook/client.ts';
 import { chatLimits } from './conversation.ts';
-import { session } from './session.svelte.ts';
+import { freshAccessToken } from './session.svelte.ts';
 
 export type Mode = 'chat' | 'market-data';
 
@@ -91,17 +91,18 @@ class Desk {
 		this.#controller = controller;
 		this.busy = true;
 		try {
+			const token = await freshAccessToken();
 			if (conversation.mode === 'chat') {
 				const turns: ChatTurn[] = [
 					...recentTurns(history, prompt),
 					{ role: 'user', content: prompt }
 				];
-				for await (const update of askChat(turns, session.token, controller.signal)) {
+				for await (const update of askChat(turns, token, controller.signal)) {
 					reply.text += update.text;
 				}
 			} else {
 				const model = conversation.model || undefined;
-				for await (const update of askMarketData(prompt, model, session.token, controller.signal)) {
+				for await (const update of askMarketData(prompt, model, token, controller.signal)) {
 					if (update.kind === 'progress') reply.progress.push(update.message);
 					else reply.text = update.answer;
 				}

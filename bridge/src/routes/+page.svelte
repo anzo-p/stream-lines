@@ -3,16 +3,14 @@
 	import ModelPicker from '#lib/components/ModelPicker.svelte';
 	import Sidebar from '#lib/components/Sidebar.svelte';
 	import Thread from '#lib/components/Thread.svelte';
-	import TokenDialog from '#lib/components/TokenDialog.svelte';
 	import { desk, type Mode } from '#lib/desk.svelte.ts';
-	import { session } from '#lib/session.svelte.ts';
+	import { refresh, resumeSession, session, signIn, signOut } from '#lib/session.svelte.ts';
 	import { pickStarters } from '#lib/starters.ts';
+	import { replaceState } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import { onMount } from 'svelte';
 
-	let askingForToken = $state(false);
 	let sidebarOpen = $state(false);
-	let now = $state(Date.now());
-	const minutesLeft = $derived(Math.max(0, Math.floor((session.expiresAt - now) / 60_000)));
-	const hasToken = $derived(session.token !== '' && session.expiresAt > now);
 	const mode = $derived(desk.active?.mode ?? desk.newMode);
 
 	const modes: { value: Mode; label: string }[] = [
@@ -21,20 +19,20 @@
 	];
 	let starters = $state(pickStarters());
 
-	$effect(() => {
-		const timer = setInterval(() => (now = Date.now()), 30_000);
-		return () => clearInterval(timer);
+	onMount(() => {
+		const replyFromSignIn = new URLSearchParams(location.search);
+		if (replyFromSignIn.size > 0) void replaceState(resolve('/'), {});
+		void resumeSession(replyFromSignIn);
 	});
 
 	function send(prompt: string): boolean {
-		now = Date.now();
-		if (!hasToken) {
-			askingForToken = true;
+		if (!session.signedIn) {
+			session.problem = 'Sign in to ask';
 			return false;
 		}
 		// send() reports its failures in the reply, and never rejects.
-		void desk.send(prompt).then(() => {
-			if (desk.active?.messages.at(-1)?.failure?.code === 'unauthorized') askingForToken = true;
+		void desk.send(prompt).then(async () => {
+			if (desk.active?.messages.at(-1)?.failure?.code === 'unauthorized') await refresh();
 		});
 		return true;
 	}
@@ -51,18 +49,22 @@
 	>
 		<Sidebar onpick={() => (sidebarOpen = false)}>
 			{#snippet account()}
-				<button
-					type="button"
-					onclick={() => {
-						askingForToken = true;
-						sidebarOpen = false;
-					}}
-					class="w-full rounded-lg px-3 py-2 text-left text-sm {hasToken
-						? 'text-zinc-500 hover:bg-zinc-200 dark:hover:bg-zinc-800'
-						: 'bg-amber-100 text-amber-900 dark:bg-amber-900 dark:text-amber-100'}"
-				>
-					{hasToken ? `Token · ${minutesLeft} min left` : 'Add token'}
-				</button>
+				{#if session.signedIn}
+					<div class="flex items-center gap-2 px-3 py-1 text-sm">
+						<span class="min-w-0 flex-1 truncate text-zinc-500" title={session.email}>
+							{session.email || 'Signed in'}
+						</span>
+						<button
+							type="button"
+							onclick={() => void signOut()}
+							class="shrink-0 rounded-lg px-2 py-1 text-zinc-500 hover:bg-zinc-200 dark:hover:bg-zinc-800"
+						>
+							Sign out
+						</button>
+					</div>
+				{:else}
+					{@render signInButton('w-full text-left')}
+				{/if}
 			{/snippet}
 		</Sidebar>
 	</aside>
@@ -105,6 +107,14 @@
 							{option.label}
 						</button>
 					{/each}
+				</div>
+			{/if}
+			{#if !session.signedIn}
+				<div class="ml-auto flex items-center gap-3 text-sm">
+					{#if session.problem}
+						<span class="text-zinc-500" role="status">{session.problem}</span>
+					{/if}
+					{@render signInButton('')}
 				</div>
 			{/if}
 		</header>
@@ -181,4 +191,12 @@
 	<ModelPicker model={desk.model} onchoose={(model: string) => desk.chooseModel(model)} />
 {/snippet}
 
-<TokenDialog bind:open={askingForToken} />
+{#snippet signInButton(extraClasses: string)}
+	<button
+		type="button"
+		onclick={() => void signIn()}
+		class="rounded-lg bg-amber-100 px-3 py-2 text-sm text-amber-900 dark:bg-amber-900 dark:text-amber-100 {extraClasses}"
+	>
+		Sign in
+	</button>
+{/snippet}

@@ -9,7 +9,6 @@ interface EdgeStackProps extends cdk.StackProps {
   settings: BrookSettings;
 }
 
-/** What CloudFront needs from us-east-1: the certificates of Brook and Bridge, and the firewall of both. */
 export class EdgeStack extends cdk.Stack {
   readonly certificate: acm.ICertificate;
   readonly bridgeCertificate: acm.ICertificate;

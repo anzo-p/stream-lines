@@ -120,6 +120,7 @@ async fn require_chat_access(
     let token = bearer_token(request.headers()).ok_or(AppError::Unauthorized)?;
     let user = authorizer
         .authorize(token, CHAT_SCOPE)
+        .await
         .map_err(AppError::from)?;
     request.extensions_mut().insert(user);
     Ok(next.run(request).await)
@@ -142,9 +143,7 @@ mod tests {
     use tower::ServiceExt;
 
     use crate::{
-        auth::tests::{
-            AUDIENCE, CLIENT_ID, ISSUER, OTHER_USER_TOKEN, PUBLIC_KEY, REFRESHED_TOKEN, TOKEN,
-        },
+        auth::tests::{CLIENT_ID, ISSUER, OTHER_USER_TOKEN, PUBLIC_KEY, REFRESHED_TOKEN, TOKEN},
         clients::tug::TugRuntime,
     };
 
@@ -217,8 +216,7 @@ mod tests {
             ),
             "fixture-model".into(),
         );
-        let authorizer =
-            Authorizer::new(PUBLIC_KEY, ISSUER, AUDIENCE, CLIENT_ID.to_owned()).unwrap();
+        let authorizer = Authorizer::with_key(PUBLIC_KEY, ISSUER, CLIENT_ID.to_owned()).unwrap();
         let origin_token = "fixture-origin-token-0123456789abcdef";
         let app = router(
             bedrock,
@@ -315,8 +313,7 @@ mod tests {
             ),
             "fixture-model".into(),
         );
-        let authorizer =
-            Authorizer::new(PUBLIC_KEY, ISSUER, AUDIENCE, CLIENT_ID.to_owned()).unwrap();
+        let authorizer = Authorizer::with_key(PUBLIC_KEY, ISSUER, CLIENT_ID.to_owned()).unwrap();
         let app = router(bedrock, Some(tug), Arc::new(authorizer), None);
         let send = |token: Option<&str>, body: &'static str| {
             let mut request = axum::http::Request::post("/v1/market-data/chat")

@@ -1,31 +1,156 @@
-/** The access token, kept in memory only: a reload or a closed tab forgets it. */
-export const session = $state({ token: '', expiresAt: 0 });
+import {
+	authorizeUrl,
+	configIn,
+	logoutUrl,
+	pendingIn,
+	pkceChallengeOf,
+	randomText,
+	tokensIn,
+	uncheckedClaimsOf,
+	type SignInConfig
+} from './sign-in.ts';
 
-/** Takes a pasted token. Returns what is wrong with it, or null. */
-export function useToken(pasted: string): string | null {
-	const token = pasted.trim();
-	const expiresAt = expiryOf(token);
-	if (expiresAt === null) return 'This is not an access token';
-	if (expiresAt <= Date.now()) return 'This token has expired. Make a new one';
-	session.token = token;
-	session.expiresAt = expiresAt;
-	return null;
+const refreshTokenKey = 'bridge.refreshToken';
+const pendingSignInKey = 'bridge.pendingSignIn';
+const refreshBeforeExpiryMs = 60_000;
+
+export const session = $state({ signedIn: false, email: '', problem: '' });
+
+let accessToken = '';
+let accessTokenExpiresAt = 0;
+let config: Promise<SignInConfig> | null = null;
+let sharedRefresh: Promise<boolean> | null = null;
+
+export async function signIn() {
+	const signInConfig = await loadConfig();
+	const verifier = randomText();
+	const state = randomText();
+	sessionStorage.setItem(pendingSignInKey, JSON.stringify({ verifier, state }));
+	location.assign(
+		authorizeUrl(signInConfig, redirectUri(), state, await pkceChallengeOf(verifier))
+	);
 }
 
-export function forgetToken() {
-	session.token = '';
-	session.expiresAt = 0;
+export async function resumeSession(replyFromSignIn: URLSearchParams) {
+	if (replyFromSignIn.has('code') || replyFromSignIn.has('error'))
+		await finishSignIn(replyFromSignIn);
+	else if (localStorage.getItem(refreshTokenKey)) await refresh();
 }
 
-/** Brook checks the signature. Bridge reads the expiry only to tell you when to renew. */
-export function expiryOf(token: string): number | null {
-	const parts = token.split('.');
-	if (parts.length !== 3) return null;
-	try {
-		const claims: unknown = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')));
-		const exp = (claims as { exp?: unknown }).exp;
-		return typeof exp === 'number' ? exp * 1000 : null;
-	} catch {
-		return null;
+export async function freshAccessToken(): Promise<string> {
+	if (accessToken && Date.now() < accessTokenExpiresAt - refreshBeforeExpiryMs) return accessToken;
+	return (await refresh()) ? accessToken : '';
+}
+
+export function refresh(): Promise<boolean> {
+	sharedRefresh ??= (async () => {
+		const refreshToken = localStorage.getItem(refreshTokenKey);
+		if (!refreshToken) {
+			forget();
+			return false;
+		}
+		const { clientId } = await loadConfig();
+		return requestTokens({
+			grant_type: 'refresh_token',
+			client_id: clientId,
+			refresh_token: refreshToken
+		});
+	})().finally(() => (sharedRefresh = null));
+	return sharedRefresh;
+}
+
+export async function signOut() {
+	const refreshToken = localStorage.getItem(refreshTokenKey);
+	forget();
+	const signInConfig = await loadConfig();
+	if (refreshToken) {
+		const revoke = { token: refreshToken, client_id: signInConfig.clientId };
+		await postForm('/oauth2/revoke', revoke).catch(() => undefined);
 	}
+	location.assign(logoutUrl(signInConfig, redirectUri()));
+}
+
+async function finishSignIn(replyFromSignIn: URLSearchParams) {
+	const pending = pendingIn(sessionStorage.getItem(pendingSignInKey));
+	sessionStorage.removeItem(pendingSignInKey);
+	const code = replyFromSignIn.get('code');
+	if (!code || !pending || replyFromSignIn.get('state') !== pending.state) {
+		session.problem = 'Sign-in did not finish. Try again';
+		return;
+	}
+	const { clientId } = await loadConfig();
+	await requestTokens({
+		grant_type: 'authorization_code',
+		client_id: clientId,
+		code,
+		redirect_uri: redirectUri(),
+		code_verifier: pending.verifier
+	});
+}
+
+async function requestTokens(form: Record<string, string>): Promise<boolean> {
+	let response: Response;
+	try {
+		response = await postForm('/oauth2/token', form);
+	} catch {
+		session.problem = 'Could not reach the sign-in service';
+		return false;
+	}
+	const tokenOrCodeRejected = response.status === 400 || response.status === 401;
+	if (tokenOrCodeRejected) {
+		forget();
+		session.problem = 'Please sign in again';
+		return false;
+	}
+	const tokens = response.ok ? tokensIn(await response.json().catch(() => null)) : null;
+	if (!tokens) {
+		session.problem = 'The sign-in service did not answer. Try again';
+		return false;
+	}
+	accessToken = tokens.accessToken;
+	accessTokenExpiresAt = Date.now() + tokens.expiresInSeconds * 1000;
+	if (tokens.refreshToken) localStorage.setItem(refreshTokenKey, tokens.refreshToken);
+	const email = uncheckedClaimsOf(tokens.idToken)?.email;
+	session.email = typeof email === 'string' ? email : '';
+	session.signedIn = true;
+	session.problem = '';
+	return true;
+}
+
+function forget() {
+	accessToken = '';
+	accessTokenExpiresAt = 0;
+	localStorage.removeItem(refreshTokenKey);
+	session.signedIn = false;
+	session.email = '';
+}
+
+function postForm(path: string, form: Record<string, string>) {
+	return fetch(path, {
+		method: 'POST',
+		headers: { 'content-type': 'application/x-www-form-urlencoded' },
+		body: new URLSearchParams(form).toString(),
+		cache: 'no-store',
+		credentials: 'omit',
+		referrerPolicy: 'no-referrer'
+	});
+}
+
+function loadConfig(): Promise<SignInConfig> {
+	config ??= fetch('/config.json', { cache: 'no-store' })
+		.then((response) => (response.ok ? response.json() : null))
+		.then((json: unknown) => {
+			const loaded = configIn(json);
+			if (!loaded) throw new Error('config.json does not say where to sign in');
+			return loaded;
+		})
+		.catch((error: unknown) => {
+			config = null;
+			throw error;
+		});
+	return config;
+}
+
+function redirectUri() {
+	return `${location.origin}/`;
 }

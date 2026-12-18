@@ -22,7 +22,8 @@ flowchart LR
   
   %% services
   ingest("`**Ingest**
-  Rust`")
+  Rust
+  tokio, tugnstenite`")
 
   gather("`**Gather**
   Kotlin
@@ -49,10 +50,22 @@ flowchart LR
   Parquet, AWS Glue`")
 
   tug("`**Tug**
-  Python`")
+  Python
+  Flask`")
+
+  pythonRuntime("`**Isolated runtime**
+  Python
+  NumPy, Polars`")
+
+  cloudFrontLambda["AWS Lambda"]
+  cognito["AWS Cognito"]
 
   brook("`**Brook**
   Rust`")
+
+  bridge("`**Bridge**
+  TypeScript
+  Svelte`")
 
   subgraph "data sources"
     alpacaWebSocket
@@ -86,22 +99,25 @@ flowchart LR
 
   subgraph bedrock["AWS Bedrock AgentCore"]
     direction TB
-    athena --> tug
+    tug --> athena
+    tug --> pythonRuntime
   end
   influxDb --> floorist
   floorist --> bedrock
   beacons --> bedrock
-  bedrock <--> brook
-  brook <--> frontend
+  bedrock <--> webEdge
+
+  subgraph webEdge["AWS CloudFront"]
+    direction TB
+    bridge --> brook
+  end
+
+  cognito --> webEdge
 ```
 
 ### Ingest
 
 Consumes a websocket from an external provider. In this case market data feed from [Alpaca](https://alpaca.markets/data). This data is cached internally onto Kinesis from where it can be processed by data stream processing jobs.
-
-### Gather
-
-Consumes rest api from an external provider. Currently bar data for historical transactions from Alpaca.
 
 ### Ripples
 
@@ -109,14 +125,26 @@ Compute any interesting values ot of the data stream provided by Ingest. These c
 
 Ripples writes its results to InfluxDB.
 
+### Gather
+
+Consumes rest api from an external provider. Currently bar data for historical transactions from Alpaca.
+
 ### Currents
 
 Compute analytical results out of data provided by Gather.
+
+### Narwhal
+
+Narwhal commposes learning data for AWS Sagemaker to calculate a model using XGBoost and then uses that model to run predictions.
 
 ### Beacons
 
 Becons would compute analytical results from company financials themselves and also from interesting relationships between fundamentals and stock price development.
 
-### Narwhal
+### Floorist
 
-Narwhal commposes learning data for AWS Sagemaker to calculate a model using XGBoost and then uses that model to run predictions.
+### Tug
+
+### Brook
+
+### Bridge

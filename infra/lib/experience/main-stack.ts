@@ -4,6 +4,7 @@ import * as route53 from 'aws-cdk-lib/aws-route53';
 import * as targets from 'aws-cdk-lib/aws-route53-targets';
 import { Construct } from 'constructs';
 import { BrookSettings } from '../settings';
+import { addAuth } from './auth';
 import { addBridge } from './bridge';
 import { addBrook } from './brook';
 import { EdgeStack } from './edge-stack';
@@ -13,10 +14,6 @@ interface ExperienceStackProps extends cdk.StackProps {
   settings: BrookSettings;
 }
 
-/**
- * The public face: Brook on Lambda behind CloudFront, and Bridge's page, which reaches Brook at its own address.
- * Stays up apart from Services: while Tug is down, Brook replies that it is offline.
- */
 export class ExperienceStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: ExperienceStackProps) {
     super(scope, id, props);
@@ -29,8 +26,15 @@ export class ExperienceStack extends cdk.Stack {
       webAclId: edge.webAclArn
     };
 
-    const brook = addBrook(this, { edge, settings, sharedDistributionProps });
-    const bridge = addBridge(this, { edge, settings, sharedDistributionProps, toBrook: brook.toBrook });
+    const auth = addAuth(this, settings);
+    const brook = addBrook(this, { edge, settings, sharedDistributionProps, tokens: auth.tokens });
+    const bridge = addBridge(this, {
+      edge,
+      settings,
+      sharedDistributionProps,
+      toBrook: brook.toBrook,
+      signIn: auth.signIn
+    });
 
     const zone = route53.HostedZone.fromLookup(this, 'Zone', { domainName: settings.hostedZoneName });
     for (const [id, site, domainName] of [

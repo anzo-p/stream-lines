@@ -28,20 +28,17 @@ async fn main() -> Result<()> {
         .with_ansi(stdout().is_terminal())
         .init();
 
-    let jwt_key = jwt_public_key()?;
     let jwt_issuer = env::var("BROOK_JWT_ISSUER").context("set BROOK_JWT_ISSUER")?;
-    let jwt_audience = env::var("BROOK_JWT_AUDIENCE").context("set BROOK_JWT_AUDIENCE")?;
     let jwt_client_id = env::var("BROOK_JWT_CLIENT_ID").context("set BROOK_JWT_CLIENT_ID")?;
     ensure!(
-        !jwt_issuer.trim().is_empty()
-            && !jwt_audience.trim().is_empty()
-            && !jwt_client_id.trim().is_empty(),
-        "BROOK_JWT_ISSUER, BROOK_JWT_AUDIENCE, and BROOK_JWT_CLIENT_ID must be nonempty"
+        !jwt_issuer.trim().is_empty() && !jwt_client_id.trim().is_empty(),
+        "BROOK_JWT_ISSUER and BROOK_JWT_CLIENT_ID must be nonempty"
     );
-    let authorizer = Arc::new(
-        auth::Authorizer::new(&jwt_key, &jwt_issuer, &jwt_audience, jwt_client_id)
+    let authorizer = Arc::new(match local_jwt_public_key()? {
+        Some(key) => auth::Authorizer::with_key(&key, &jwt_issuer, jwt_client_id)
             .context("load Brook's RSA verification key")?,
-    );
+        None => auth::Authorizer::with_published_keys(&jwt_issuer, jwt_client_id).await?,
+    });
 
     let model_id = env::var("BROOK_MODEL_ID").context("set BROOK_MODEL_ID")?;
     ensure!(
@@ -98,14 +95,16 @@ async fn main() -> Result<()> {
     Ok(())
 }
 
-/// BROOK_JWT_PUBLIC_KEY holds the PEM, BROOK_JWT_PUBLIC_KEY_FILE names a file holding it.
-fn jwt_public_key() -> Result<Vec<u8>> {
+fn local_jwt_public_key() -> Result<Option<Vec<u8>>> {
     if let Some(pem) = optional_env("BROOK_JWT_PUBLIC_KEY")? {
-        return Ok(pem.into_bytes());
+        return Ok(Some(pem.into_bytes()));
     }
-    let path = env::var_os("BROOK_JWT_PUBLIC_KEY_FILE")
-        .context("set BROOK_JWT_PUBLIC_KEY or BROOK_JWT_PUBLIC_KEY_FILE")?;
-    fs::read(path).context("read BROOK_JWT_PUBLIC_KEY_FILE")
+    match optional_env("BROOK_JWT_PUBLIC_KEY_FILE")? {
+        Some(path) => Ok(Some(
+            fs::read(path).context("read BROOK_JWT_PUBLIC_KEY_FILE")?,
+        )),
+        None => Ok(None),
+    }
 }
 
 /// TUG_RUNTIME_ARN names Tug. TUG_RUNTIME_ARN_PARAMETER names a Parameter Store parameter

@@ -9,7 +9,8 @@ The AWS CDK stacks that run StreamLines.
 | StreamLines-Infra | yes | the InfluxDB machine, its drive and the bastion | The network, InfluxDB on its own machine, and a bastion to reach it |
 | StreamLines-Parthenon | yes, protected from deletion | no | The Glue database and the Athena workgroup. They can be rebuilt from the Parquet files. |
 | StreamLines-Services | free to tear down to save costs | the NAT gateway and the running ECS tasks | All the computing in the deep backend. When it's back up, historical data recovers fully ([Beacons](../beacons/README.md), [Currents](../currents/readme.md), [Floorist](../floorist/README.md), [Gather](../gather/readme.md), [Narwhal](../narwhal/readme.md) and [Tug](../tug/readme.md)). Real-time data, the individual trades and quotes, does not ([Ingest](../ingest/readme.md) and [Ripples](../ripples/readme.md)). |
-| StreamLines-Experience | yes | not really | The public face: [Brook](../brook/README.md) on Lambda behind CloudFront, at your domain, and [Bridge](../bridge/README.md)'s page at `bridge.` your domain, with Brook under `/v1` |
+| StreamLines-Experience | yes | not really | The public face: [Brook](../brook/README.md) on Lambda behind CloudFront, at your domain, and [Bridge](../bridge/README.md)'s page at `bridge.` your domain, with Brook under `/v1`. Also the users who may sign in to Bridge. |
+| StreamLines-Mail | yes, deployed once | no | Lets SES send Bridge's sign-in codes from your domain |
 | StreamLines-Edge | yes | a little: the firewall | The certificates and the firewall for StreamLines-Experience, in us-east-1 where CloudFront needs them |
 | StreamLines-GitHub | yes, deployed once | no | The role that lets GitHub Actions upload images and restart services, without stored keys |
 | StreamLines-Budget | up to you | no | Emails you when the month's costs pass notification limits that you can set, see lib/settings for `BUDGET_ALERTS_USD` |
@@ -62,14 +63,43 @@ A new stack gives Tug a new address. Brook needs it and will discover it by itse
 
 ### 2. Deploying Experience
 
-It also uploads Bridge's page, so build Bridge first. Without a build, the page stays as it was.
+The first time, deploy StreamLines-Mail on its own, and wait until SES has verified your domain. That is usually minutes. Cognito refuses a domain that is not verified yet.
+
+```bash
+npx cdk deploy StreamLines-Mail
+aws sesv2 get-email-identity --region eu-north-1 --email-identity <BROOK_HOSTED_ZONE_NAME> \
+  --query VerifiedForSendingStatus   # true when verified
+```
+
+The deploy also uploads Bridge's page, so build Bridge first. Without a build, the page stays as it was.
 
 ```bash
 (cd ../bridge && npm ci && npm run build)
 npx cdk deploy StreamLines-Experience -c brookImageTag=$BROOK_TAG --require-approval broadening
 ```
 
-It also deploys StreamLines-Edge. Bridge is at `bridge.` your domain, or at `BRIDGE_DOMAIN_NAME` if you set it.
+It also deploys StreamLines-Edge and StreamLines-Mail. Bridge is at `bridge.` your domain, or at `BRIDGE_DOMAIN_NAME` if you set it.
+
+### Let someone in
+
+Bridge is invite-only, and nobody has a password: Cognito emails a code at each sign-in.
+
+```bash
+export AWS_DEFAULT_REGION=eu-north-1
+POOL="$(aws cloudformation describe-stacks --stack-name StreamLines-Experience \
+  --query 'Stacks[0].Outputs[?OutputKey==`UserPoolId`].OutputValue' --output text)"
+EMAIL=someone@example.com
+
+# While SES is in its sandbox, it mails only addresses that it has verified. The person clicks a link from AWS.
+aws sesv2 create-email-identity --email-identity "$EMAIL"
+
+aws cognito-idp admin-create-user --user-pool-id "$POOL" --username "$EMAIL" --message-action SUPPRESS \
+  --user-attributes Name=email,Value="$EMAIL" Name=email_verified,Value=true
+```
+
+`aws sesv2 get-account --query ProductionAccessEnabled` tells whether SES is out of its sandbox. Out of it, skip the SES step.
+
+To let someone out, `aws cognito-idp admin-delete-user --user-pool-id "$POOL" --username "$EMAIL"`. Their refresh token stops working at once, and their access token within 15 minutes.
 
 ## Update the other services
 
@@ -236,11 +266,10 @@ gh variable set AWS_ROLE_ARN --body "$(aws cloudformation describe-stacks \
 
 Only runs on `main` can use the role. If the repository moves or gets a new name, change it in `bin/infra.ts`. Then run the CI/CD workflow of each service on `main`.
 
-**7. Prepare Brook.** Bootstrap us-east-1, and make the key pair that signs your tokens:
+**7. Prepare Brook and Bridge.** Bootstrap us-east-1:
 
 ```bash
 npx cdk bootstrap aws://<account>/us-east-1
-python3 ../brook/scripts/auth.py --domain brook.example.com
 ```
 
 Add to `.env` your domain and its Route 53 hosted zone:
@@ -249,6 +278,8 @@ Add to `.env` your domain and its Route 53 hosted zone:
 BROOK_DOMAIN_NAME=brook.example.com
 BROOK_HOSTED_ZONE_NAME=example.com
 ```
+
+Optionally, `BRIDGE_SIGN_IN_DOMAIN_PREFIX` names Cognito's sign-in pages, which must be unique in the region. The default comes from the hosted zone, such as `example-com-bridge`. `BRIDGE_SIGN_IN_CODES_FROM` sends the codes, `no-reply@` your hosted zone by default.
 
 **8. Optionally, add the budget.** Add `BUDGET_ALERT_EMAIL` to `.env`, and `BUDGET_ALERTS_USD` for other amounts than the default `66,100`. Then:
 

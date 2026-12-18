@@ -11,7 +11,9 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173. The page talks to the deployed Brook at `https://brook.anzop.net`, or to `BROOK_URL` if you set it. Paste a token from `python3 ../brook/scripts/auth.py --domain brook.anzop.net --renew`.
+Open http://localhost:5173, and sign in with an invited email: see [Infra](../infra/readme.md#let-someone-in). Cognito emails you a code each time.
+
+The page talks to the deployed Bridge at `https://bridge.anzop.net`, for Brook, signing in and `config.json`, or to `BRIDGE_URL` if you set it. `BROOK_URL` sends only Brook's calls elsewhere, such as to a local Brook.
 
 ## Deploy
 

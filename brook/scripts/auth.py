@@ -1,4 +1,4 @@
-"""Create a reusable Brook key pair and an access token, for a local Brook or a deployed one."""
+"""Create a reusable key pair and an access token, for a local Brook. The deployed Brook takes Cognito's tokens."""
 
 import argparse
 import base64
@@ -19,18 +19,12 @@ class Issuer:
     """Who signs the tokens, as the Brook that checks them expects."""
 
     url: str
-    audience: str
     client_id: str
     subject: str
     lifetime_seconds: int
 
 
-LOCAL = Issuer("https://brook.local", "https://brook.local/api", "brook-local", "brook-local-user", 24 * 60 * 60)
-
-
-def deployed(domain):
-    # The same values as brookTokenIssuer in infra/lib/experience/brook.ts
-    return Issuer(f"https://{domain}", f"https://{domain}/api", "brook-cli", "brook-owner", 60 * 60)
+LOCAL = Issuer("https://brook.local", "brook-local", "brook-local-user", 24 * 60 * 60)
 
 
 def base64url(data):
@@ -42,7 +36,6 @@ def write_token(issuer, signing_key, access_token):
     header = {"alg": "RS256", "typ": "JWT", "kid": issuer.client_id}
     claims = {
         "iss": issuer.url,
-        "aud": issuer.audience,
         "sub": issuer.subject,
         "client_id": issuer.client_id,
         "token_use": "access",
@@ -99,16 +92,12 @@ def create_credentials(issuer, directory, renew):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--renew", action="store_true", help="Issue a new access token with the existing key")
-    parser.add_argument("--domain", help="The deployed Brook's domain, such as brook.example.com. Tokens last an hour.")
     args = parser.parse_args()
     os.umask(0o077)
     config_home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-    if args.domain:
-        issuer, directory = deployed(args.domain), config_home / "brook" / args.domain
-    else:
-        issuer, directory = LOCAL, config_home / "brook" / "dev-auth"
+    directory = config_home / "brook" / "dev-auth"
     directory.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
-    create_credentials(issuer, directory, args.renew)
+    create_credentials(LOCAL, directory, args.renew)
     print(f"Brook credentials are ready in {directory}")
 
 
