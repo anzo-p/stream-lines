@@ -30,11 +30,7 @@ function edgeGuardCode(): string {
 interface BrookProps {
   tokens: TokenIssuer;
 }
-export interface Brook {
-  allowCallsFrom(distribution: cloudfront.IDistribution): void;
-  toBrook: cloudfront.BehaviorOptions;
-}
-export function addBrook(stack: cdk.Stack, { tokens }: BrookProps): Brook {
+export function addBrook(stack: cdk.Stack, { tokens }: BrookProps): cloudfront.BehaviorOptions {
   const tugSessionKey = new secretsmanager.Secret(stack, 'TugSessionKey', {
     description: "Keys Brook's Tug session IDs: 32 bytes as hex",
     generateSecretString: {
@@ -127,17 +123,7 @@ export function addBrook(stack: cdk.Stack, { tokens }: BrookProps): Brook {
     viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.HTTPS_ONLY
   };
 
-  return {
-    // CDK 2.273 and later add this permission themselves: remove it after upgrading.
-    allowCallsFrom: (distribution) =>
-      brook.addPermission('InvokeViaUrlFromCloudFront', {
-        action: 'lambda:InvokeFunction',
-        invokedViaFunctionUrl: true,
-        principal: new iam.ServicePrincipal('cloudfront.amazonaws.com'),
-        sourceArn: distribution.distributionArn
-      }),
-    toBrook
-  };
+  return toBrook;
 }
 
 function modelStatements(stack: cdk.Stack, modelId: string): iam.PolicyStatement[] {

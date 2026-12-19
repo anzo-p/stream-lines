@@ -59,6 +59,10 @@ export function addBridge(
     },
     domainNames: [settings.bridgeDomainName]
   });
+  cdk.Annotations.of(distribution).acknowledgeWarning(
+    '@aws-cdk/aws-cloudfront-origins:listBucketSecurityRisk',
+    'The distribution serves index.html as its root, so S3 never lists the bucket'
+  );
   uploadBridge(stack, bridgeFiles, distribution, signIn);
   return distribution;
 }

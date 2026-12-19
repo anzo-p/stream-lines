@@ -142,7 +142,7 @@ export class PipelineStack extends cdk.Stack {
         runAsOndemand: true,
         securityGroup: ripplesSg
       });
-      ripplesStack.addDependency(kinesisStack);
+      ripplesStack.addStackDependency(kinesisStack);
 
       const ingestStack = new IngestStack(this, 'IngestStack', {
         desiredCount: 1,
@@ -155,8 +155,8 @@ export class PipelineStack extends cdk.Stack {
         tickersOverride: settings.ingestTickersOverride,
         topTickersApi: settings.ingestTopTickersApi
       });
-      ingestStack.addDependency(gatherStack);
-      ingestStack.addDependency(kinesisStack);
+      ingestStack.addStackDependency(gatherStack);
+      ingestStack.addStackDependency(kinesisStack);
     }
 
     new CurrentsStack(this, 'CurrentsStack', {
