@@ -3,6 +3,7 @@
 	import ModelPicker from '#lib/components/ModelPicker.svelte';
 	import Sidebar from '#lib/components/Sidebar.svelte';
 	import Thread from '#lib/components/Thread.svelte';
+	import { chatModel } from '#lib/conversation.ts';
 	import { desk, type Mode } from '#lib/desk.svelte.ts';
 	import { refresh, resumeSession, session, signIn, signOut } from '#lib/session.svelte.ts';
 	import { pickStarters } from '#lib/starters.ts';
@@ -32,13 +33,13 @@
 			value: 'market-data',
 			label: 'Market research',
 			placeholder: 'Ask about the market',
-			note: 'Researches the daily prices of about 200 large S&P 500 companies. AI can make mistakes, and the data can have gaps.'
+			note: 'Researches the daily prices and fundamentals of about 200 large S&P 500 companies. AI can make mistakes, and the data can have gaps.'
 		},
 		{
 			value: 'chat',
 			label: 'Bedrock chat',
 			placeholder: 'Message',
-			note: 'Just chats with a model on AWS Bedrock, without the market data. AI can make mistakes.'
+			note: `Chats with ${chatModel.name} on AWS Bedrock, which AWS calls ${chatModel.awsDescription}. No market data. AI can make mistakes.`
 		}
 	];
 	const modeDetails = $derived(modes.find((option) => option.value === mode) ?? modes[0]);

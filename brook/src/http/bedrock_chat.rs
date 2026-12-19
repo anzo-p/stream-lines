@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     app_error::AppError,
-    clients::bedrock::{BedrockChat, ChatEvent, ChatMessage, ChatRole, ChatStream, Usage},
+    clients::bedrock::{BedrockChat, BedrockChatEvent, ChatMessage, ChatRole, ChatStream, Usage},
     conversation::CONVERSATION,
 };
 
@@ -116,10 +116,10 @@ fn sse_reply(mut stream: ChatStream) -> Response {
     let events = async_stream::stream! {
         loop {
             match stream.next_event().await.map_err(AppError::from) {
-                Ok(ChatEvent::Delta(text)) => {
+                Ok(BedrockChatEvent::Delta(text)) => {
                     yield Event::default().event("delta").json_data(TextDelta { text: &text });
                 }
-                Ok(ChatEvent::Done(reason, usage)) => {
+                Ok(BedrockChatEvent::Done(reason, usage)) => {
                     let completion = Completion { stop_reason: reason, usage };
                     yield Event::default().event("done").json_data(completion);
                     break;
@@ -144,8 +144,8 @@ async fn json_reply(mut stream: ChatStream) -> Result<Response, HttpError> {
     let mut text = String::new();
     loop {
         match stream.next_event().await.map_err(AppError::from)? {
-            ChatEvent::Delta(delta) => text.push_str(&delta),
-            ChatEvent::Done(reason, usage) => {
+            BedrockChatEvent::Delta(delta) => text.push_str(&delta),
+            BedrockChatEvent::Done(reason, usage) => {
                 return Ok(Json(BufferedReply {
                     text,
                     completion: Completion {

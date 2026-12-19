@@ -15,7 +15,6 @@ python3 scripts/auth.py --renew   # local key, and an access token for one day
 AUTH="${XDG_CONFIG_HOME:-$HOME/.config}/brook/dev-auth"
 
 export AWS_REGION=eu-north-1
-export BROOK_MODEL_ID=amazon.nova-lite-v1:0   # for /v1/chat
 export BROOK_JWT_PUBLIC_KEY_FILE="$AUTH/public-key.pem"
 export BROOK_JWT_ISSUER=https://brook.local
 export BROOK_JWT_CLIENT_ID=brook-local
@@ -54,7 +53,7 @@ curl -N http://127.0.0.1:8080/v1/market-data/chat \
 | `/v1/chat` | `messages`, each with `role` and `content` | `delta` events, then `done` or `error` |
 | `/v1/market-data/chat` | `prompt`, optional `model` such as `nova` | `progress` events, then `answer` or `error` |
 
-The longest prompt, chat question and chat are in [conversation.json](../protocol/json-schema/conversation.json), which Bridge, Brook and Tug all read. Bridge leaves out a chat's oldest turns to fit.
+The chat's model, the longest prompt, chat question and chat, are in [conversation.json](../protocol/json-schema/conversation.json), which Bridge, Brook and Tug all read. Bridge leaves out a chat's oldest turns to fit.
 
 `"stream": false` gives one JSON reply instead. That is the default for market data, while `/v1/chat` streams by default.
 

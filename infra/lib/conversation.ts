@@ -3,14 +3,21 @@ import { join } from 'node:path';
 
 const sharedConversationFile = join(__dirname, '../../protocol/json-schema/conversation.json');
 
+type ChatModel = { modelId: string };
 type Patience = { seconds: number } | { after: string; plusSeconds: number };
 type TugModel = { status: string; modelId: string; maxTokens: number };
 type TugModels = { statuses: Record<string, string>; default: string; models: Record<string, TugModel> };
-type Conversation = { patience: Record<string, Patience>; tugModels: TugModels };
+type Conversation = { chatModel: ChatModel; patience: Record<string, Patience>; tugModels: TugModels };
 
 const conversation = JSON.parse(readFileSync(sharedConversationFile, 'utf8')) as Conversation;
 
-/** How long a part waits: its own seconds, or a margin after the part it waits for. */
+export function bedRockChatModelId(): string {
+  const { modelId } = conversation.chatModel;
+  if (typeof modelId !== 'string' || modelId.trim() === '')
+    throw new Error(`${sharedConversationFile}: chatModel needs a modelId`);
+  return modelId;
+}
+
 export function patienceSeconds(name: string): number {
   let [part, total] = [name, 0];
   for (let hops = 0; hops <= Object.keys(conversation.patience).length; hops++) {
@@ -23,7 +30,6 @@ export function patienceSeconds(name: string): number {
   throw new Error(`${sharedConversationFile}: the patience of ${name} depends on itself`);
 }
 
-/** The models Tug answers with, by alias. The default is one of them. */
 export function tugModelsInUse(): Record<string, TugModel> {
   const { statuses, default: defaultModel, models } = conversation.tugModels;
   const problems = Object.entries(models)
