@@ -32,7 +32,7 @@ export class ExperienceStack extends cdk.Stack {
 
     const tug = new Tug(this, 'Tug', { lake, settings: tugSettings });
     const auth = addAuth(this, settings);
-    const toBrook = addBrook(this, { settings, tokens: auth.tokens });
+    const toBrook = addBrook(this, { tokens: auth.tokens });
     const bridge = addBridge(this, {
       edge,
       settings,

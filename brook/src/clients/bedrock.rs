@@ -22,6 +22,7 @@ const START_TIMEOUT: Duration = Duration::from_secs(30);
 const STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_STREAM_TIME: Duration = Duration::from_secs(300);
 
+// The protocol of BedRock ConverseStream API is entirely defined by AWS
 #[derive(Clone)]
 pub struct BedrockChat {
     client: Client,
@@ -109,7 +110,7 @@ pub(crate) struct ChatStream {
     _permit: OwnedSemaphorePermit,
 }
 
-pub(crate) enum ChatEvent {
+pub(crate) enum BedrockChatEvent {
     Delta(String),
     Done(String, Option<Usage>),
 }
@@ -125,13 +126,13 @@ pub(crate) enum ChatStreamError {
 }
 
 impl ChatStream {
-    pub(crate) async fn next_event(&mut self) -> Result<ChatEvent, ChatStreamError> {
+    pub(crate) async fn next_event(&mut self) -> Result<BedrockChatEvent, ChatStreamError> {
         loop {
             let poll_deadline = self.deadline.min(Instant::now() + STREAM_IDLE_TIMEOUT);
             match timeout_at(poll_deadline, self.upstream.stream.recv()).await {
                 Ok(Ok(Some(ConverseStreamOutput::ContentBlockDelta(event)))) => {
                     if let Some(ContentBlockDelta::Text(text)) = event.delta {
-                        return Ok(ChatEvent::Delta(text));
+                        return Ok(BedrockChatEvent::Delta(text));
                     }
                 }
                 Ok(Ok(Some(ConverseStreamOutput::MessageStop(event)))) => {
@@ -151,7 +152,7 @@ impl ChatStream {
                         .stop_reason
                         .take()
                         .map(|reason| {
-                            ChatEvent::Done(reason.as_str().to_owned(), self.usage.take())
+                            BedrockChatEvent::Done(reason.as_str().to_owned(), self.usage.take())
                         })
                         .ok_or(ChatStreamError::Incomplete);
                 }

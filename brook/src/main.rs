@@ -40,11 +40,6 @@ async fn main() -> Result<()> {
         None => auth::Authorizer::with_published_keys(&jwt_issuer, jwt_client_id).await?,
     });
 
-    let model_id = env::var("BROOK_MODEL_ID").context("set BROOK_MODEL_ID")?;
-    ensure!(
-        !model_id.trim().is_empty(),
-        "BROOK_MODEL_ID must be nonempty"
-    );
     let address: SocketAddr = env::var("BROOK_LISTEN_ADDR")
         .unwrap_or_else(|_| "127.0.0.1:8080".into())
         .parse()
@@ -54,8 +49,10 @@ async fn main() -> Result<()> {
     let region = aws
         .region()
         .context("set AWS_REGION or configure an AWS profile region")?;
-    let chat =
-        clients::bedrock::BedrockChat::new(aws_sdk_bedrockruntime::Client::new(&aws), model_id);
+    let chat = clients::bedrock::BedrockChat::new(
+        aws_sdk_bedrockruntime::Client::new(&aws),
+        conversation::CONVERSATION.chat_model.model_id.clone(),
+    );
     let tug = match tug_runtime(&aws)? {
         Some(runtime) => {
             // The SDK drops a stream after a few silent seconds, but a model call takes longer.

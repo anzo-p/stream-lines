@@ -6,9 +6,8 @@ import * as iam from 'aws-cdk-lib/aws-iam';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as logs from 'aws-cdk-lib/aws-logs';
 import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
-import { patienceSeconds } from '../conversation';
+import { bedRockChatModelId, patienceSeconds } from '../conversation';
 import { imageTagFromContext } from '../image-tag';
-import { BrookSettings } from '../settings';
 import { TokenIssuer } from './auth';
 import { tugRuntimeArnParameterName, tugRuntimeName } from './tug';
 
@@ -31,10 +30,9 @@ function handler(event) {
 }`;
 
 interface BrookProps {
-  settings: BrookSettings;
   tokens: TokenIssuer;
 }
-export function addBrook(stack: cdk.Stack, { settings, tokens }: BrookProps): cloudfront.BehaviorOptions {
+export function addBrook(stack: cdk.Stack, { tokens }: BrookProps): cloudfront.BehaviorOptions {
   const originToken = new secretsmanager.Secret(stack, 'OriginToken', {
     description: 'CloudFront sends it to Brook, so that Brook refuses calls that bypass CloudFront',
     generateSecretString: { excludePunctuation: true, includeSpace: false, passwordLength: 64 }
@@ -74,7 +72,6 @@ export function addBrook(stack: cdk.Stack, { settings, tokens }: BrookProps): cl
       BROOK_JWT_CLIENT_ID: tokens.clientId,
       BROOK_JWT_ISSUER: tokens.issuer,
       BROOK_LISTEN_ADDR: '127.0.0.1:8080',
-      BROOK_MODEL_ID: settings.modelId,
       BROOK_ORIGIN_TOKEN_SECRET: originToken.secretArn,
       BROOK_TUG_SESSION_KEY_SECRET: tugSessionKey.secretArn,
       TUG_RUNTIME_ARN_PARAMETER: tugRuntimeArnParameterName
@@ -101,7 +98,7 @@ export function addBrook(stack: cdk.Stack, { settings, tokens }: BrookProps): cl
       resources: [tugRuntimes, tugRuntimes + '/runtime-endpoint/*']
     })
   );
-  for (const statement of modelStatements(stack, settings.modelId)) {
+  for (const statement of modelStatements(stack, bedRockChatModelId())) {
     brook.addToRolePolicy(statement);
   }
 

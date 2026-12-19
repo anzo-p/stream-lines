@@ -5,14 +5,13 @@ use serde::Deserialize;
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Conversation {
-    /// For a market-data prompt and for each question in a chat.
     pub(crate) max_prompt_chars: usize,
     pub(crate) chat: ChatLimits,
+    pub(crate) chat_model: ChatModel,
     stream_keepalive_seconds: u64,
     patience: HashMap<String, Patience>,
 }
 
-/// How long a part waits: its own seconds, or a margin after the part it waits for.
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum Patience {
@@ -32,6 +31,12 @@ enum Patience {
 pub(crate) struct ChatLimits {
     pub(crate) max_messages: usize,
     pub(crate) max_chars: usize,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ChatModel {
+    pub(crate) model_id: String,
 }
 
 impl Conversation {
@@ -80,6 +85,7 @@ mod tests {
         assert!(CONVERSATION.max_prompt_chars > 0);
         assert!(CONVERSATION.chat.max_chars >= 2 * CONVERSATION.max_prompt_chars);
         assert!(CONVERSATION.chat.max_messages >= 3);
+        assert!(!CONVERSATION.chat_model.model_id.trim().is_empty());
         assert!(CONVERSATION.stream_keepalive() > Duration::ZERO);
     }
 

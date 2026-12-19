@@ -4,6 +4,11 @@
     "maxMessages": 40,
     "maxChars": 24000
   },
+  "chatModel": {
+    "modelId": "eu.amazon.nova-2-lite-v1:0",
+    "name": "Amazon Nova 2 Lite",
+    "awsDescription": "fast and cost-effective for everyday workloads"
+  },
   "streamKeepaliveSeconds": 15,
   "patience": {
     "tug": { "seconds": 600, "description": "How long Tug works on one answer." },
