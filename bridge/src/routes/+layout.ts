@@ -1,3 +1,3 @@
-// One static page that runs in the browser: S3 serves it, and it talks to Brook.
+// Static pages that run in the browser: S3 serves them, and they talk to Brook.
 export const prerender = true;
 export const ssr = false;

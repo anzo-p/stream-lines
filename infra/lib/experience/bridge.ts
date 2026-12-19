@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as cdk from 'aws-cdk-lib';
 import * as cloudfront from 'aws-cdk-lib/aws-cloudfront';
@@ -10,6 +10,15 @@ import { SignIn } from './auth';
 import { EdgeStack } from './edge-stack';
 
 const bridgeBuild = join(__dirname, '../../../bridge/build');
+const bridgeRoutesFile = join(__dirname, 'bridge-routes.js');
+const bridgeFallbackPage = '200.html';
+
+function bridgeRoutesCode(): string {
+  const code = readFileSync(bridgeRoutesFile, 'utf8');
+  if (!code.includes(`'/${bridgeFallbackPage}'`))
+    throw new Error(`${bridgeRoutesFile} must serve /${bridgeFallbackPage}, the page Bridge builds for its routes`);
+  return code;
+}
 
 interface BridgeProps {
   edge: EdgeStack;
@@ -54,6 +63,16 @@ export function addBridge(
       }),
       allowedMethods: cloudfront.AllowedMethods.ALLOW_GET_HEAD,
       cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
+      functionAssociations: [
+        {
+          eventType: cloudfront.FunctionEventType.VIEWER_REQUEST,
+          function: new cloudfront.Function(stack, 'BridgeRoutes', {
+            code: cloudfront.FunctionCode.fromInline(bridgeRoutesCode()),
+            comment: "Serves Bridge's page for its own routes, like /conversations/<id>",
+            runtime: cloudfront.FunctionRuntime.JS_2_0
+          })
+        }
+      ],
       responseHeadersPolicy: bridgeHeaders(stack),
       viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS
     },
@@ -92,6 +111,9 @@ function uploadBridge(stack: cdk.Stack, bucket: s3.IBucket, distribution: cloudf
       'Bridge is not built, so its page stays as it was. Run npm run build in bridge.'
     );
     return;
+  }
+  if (!existsSync(join(bridgeBuild, bridgeFallbackPage))) {
+    throw new Error(`Bridge's build has no ${bridgeFallbackPage} for its routes. Run npm run build in bridge.`);
   }
   const hashedFiles = '_app/immutable/*';
   const hashed = new s3deploy.BucketDeployment(stack, 'BridgeHashedFiles', {

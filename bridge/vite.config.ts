@@ -14,7 +14,8 @@ export default defineConfig({
 				runes: ({ filename }) =>
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
-			adapter: adapter(),
+			// CloudFront serves it for addresses that have no file of their own, like /conversations/<id>.
+			adapter: adapter({ fallback: '200.html' }),
 			// A meta tag in the page. CloudFront adds the headers a meta tag cannot carry.
 			csp: {
 				mode: 'hash',
