@@ -8,7 +8,7 @@ The AWS CDK stacks that run StreamLines.
 |---|---|---|---|
 | StreamLines‑GitHub | yes, deployed once | no | The role that lets GitHub Actions upload images and restart services, without stored keys. |
 | StreamLines‑Infra | yes | the InfluxDB machine, its drive and the bastion | The network, InfluxDB on its own machine, and a bastion to reach it. |
-| StreamLines‑Parthenon | yes, protected from deletion | no | The Glue database and the Athena workgroup. They could be rebuilt from Parquet files but that takes time. |
+| StreamLines‑Lake | yes, protected from deletion | no | The Glue database and the Athena workgroup. They could be rebuilt from Parquet files but that takes time. |
 | StreamLines‑Services | free to tear down to save costs | the NAT gateway and the running ECS tasks | All the computing in the deep backend. When it's back up, historical data recovers fully ([Beacons](../beacons/README.md), [Currents](../currents/readme.md), [Floorist](../floorist/README.md), [Gather](../gather/readme.md), [Narwhal](../narwhal/readme.md) and [Tug](../tug/readme.md)). Real-time data, the individual trades and quotes, does not ([Ingest](../ingest/readme.md) and [Ripples](../ripples/readme.md)). |
 | StreamLines‑Edge | yes | a little: the firewall | The certificates and the firewall for StreamLines-Experience, in us-east-1 for CloudFront. |
 | StreamLines‑Mail | yes, deployed once | no | Lets SES send Bridge's sign-in codes. Otherwise 'part of' StreamLines-Experience but DNS needs a few moments until Cognito can see them. |
@@ -45,7 +45,7 @@ npx cdk diff StreamLines-Services -c runMode=slim -c tugImageTag=$TUG_TAG
 npx cdk deploy StreamLines-Services -c runMode=slim -c tugImageTag=$TUG_TAG --require-approval broadening
 ```
 
-The deploy also creates or updates StreamLines-Parthenon.
+The deploy also creates or updates StreamLines-Lake.
 
 | `runMode`        | What runs                                                                                      |
 |------------------|------------------------------------------------------------------------------------------------|

@@ -4,14 +4,14 @@ import * as glue from 'aws-cdk-lib/aws-glue';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import { Construct } from 'constructs';
-import { ParthenonSettings } from '../settings';
+import { LakeSettings } from '../settings';
 import { ProtocolGlueTable, protocolGlueTables } from './schema-lookups';
 
-export type ParthenonStackProps = cdk.StackProps & {
-  settings: ParthenonSettings;
+export type LakeStackProps = cdk.StackProps & {
+  settings: LakeSettings;
 };
 
-export class ParthenonStack extends cdk.Stack {
+export class LakeStack extends cdk.Stack {
   readonly parquetPrefix: string;
   readonly databaseName: string;
   readonly manifestPublisherPolicyArn: string;
@@ -20,7 +20,7 @@ export class ParthenonStack extends cdk.Stack {
   private readonly glueTables: ProtocolGlueTable[];
   private readonly ownersThatAskedForTables = new Set<string>();
 
-  constructor(scope: Construct, id: string, props: ParthenonStackProps) {
+  constructor(scope: Construct, id: string, props: LakeStackProps) {
     super(scope, id, props);
 
     const { appBucketName, parquetPath } = props.settings;

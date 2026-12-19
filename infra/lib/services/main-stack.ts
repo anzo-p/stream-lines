@@ -16,12 +16,12 @@ import { NarwhalStack } from './narwhal-stack';
 import { NatGatewayStack } from './nat-gateway-stack';
 import { RipplesStack } from './ripples-stack';
 import { TugStack } from './tug-stack';
-import { ParthenonStack } from '../parthenon/main-stack';
+import { LakeStack } from '../lake/main-stack';
 import { ServicesSettings } from '../settings';
 
 interface ServicesStackProps extends cdk.StackProps {
   ecsCluster: ecs.Cluster;
-  parthenon: ParthenonStack;
+  lake: LakeStack;
   settings: ServicesSettings;
   vpc: ec2.Vpc;
 }
@@ -60,7 +60,7 @@ export class ServicesStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: ServicesStackProps) {
     super(scope, id, props);
 
-    const { ecsCluster, parthenon, settings, vpc } = props;
+    const { ecsCluster, lake, settings, vpc } = props;
 
     const autoTeardownDenied = this.node.tryGetContext('autoTeardown') === 'false';
     const runModeDetails = runModeDetailsFor(parseRunMode(this.node.tryGetContext('runMode')));
@@ -199,24 +199,24 @@ export class ServicesStack extends cdk.Stack {
       influxBucketMarketDataHistorical,
       influxOrg,
       influxUrl,
-      parthenon,
+      lake,
       securityGroup: flooristSg
     });
 
     new BeaconsStack(this, 'BeaconsStack', {
       appBucket,
       ecsCluster,
-      parthenon,
+      lake,
       securityGroup: beaconsSg
     });
 
     const tug = new TugStack(this, 'TugStack', {
       appBucket,
-      parquetPrefix: parthenon.parquetPrefix,
-      databaseName: parthenon.databaseName,
-      allProtocolDatasetsGlueTables: parthenon.allProtocolDatasetsGlueTables,
+      parquetPrefix: lake.parquetPrefix,
+      databaseName: lake.databaseName,
+      allProtocolDatasetsGlueTables: lake.allProtocolDatasetsGlueTables,
       settings: settings.tug,
-      workgroupName: parthenon.workgroupName
+      workgroupName: lake.workgroupName
     });
 
     new cdk.CfnOutput(this, 'TugRuntimeArn', { value: tug.runtimeArn });

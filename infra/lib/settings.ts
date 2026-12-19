@@ -30,7 +30,7 @@ export type InfraCoreSettings = {
   privateNamespace: string;
 };
 
-export type ParthenonSettings = {
+export type LakeSettings = {
   appBucketName: string;
   parquetPath: string;
 };
@@ -67,7 +67,7 @@ export type Settings = {
   brook: BrookSettings;
   budget: BudgetSettings;
   infraCore: InfraCoreSettings;
-  parthenon: ParthenonSettings;
+  lake: LakeSettings;
   region: string;
   services: ServicesSettings;
 };
@@ -165,7 +165,7 @@ export function readSettings(environment: NodeJS.ProcessEnv = process.env): Sett
       influxKeyPairName: read.required('KEY_NAME_INFLUXDB'),
       privateNamespace: read.required('PRIVATE_NAMESPACE')
     },
-    parthenon: {
+    lake: {
       appBucketName: read.required('S3_APP_BUCKET'),
       parquetPath: read.withDefault('PARQUET_PATH', 'parquet')
     },
