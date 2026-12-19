@@ -16,12 +16,12 @@ import { NarwhalStack } from './narwhal-stack';
 import { NatGatewayStack } from './nat-gateway-stack';
 import { RipplesStack } from './ripples-stack';
 import { LakeStack } from '../lake/main-stack';
-import { ServicesSettings } from '../settings';
+import { PipelineSettings } from '../settings';
 
-interface ServicesStackProps extends cdk.StackProps {
+interface PipelineStackProps extends cdk.StackProps {
   ecsCluster: ecs.Cluster;
   lake: LakeStack;
-  settings: ServicesSettings;
+  settings: PipelineSettings;
   vpc: ec2.Vpc;
 }
 
@@ -55,8 +55,8 @@ function runModeDetailsFor(runMode: RunMode): RunModeDetails {
   };
 }
 
-export class ServicesStack extends cdk.Stack {
-  constructor(scope: Construct, id: string, props: ServicesStackProps) {
+export class PipelineStack extends cdk.Stack {
+  constructor(scope: Construct, id: string, props: PipelineStackProps) {
     super(scope, id, props);
 
     const { ecsCluster, lake, settings, vpc } = props;

@@ -8,7 +8,7 @@ import { MailStack } from '../lib/experience/mail-stack';
 import { GitHubStack } from '../lib/github/main-stack';
 import { InfraCoreStack } from '../lib/infra-core/main-stack';
 import { LakeStack } from '../lib/lake/main-stack';
-import { ServicesStack } from '../lib/services/main-stack';
+import { PipelineStack } from '../lib/pipeline/main-stack';
 import { readSettings } from '../lib/settings';
 import * as dotenv from 'dotenv';
 
@@ -29,11 +29,11 @@ const lake = new LakeStack(app, 'StreamLines-Lake', {
   terminationProtection: true
 });
 
-new ServicesStack(app, 'StreamLines-Services', {
+new PipelineStack(app, 'StreamLines-Pipeline', {
   env,
   ecsCluster: infra.ecsCluster,
   lake,
-  settings: settings.services,
+  settings: settings.pipeline,
   vpc: infra.vpc
 });
 

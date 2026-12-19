@@ -35,7 +35,7 @@ export type LakeSettings = {
   parquetPath: string;
 };
 
-export type ServicesSettings = {
+export type PipelineSettings = {
   appBucketName: string;
   currentsFlinkBucketName: string;
   currentsInfluxSourceMeasurement: string;
@@ -67,8 +67,8 @@ export type Settings = {
   budget: BudgetSettings;
   infraCore: InfraCoreSettings;
   lake: LakeSettings;
+  pipeline: PipelineSettings;
   region: string;
-  services: ServicesSettings;
   tug: TugSettings;
 };
 
@@ -169,8 +169,7 @@ export function readSettings(environment: NodeJS.ProcessEnv = process.env): Sett
       appBucketName: read.required('S3_APP_BUCKET'),
       parquetPath: read.withDefault('PARQUET_PATH', 'parquet')
     },
-    region: read.required('AWS_REGION'),
-    services: {
+    pipeline: {
       appBucketName: read.required('S3_APP_BUCKET'),
       currentsFlinkBucketName: read.required('S3_CURRENTS_BUCKET'),
       currentsInfluxSourceMeasurement: read.required('CURRENTS_INFLUXDB_SOURCE_MEASURE'),
@@ -188,6 +187,7 @@ export function readSettings(environment: NodeJS.ProcessEnv = process.env): Sett
       narwhalTrainingDataPath: read.required('NARWHAL_TRAINING_DATA_PATH'),
       ripplesFlinkBucketName: read.required('S3_RIPPLES_BUCKET')
     },
+    region: read.required('AWS_REGION'),
     tug: {
       maxModelTurns: read.withDefault('TUG_MAX_MODEL_TURNS', '20'),
       maxPythonSessions: read.withDefault('TUG_MAX_PYTHON_SESSIONS', '4'),
