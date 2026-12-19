@@ -32,14 +32,15 @@ export class ExperienceStack extends cdk.Stack {
 
     const tug = new Tug(this, 'Tug', { lake, settings: tugSettings });
     const auth = addAuth(this, settings);
-    const toBrook = addBrook(this, { tokens: auth.tokens });
+    const brook = addBrook(this, { tokens: auth.tokens });
     const bridge = addBridge(this, {
       edge,
       settings,
       sharedDistributionProps,
       signIn: auth.signIn,
-      toBrook
+      toBrook: brook.toBrook
     });
+    brook.allowCallsFrom(bridge);
 
     const zone = route53.HostedZone.fromLookup(this, 'Zone', { domainName: settings.hostedZoneName });
     const toBridge = route53.RecordTarget.fromAlias(new targets.CloudFrontTarget(bridge));

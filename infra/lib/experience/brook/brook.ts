@@ -15,7 +15,6 @@ import { tugRuntimeArnParameterName, tugRuntimeName } from '../tug';
 
 const functionTimeout = cdk.Duration.seconds(patienceSeconds('brookLambda'));
 const maxConcurrentRequestsForAllUsers = 20;
-const originTokenHeader = 'x-origin-verify';
 const viewerTokenHeader = 'x-viewer-authorization';
 
 const edgeGuardFile = join(__dirname, 'edge-guard.js');
@@ -31,11 +30,11 @@ function edgeGuardCode(): string {
 interface BrookProps {
   tokens: TokenIssuer;
 }
-export function addBrook(stack: cdk.Stack, { tokens }: BrookProps): cloudfront.BehaviorOptions {
-  const originToken = new secretsmanager.Secret(stack, 'OriginToken', {
-    description: 'CloudFront sends it to Brook, so that Brook refuses calls that bypass CloudFront',
-    generateSecretString: { excludePunctuation: true, includeSpace: false, passwordLength: 64 }
-  });
+export interface Brook {
+  allowCallsFrom(distribution: cloudfront.IDistribution): void;
+  toBrook: cloudfront.BehaviorOptions;
+}
+export function addBrook(stack: cdk.Stack, { tokens }: BrookProps): Brook {
   const tugSessionKey = new secretsmanager.Secret(stack, 'TugSessionKey', {
     description: "Keys Brook's Tug session IDs: 32 bytes as hex",
     generateSecretString: {
@@ -73,8 +72,6 @@ export function addBrook(stack: cdk.Stack, { tokens }: BrookProps): cloudfront.B
       BROOK_JWT_REQUEST_HEADER: viewerTokenHeader,
       BROOK_JWT_SCOPE: tokens.scope,
       BROOK_LISTEN_ADDR: '127.0.0.1:8080',
-      BROOK_ORIGIN_TOKEN_HEADER: originTokenHeader,
-      BROOK_ORIGIN_TOKEN_SECRET: originToken.secretArn,
       BROOK_TUG_SESSION_KEY_SECRET: tugSessionKey.secretArn,
       TUG_RUNTIME_ARN_PARAMETER: tugRuntimeArnParameterName
     },
@@ -84,7 +81,6 @@ export function addBrook(stack: cdk.Stack, { tokens }: BrookProps): cloudfront.B
     timeout: functionTimeout
   });
 
-  originToken.grantRead(brook);
   tugSessionKey.grantRead(brook);
   brook.addToRolePolicy(
     new iam.PolicyStatement({ actions: ['ssm:GetParameter'], resources: [tugRuntimeArnParameter] })
@@ -105,7 +101,7 @@ export function addBrook(stack: cdk.Stack, { tokens }: BrookProps): cloudfront.B
   }
 
   const functionUrl = brook.addFunctionUrl({
-    authType: lambda.FunctionUrlAuthType.NONE,
+    authType: lambda.FunctionUrlAuthType.AWS_IAM,
     invokeMode: lambda.InvokeMode.RESPONSE_STREAM
   });
 
@@ -117,13 +113,12 @@ export function addBrook(stack: cdk.Stack, { tokens }: BrookProps): cloudfront.B
         eventType: cloudfront.FunctionEventType.VIEWER_REQUEST,
         function: new cloudfront.Function(stack, 'RefuseWithoutToken', {
           code: cloudfront.FunctionCode.fromInline(edgeGuardCode()),
-          comment: 'Refuses calls to Brook without a bearer token, and passes the token on',
+          comment: 'Refuses calls to Brook without a bearer token or a body hash, and passes the token on',
           runtime: cloudfront.FunctionRuntime.JS_2_0
         })
       }
     ],
-    origin: new origins.FunctionUrlOrigin(functionUrl, {
-      customHeaders: { [originTokenHeader]: originToken.secretValue.unsafeUnwrap() },
+    origin: origins.FunctionUrlOrigin.withOriginAccessControl(functionUrl, {
       keepaliveTimeout: cdk.Duration.seconds(60),
       readTimeout: cdk.Duration.seconds(60)
     }),
@@ -132,7 +127,17 @@ export function addBrook(stack: cdk.Stack, { tokens }: BrookProps): cloudfront.B
     viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.HTTPS_ONLY
   };
 
-  return toBrook;
+  return {
+    // CDK 2.273 and later add this permission themselves: remove it after upgrading.
+    allowCallsFrom: (distribution) =>
+      brook.addPermission('InvokeViaUrlFromCloudFront', {
+        action: 'lambda:InvokeFunction',
+        invokedViaFunctionUrl: true,
+        principal: new iam.ServicePrincipal('cloudfront.amazonaws.com'),
+        sourceArn: distribution.distributionArn
+      }),
+    toBrook
+  };
 }
 
 function modelStatements(stack: cdk.Stack, modelId: string): iam.PolicyStatement[] {

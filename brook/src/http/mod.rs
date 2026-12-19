@@ -12,7 +12,6 @@ pub(crate) use guards::ChatAccess;
 
 use crate::{
     clients::{bedrock::BedrockChat, tug::MarketDataChat},
-    config::OriginToken,
     conversation::CONVERSATION,
 };
 
@@ -21,34 +20,20 @@ pub(crate) async fn serve(
     chat: BedrockChat,
     tug: Option<MarketDataChat>,
     access: ChatAccess,
-    origin_token: Option<OriginToken>,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> io::Result<()> {
-    axum::serve(listener, router(chat, tug, access, origin_token))
+    axum::serve(listener, router(chat, tug, access))
         .with_graceful_shutdown(shutdown)
         .await
 }
 
-fn router(
-    chat: BedrockChat,
-    tug: Option<MarketDataChat>,
-    access: ChatAccess,
-    origin_token: Option<OriginToken>,
-) -> Router {
+fn router(chat: BedrockChat, tug: Option<MarketDataChat>, access: ChatAccess) -> Router {
     let api = bedrock_chat::router(chat)
         .merge(market_data_chat::router(tug))
         .route_layer(middleware::from_fn_with_state(
             Arc::new(access),
             guards::require_chat_access,
         ));
-    // The last layer runs first: a call that bypasses CloudFront is refused before its token is read.
-    let api = match origin_token {
-        Some(token) => api.route_layer(middleware::from_fn_with_state(
-            Arc::new(token),
-            guards::require_origin_token,
-        )),
-        None => api,
-    };
     api.layer(DefaultBodyLimit::max(CONVERSATION.max_request_bytes()))
         .route("/healthz", get(|| async { StatusCode::NO_CONTENT }))
         .layer(middleware::from_fn(guards::add_security_headers))

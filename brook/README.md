@@ -63,7 +63,7 @@ Both stream by default. `"stream": false` gives one JSON reply instead.
 
 It takes only the tokens that you get by signing in to [Bridge](../bridge/README.md), so ask through Bridge. Without a key file, Brook checks tokens against the keys that `BROOK_JWT_ISSUER` publishes, as the deployed one does with Cognito's.
 
-CloudFront passes the token on to Brook in `x-viewer-authorization`.
+CloudFront signs each call to Brook, so a direct call to Brook's function URL gets 403. CloudFront needs the SHA-256 of each body, as hex in `x-amz-content-sha256`, and passes the token on to Brook in `x-viewer-authorization`.
 
 CloudFront drops a reply that takes over 60 seconds unless it is streamed. If Tug is not running, market data replies 503 `tug_offline`.
 

@@ -16,7 +16,6 @@ pub(crate) enum AppError {
     Unauthorized,
     InsufficientScope(String),
     Busy(&'static str),
-    Forbidden,
     TugNotConfigured,
     TugOffline,
     UnsupportedTugModel,
@@ -59,7 +58,6 @@ impl AppError {
                 );
             }
             Self::Busy(message) => ("busy", message),
-            Self::Forbidden => ("forbidden", "Forbidden"),
             Self::TugNotConfigured => ("tug_not_configured", "Market data is not available here"),
             Self::TugOffline => ("tug_offline", "Tug is not running. Try again later"),
             Self::UnsupportedTugModel => ("unsupported_model", "Choose an enabled Tug model alias"),

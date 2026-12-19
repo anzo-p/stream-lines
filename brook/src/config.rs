@@ -14,7 +14,6 @@ pub(crate) struct Config {
     pub(crate) region: String,
     pub(crate) tokens: TokenSettings,
     pub(crate) tug: Option<TugSettings>,
-    pub(crate) origin_token: Option<OriginToken>,
 }
 
 pub(crate) struct TokenSettings {
@@ -23,12 +22,6 @@ pub(crate) struct TokenSettings {
     pub(crate) client_id: String,
     pub(crate) scope: String,
     pub(crate) local_public_key: Option<Vec<u8>>,
-}
-
-/// The token that CloudFront adds to each request, so that Brook refuses calls that bypass it.
-pub(crate) struct OriginToken {
-    pub(crate) header: HeaderName,
-    pub(crate) value: String,
 }
 
 pub(crate) struct TugSettings {
@@ -67,7 +60,6 @@ impl Config {
             region,
             tokens,
             tug,
-            origin_token: origin_token(aws, on_lambda).await?,
         })
     }
 }
@@ -121,21 +113,6 @@ async fn tug_session_key(aws: &SdkConfig, on_lambda: bool) -> Result<hmac::Key> 
     hex::decode_to_slice(hex_key.trim(), &mut key)
         .map_err(|_| anyhow!("the Tug session key must be 32 bytes encoded as hex"))?;
     Ok(hmac::Key::new(hmac::HMAC_SHA256, &key))
-}
-
-/// Required on Lambda, where Brook is public. Optional elsewhere, such as on your computer.
-async fn origin_token(aws: &SdkConfig, on_lambda: bool) -> Result<Option<OriginToken>> {
-    let Some(secret_id) = optional_env("BROOK_ORIGIN_TOKEN_SECRET")? else {
-        ensure!(!on_lambda, "set BROOK_ORIGIN_TOKEN_SECRET on Lambda");
-        return Ok(None);
-    };
-    let header = required_header_name("BROOK_ORIGIN_TOKEN_HEADER")?;
-    let value = secret_text(aws, &secret_id).await?;
-    ensure!(
-        value.len() >= 32,
-        "the origin token must be at least 32 characters"
-    );
-    Ok(Some(OriginToken { header, value }))
 }
 
 /// Errors name the secret, never its value.
