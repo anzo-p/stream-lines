@@ -95,12 +95,15 @@ export type EcsServiceProps = {
   securityGroup: ec2.ISecurityGroup;
 };
 
+const keepTheOldTaskUntilTheNewOneRuns = 100;
+
 export function runAsEcsService(scope: Construct, workload: EcsWorkload, props: EcsServiceProps): ecs.FargateService {
   const { cloudMapName, desiredCount, ecsCluster, enableExecuteCommand, runAsOndemand, securityGroup } = props;
 
   return new ecs.FargateService(scope, `${workload.constructIdPrefix}EcsService`, {
     assignPublicIp: false,
     capacityProviderStrategies: [{ capacityProvider: runAsOndemand ? 'FARGATE' : 'FARGATE_SPOT', weight: 1 }],
+    circuitBreaker: { rollback: true },
     cloudMapOptions:
       cloudMapName === undefined
         ? undefined
@@ -112,6 +115,7 @@ export function runAsEcsService(scope: Construct, workload: EcsWorkload, props: 
     cluster: ecsCluster,
     desiredCount,
     enableExecuteCommand,
+    minHealthyPercent: keepTheOldTaskUntilTheNewOneRuns,
     securityGroups: [securityGroup],
     taskDefinition: workload.taskDefinition,
     vpcSubnets: { subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS }

@@ -1,5 +1,5 @@
 # Shared by the ci-*.yaml workflows: checks one service, then uploads its image from main.
-name: Service
+name: Shared CI runner
 
 on:
   workflow_call:
