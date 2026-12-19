@@ -55,7 +55,7 @@ curl -N http://127.0.0.1:8080/v1/market-data/chat \
 
 The chat's model, the longest prompt, chat question and chat, are in [conversation.json](../protocol/json-schema/conversation.json), which Bridge, Brook and Tug all read. Bridge leaves out a chat's oldest turns to fit.
 
-`"stream": false` gives one JSON reply instead. That is the default for market data, while `/v1/chat` streams by default.
+Both stream by default. `"stream": false` gives one JSON reply instead.
 
 ## Ask the deployed Brook
 

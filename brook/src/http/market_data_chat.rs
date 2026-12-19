@@ -30,8 +30,7 @@ pub(super) fn router(tug: Option<MarketDataChat>) -> Router {
 struct MarketDataRequest {
     prompt: String,
     model: Option<String>,
-    #[serde(default)]
-    stream: bool,
+    stream: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -61,16 +60,12 @@ async fn reply(
     {
         return Err(AppError::UnsupportedTugModel.into());
     }
+    let stream = request.stream.unwrap_or(true);
     let replies = tug
-        .start(
-            &user,
-            &request.prompt,
-            request.model.as_deref(),
-            request.stream,
-        )
+        .start(&user, &request.prompt, request.model.as_deref(), stream)
         .await
         .map_err(AppError::from)?;
-    let mut response = if request.stream {
+    let mut response = if stream {
         sse_reply(replies)
     } else {
         json_reply(replies).await?
@@ -271,7 +266,7 @@ mod tests {
         );
         let response = send(
             Some(REFRESHED_TOKEN),
-            r#"{"prompt":"Test question","model":"sonnet"}"#,
+            r#"{"prompt":"Test question","model":"sonnet","stream":false}"#,
         )
         .await
         .unwrap();
@@ -287,11 +282,11 @@ mod tests {
 
         for (request, status) in [
             (
-                r#"{"prompt":"Test question","model":"unknown"}"#,
+                r#"{"prompt":"Test question","model":"unknown","stream":false}"#,
                 StatusCode::BAD_REQUEST,
             ),
             (
-                r#"{"prompt":"Test question","model":"opus"}"#,
+                r#"{"prompt":"Test question","model":"opus","stream":false}"#,
                 StatusCode::SERVICE_UNAVAILABLE,
             ),
             (
@@ -314,7 +309,7 @@ mod tests {
                 r#"{"prompt":"Test question","model":"opus","stream":true}"#,
                 concat!(
                     "event: progress\ndata: {\"message\":\"Asking the model\"}\n\n",
-                    "event: error\ndata: {\"code\":\"model_unavailable\",\"message\":\"The selected Tug model is unavailable. Check Bedrock model access or choose another model\"}\n\n",
+                    "event: error\ndata: {\"code\":\"model_unavailable\",\"message\":\"The selected model is unavailable. Choose another model\"}\n\n",
                 ),
             ),
             (
@@ -333,6 +328,14 @@ mod tests {
                 r#"{"prompt":"Test question","stream":true}"#,
                 "event: answer\ndata: {\"answer\":\"Fixture answer\",\"query_ids\":[]}\n\n",
             ),
+            (
+                // Streams unless asked not to.
+                r#"{"prompt":"Test question","model":"sonnet"}"#,
+                concat!(
+                    "event: progress\ndata: {\"message\":\"Running query 1\"}\n\n",
+                    "event: answer\ndata: {\"answer\":\"Streamed\",\"query_ids\":[]}\n\n",
+                ),
+            ),
         ] {
             let response = send(Some(TOKEN), request).await.unwrap();
             assert_eq!(response.status(), StatusCode::OK);
@@ -343,7 +346,7 @@ mod tests {
         }
 
         let sessions = fixture.0.lock().unwrap();
-        assert_eq!(sessions.len(), 11);
+        assert_eq!(sessions.len(), 12);
         assert_eq!(sessions[0].len(), 64);
         assert!(sessions[0].bytes().all(|byte| byte.is_ascii_hexdigit()));
         assert_eq!(

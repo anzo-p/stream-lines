@@ -10,10 +10,7 @@ use aws_sdk_bedrockagentcore::{
     primitives::Blob,
 };
 use serde::Serialize;
-use tokio::{
-    sync::Semaphore,
-    time::{Instant, sleep, timeout_at},
-};
+use tokio::time::{Instant, sleep, timeout_at};
 use tracing::warn;
 
 use crate::{auth::AuthenticatedUser, conversation::CONVERSATION};
@@ -23,7 +20,6 @@ pub use self::runtime::TugRuntime;
 use self::session::session_id;
 
 const EVENT_STREAM: &str = "text/event-stream";
-const MAX_IN_FLIGHT: usize = 32;
 const SESSION_START_RETRY_DELAYS_MS: [u64; 6] = [100, 200, 400, 800, 1600, 3200];
 
 #[derive(Clone)]
@@ -31,7 +27,6 @@ pub struct MarketDataChat {
     client: Client,
     runtime: TugRuntime,
     session_key: Arc<hmac::Key>,
-    slots: Arc<Semaphore>,
 }
 
 impl MarketDataChat {
@@ -40,7 +35,6 @@ impl MarketDataChat {
             client,
             runtime,
             session_key: Arc::new(session_key),
-            slots: Arc::new(Semaphore::new(MAX_IN_FLIGHT)),
         }
     }
 
@@ -51,11 +45,6 @@ impl MarketDataChat {
         model: Option<&str>,
         stream: bool,
     ) -> Result<TugReplies, TugError> {
-        let permit = self
-            .slots
-            .clone()
-            .try_acquire_owned()
-            .map_err(|_| TugError::Busy)?;
         let started = Instant::now();
         let deadline = started + CONVERSATION.tug_patience();
         let prompt = TugPrompt {
@@ -66,8 +55,13 @@ impl MarketDataChat {
         let output = timeout_at(deadline, self.invoke_runtime(user, prompt))
             .await
             .unwrap_or(Err(TugError::Timeout))
-            .inspect_err(|error| log_failure(started, None, error))?;
-        Ok(TugReplies::new(output, started, deadline, permit))
+            .inspect_err(|error| log_failure(&user.subject, started, None, error))?;
+        Ok(TugReplies::new(
+            output,
+            user.subject.clone(),
+            started,
+            deadline,
+        ))
     }
 
     async fn invoke_runtime(
@@ -76,50 +70,64 @@ impl MarketDataChat {
         prompt: TugPrompt<'_>,
     ) -> Result<InvokeAgentRuntimeOutput, TugError> {
         let payload = serde_json::to_vec(&prompt).map_err(|_| TugError::Encode)?;
-        let runtime_arn = self.runtime.arn().await?;
-        let request = self
-            .client
-            .invoke_agent_runtime()
-            .agent_runtime_arn(runtime_arn.as_ref())
-            .runtime_session_id(session_id(&self.session_key, user))
-            .content_type("application/json")
-            .accept(if prompt.stream {
-                EVENT_STREAM
-            } else {
-                "application/json"
-            })
-            .payload(Blob::new(payload));
+        let session_id = session_id(&self.session_key, user);
+        let accept = if prompt.stream {
+            EVENT_STREAM
+        } else {
+            "application/json"
+        };
+        let mut runtime_arn = self.runtime.arn().await?;
         let mut retry_delays = SESSION_START_RETRY_DELAYS_MS.into_iter();
+        let mut fresh_arn_tried = false;
         loop {
-            match request.clone().send().await {
+            let error = match self
+                .client
+                .invoke_agent_runtime()
+                .agent_runtime_arn(runtime_arn.as_ref())
+                .runtime_session_id(&session_id)
+                .content_type("application/json")
+                .accept(accept)
+                .payload(Blob::new(payload.clone()))
+                .send()
+                .await
+            {
                 Ok(output) => return Ok(output),
-                Err(error) => {
-                    let code = error
-                        .as_service_error()
-                        .and_then(ProvideErrorMetadata::code)
-                        .unwrap_or("transport");
-                    if code == "RetryableConflictException"
-                        && let Some(delay) = retry_delays.next()
-                    {
+                Err(error) => error,
+            };
+            let code = error
+                .as_service_error()
+                .and_then(ProvideErrorMetadata::code)
+                .unwrap_or("transport");
+            match code {
+                "RetryableConflictException" => {
+                    if let Some(delay) = retry_delays.next() {
                         sleep(Duration::from_millis(delay)).await;
                         continue;
                     }
-                    return Err(match code {
-                        "ThrottlingException" => TugError::Throttled,
-                        "ResourceNotFoundException" => {
-                            self.runtime.forget();
-                            TugError::Offline
-                        }
-                        _ => TugError::InvocationFailed(code.to_owned()),
-                    });
                 }
+                "ResourceNotFoundException" => {
+                    self.runtime.forget();
+                    if !fresh_arn_tried {
+                        fresh_arn_tried = true;
+                        let fresh_arn = self.runtime.arn().await?;
+                        if fresh_arn != runtime_arn {
+                            runtime_arn = fresh_arn;
+                            continue;
+                        }
+                    }
+                    return Err(TugError::Offline);
+                }
+                "ThrottlingException" => return Err(TugError::Throttled),
+                _ => {}
             }
+            return Err(TugError::InvocationFailed(code.to_owned()));
         }
     }
 }
 
-fn log_failure(started: Instant, response_headers_ms: Option<u128>, error: &TugError) {
+fn log_failure(user: &str, started: Instant, response_headers_ms: Option<u128>, error: &TugError) {
     warn!(
+        user,
         elapsed_ms = started.elapsed().as_millis(),
         response_headers_ms,
         error_code = error.code(),
@@ -128,7 +136,6 @@ fn log_failure(started: Instant, response_headers_ms: Option<u128>, error: &TugE
 }
 
 pub(crate) enum TugError {
-    Busy,
     Offline,
     Timeout,
     Encode,
@@ -144,13 +151,12 @@ pub(crate) enum TugError {
 impl TugError {
     fn code(&self) -> &str {
         match self {
-            Self::Busy => "busy",
             Self::Offline => "offline",
             Self::Timeout => "timeout",
             Self::Encode => "encode_error",
             Self::UnsupportedModel => "unsupported_model",
             Self::ModelUnavailable => "model_unavailable",
-            Self::Throttled => "ThrottlingException",
+            Self::Throttled => "throttled",
             Self::InvocationFailed(code) => code,
             Self::Interrupted => "interrupted",
             Self::ReplyTooLarge => "reply_too_large",
@@ -165,4 +171,127 @@ struct TugPrompt<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     model: Option<&'a str>,
     stream: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{collections::VecDeque, sync::Mutex};
+
+    use aws_sdk_bedrockagentcore::{
+        config::{BehaviorVersion, Credentials, Region},
+        primitives::SdkBody,
+    };
+    use aws_smithy_runtime_api::client::{
+        http::{HttpConnector, HttpConnectorFuture, SharedHttpConnector, http_client_fn},
+        orchestrator::{HttpRequest, HttpResponse},
+    };
+    use serde_json::json;
+
+    use super::*;
+
+    const OLD_ARN: &str = "arn:aws:bedrock-agentcore:eu-north-1:123456789012:runtime/tug-old";
+    const NEW_ARN: &str = "arn:aws:bedrock-agentcore:eu-north-1:123456789012:runtime/tug-new";
+
+    #[derive(Clone, Debug)]
+    struct ParameterStoreFixture(Arc<Mutex<VecDeque<&'static str>>>);
+
+    impl HttpConnector for ParameterStoreFixture {
+        fn call(&self, _request: HttpRequest) -> HttpConnectorFuture {
+            let arn = self
+                .0
+                .lock()
+                .unwrap()
+                .pop_front()
+                .expect("one ARN per read");
+            let body = json!({"Parameter": {"Name": "/tug", "Type": "String", "Value": arn}});
+            let mut response =
+                HttpResponse::new(200.try_into().unwrap(), SdkBody::from(body.to_string()));
+            response
+                .headers_mut()
+                .insert("content-type", "application/x-amz-json-1.1");
+            HttpConnectorFuture::ready(Ok(response))
+        }
+    }
+
+    #[derive(Clone, Debug, Default)]
+    struct OnlyNewTugFixture(Arc<Mutex<Vec<String>>>);
+
+    impl HttpConnector for OnlyNewTugFixture {
+        fn call(&self, request: HttpRequest) -> HttpConnectorFuture {
+            let uri = request.uri().to_owned();
+            self.0.lock().unwrap().push(uri.clone());
+            let mut response = if uri.contains("tug-new") {
+                HttpResponse::new(
+                    200.try_into().unwrap(),
+                    SdkBody::from(r#"{"answer":"From the new Tug","query_ids":[]}"#),
+                )
+            } else {
+                let mut missing = HttpResponse::new(
+                    404.try_into().unwrap(),
+                    SdkBody::from(r#"{"message":"No such runtime"}"#),
+                );
+                missing
+                    .headers_mut()
+                    .insert("x-amzn-errortype", "ResourceNotFoundException");
+                missing
+            };
+            response
+                .headers_mut()
+                .insert("content-type", "application/json");
+            HttpConnectorFuture::ready(Ok(response))
+        }
+    }
+
+    #[tokio::test]
+    async fn asks_the_new_tug_when_a_redeploy_replaced_the_old_one() {
+        let parameter_reads =
+            ParameterStoreFixture(Arc::new(Mutex::new(VecDeque::from([OLD_ARN, NEW_ARN]))));
+        let ssm_connector = parameter_reads.clone();
+        let runtime = TugRuntime::from_parameter(
+            aws_sdk_ssm::Client::from_conf(
+                aws_sdk_ssm::Config::builder()
+                    .behavior_version(BehaviorVersion::latest())
+                    .region(Region::new("eu-north-1"))
+                    .credentials_provider(Credentials::new("key", "secret", None, None, "test"))
+                    .http_client(http_client_fn(move |_, _| {
+                        SharedHttpConnector::new(ssm_connector.clone())
+                    }))
+                    .build(),
+            ),
+            "/tug".to_owned(),
+        );
+        let invocations = OnlyNewTugFixture::default();
+        let agentcore_connector = invocations.clone();
+        let chat = MarketDataChat::new(
+            Client::from_conf(
+                aws_sdk_bedrockagentcore::Config::builder()
+                    .behavior_version(BehaviorVersion::latest())
+                    .region(Region::new("eu-north-1"))
+                    .credentials_provider(Credentials::new("key", "secret", None, None, "test"))
+                    .http_client(http_client_fn(move |_, _| {
+                        SharedHttpConnector::new(agentcore_connector.clone())
+                    }))
+                    .build(),
+            ),
+            runtime,
+            hmac::Key::new(hmac::HMAC_SHA256, &[1; 32]),
+        );
+        let user = AuthenticatedUser {
+            issuer: "https://brook.test".into(),
+            subject: "user-1".into(),
+        };
+
+        let Ok(mut replies) = chat.start(&user, "Test question", None, false).await else {
+            panic!("the new Tug should answer");
+        };
+        let Ok(TugEvent::Answer(reply)) = replies.next_event().await else {
+            panic!("the new Tug should answer");
+        };
+
+        assert_eq!(reply.answer, "From the new Tug");
+        let invocations = invocations.0.lock().unwrap();
+        assert_eq!(invocations.len(), 2);
+        assert!(invocations[0].contains("tug-old") && invocations[1].contains("tug-new"));
+        assert!(parameter_reads.0.lock().unwrap().is_empty());
+    }
 }

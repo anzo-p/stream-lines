@@ -11,9 +11,8 @@ use tokio::net::TcpListener;
 use crate::{
     auth::Authorizer,
     clients::{bedrock::BedrockChat, tug::MarketDataChat},
+    conversation::CONVERSATION,
 };
-
-const MAX_BODY_BYTES: usize = 64 * 1024;
 
 pub(crate) async fn serve(
     listener: TcpListener,
@@ -48,7 +47,7 @@ fn router(
         )),
         None => api,
     };
-    api.layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
+    api.layer(DefaultBodyLimit::max(CONVERSATION.max_request_bytes()))
         .route("/healthz", get(|| async { StatusCode::NO_CONTENT }))
         .layer(middleware::from_fn(guards::add_security_headers))
 }

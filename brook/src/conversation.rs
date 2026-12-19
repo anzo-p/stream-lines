@@ -39,7 +39,19 @@ pub(crate) struct ChatModel {
     pub(crate) model_id: String,
 }
 
+/// \uXXXX\uXXXX: a character outside the Basic Multilingual Plane, escaped in JSON.
+const MAX_JSON_BYTES_PER_CHAR: usize = 12;
+const JSON_BYTES_PER_MESSAGE: usize = 64;
+const JSON_BYTES_AROUND_MESSAGES: usize = 1024;
+
 impl Conversation {
+    /// The largest request body that a chat within the limits can need.
+    pub(crate) fn max_request_bytes(&self) -> usize {
+        self.chat.max_chars * MAX_JSON_BYTES_PER_CHAR
+            + self.chat.max_messages * JSON_BYTES_PER_MESSAGE
+            + JSON_BYTES_AROUND_MESSAGES
+    }
+
     pub(crate) fn stream_keepalive(&self) -> Duration {
         Duration::from_secs(self.stream_keepalive_seconds)
     }
@@ -87,6 +99,18 @@ mod tests {
         assert!(CONVERSATION.chat.max_messages >= 3);
         assert!(!CONVERSATION.chat_model.model_id.trim().is_empty());
         assert!(CONVERSATION.stream_keepalive() > Duration::ZERO);
+    }
+
+    #[test]
+    fn fits_the_longest_chat_in_one_request() {
+        let limits = &CONVERSATION.chat;
+        let content = "\\ud83d\\ude00".repeat(limits.max_chars / limits.max_messages);
+        let message = format!(r#"{{"role":"assistant","content":"{content}"}}"#);
+        let messages = vec![message; limits.max_messages].join(",");
+        let body = format!(r#"{{"messages":[{messages}],"stream":true}}"#);
+
+        assert!(serde_json::from_str::<serde_json::Value>(&body).is_ok());
+        assert!(body.len() <= CONVERSATION.max_request_bytes());
     }
 
     #[test]

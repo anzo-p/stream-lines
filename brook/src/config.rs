@@ -29,6 +29,7 @@ pub(crate) struct TugSettings {
 
 impl Config {
     pub(crate) async fn read(aws: &SdkConfig) -> Result<Self> {
+        let on_lambda = env::var_os("AWS_LAMBDA_FUNCTION_NAME").is_some();
         let listen_address: SocketAddr = optional_env("BROOK_LISTEN_ADDR")?
             .as_deref()
             .unwrap_or(DEFAULT_LISTEN_ADDRESS)
@@ -41,12 +42,12 @@ impl Config {
         let tokens = TokenSettings {
             issuer: required_env("BROOK_JWT_ISSUER")?,
             client_id: required_env("BROOK_JWT_CLIENT_ID")?,
-            local_public_key: local_jwt_public_key()?,
+            local_public_key: local_jwt_public_key(on_lambda)?,
         };
         let tug = match tug_runtime(aws)? {
             Some(runtime) => Some(TugSettings {
                 runtime,
-                session_key: tug_session_key(aws).await?,
+                session_key: tug_session_key(aws, on_lambda).await?,
             }),
             None => None,
         };
@@ -55,16 +56,22 @@ impl Config {
             region,
             tokens,
             tug,
-            origin_token: origin_token(aws).await?,
+            origin_token: origin_token(aws, on_lambda).await?,
         })
     }
 }
 
-fn local_jwt_public_key() -> Result<Option<Vec<u8>>> {
-    if let Some(pem) = optional_env("BROOK_JWT_PUBLIC_KEY")? {
+fn local_jwt_public_key(on_lambda: bool) -> Result<Option<Vec<u8>>> {
+    let pem = optional_env("BROOK_JWT_PUBLIC_KEY")?;
+    let path = optional_env("BROOK_JWT_PUBLIC_KEY_FILE")?;
+    ensure!(
+        !on_lambda || (pem.is_none() && path.is_none()),
+        "on Lambda, Brook checks tokens with the issuer's keys: unset BROOK_JWT_PUBLIC_KEY and BROOK_JWT_PUBLIC_KEY_FILE"
+    );
+    if let Some(pem) = pem {
         return Ok(Some(pem.into_bytes()));
     }
-    match optional_env("BROOK_JWT_PUBLIC_KEY_FILE")? {
+    match path {
         Some(path) => Ok(Some(
             fs::read(path).context("read BROOK_JWT_PUBLIC_KEY_FILE")?,
         )),
@@ -83,15 +90,21 @@ fn tug_runtime(aws: &SdkConfig) -> Result<Option<TugRuntime>> {
 }
 
 /// Keys Tug session IDs. Every running Brook needs the same key, or a follow-up question
-/// starts a new Tug session. Without one, Brook makes a key of its own.
-async fn tug_session_key(aws: &SdkConfig) -> Result<hmac::Key> {
-    let hex_key = if let Some(key) = optional_env("BROOK_TUG_SESSION_KEY")? {
-        key
-    } else if let Some(secret_id) = optional_env("BROOK_TUG_SESSION_KEY_SECRET")? {
-        secret_text(aws, &secret_id).await?
-    } else {
-        return hmac::Key::generate(hmac::HMAC_SHA256, &SystemRandom::new())
-            .context("generate Brook's Tug session key");
+/// starts a new Tug session. Off Lambda, without one, Brook makes a key of its own.
+async fn tug_session_key(aws: &SdkConfig, on_lambda: bool) -> Result<hmac::Key> {
+    let plain_key = optional_env("BROOK_TUG_SESSION_KEY")?;
+    let secret_id = optional_env("BROOK_TUG_SESSION_KEY_SECRET")?;
+    ensure!(
+        !on_lambda || (plain_key.is_none() && secret_id.is_some()),
+        "on Lambda, set BROOK_TUG_SESSION_KEY_SECRET and not BROOK_TUG_SESSION_KEY"
+    );
+    let hex_key = match (plain_key, secret_id) {
+        (Some(key), _) => key,
+        (None, Some(secret_id)) => secret_text(aws, &secret_id).await?,
+        (None, None) => {
+            return hmac::Key::generate(hmac::HMAC_SHA256, &SystemRandom::new())
+                .context("generate Brook's Tug session key");
+        }
     };
     let mut key = [0; 32];
     hex::decode_to_slice(hex_key.trim(), &mut key)
@@ -101,8 +114,7 @@ async fn tug_session_key(aws: &SdkConfig) -> Result<hmac::Key> {
 
 /// The token that CloudFront adds to each request, so that Brook refuses calls that bypass it.
 /// Required on Lambda, where Brook is public. Optional elsewhere, such as on your computer.
-async fn origin_token(aws: &SdkConfig) -> Result<Option<String>> {
-    let on_lambda = env::var_os("AWS_LAMBDA_FUNCTION_NAME").is_some();
+async fn origin_token(aws: &SdkConfig, on_lambda: bool) -> Result<Option<String>> {
     let Some(secret_id) = optional_env("BROOK_ORIGIN_TOKEN_SECRET")? else {
         ensure!(!on_lambda, "set BROOK_ORIGIN_TOKEN_SECRET on Lambda");
         return Ok(None);

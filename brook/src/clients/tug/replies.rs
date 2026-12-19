@@ -2,10 +2,7 @@ use aws_sdk_bedrockagentcore::{
     operation::invoke_agent_runtime::InvokeAgentRuntimeOutput, primitives::ByteStream,
 };
 use serde::{Deserialize, Serialize};
-use tokio::{
-    sync::OwnedSemaphorePermit,
-    time::{Instant, timeout_at},
-};
+use tokio::time::{Instant, timeout_at};
 use tracing::{info, warn};
 
 use super::{EVENT_STREAM, TugError, log_failure};
@@ -16,10 +13,10 @@ pub(crate) struct TugReplies {
     body: ByteStream,
     streamed: bool,
     unread: Vec<u8>,
+    user: String,
     started: Instant,
     response_headers_ms: u128,
     deadline: Instant,
-    _permit: OwnedSemaphorePermit,
 }
 
 pub(crate) enum TugEvent {
@@ -30,18 +27,18 @@ pub(crate) enum TugEvent {
 impl TugReplies {
     pub(super) fn new(
         output: InvokeAgentRuntimeOutput,
+        user: String,
         started: Instant,
         deadline: Instant,
-        permit: OwnedSemaphorePermit,
     ) -> Self {
         Self {
             streamed: output.content_type().starts_with(EVENT_STREAM),
             body: output.response,
             unread: Vec::new(),
+            user,
             started,
             response_headers_ms: started.elapsed().as_millis(),
             deadline,
-            _permit: permit,
         }
     }
 
@@ -53,12 +50,18 @@ impl TugReplies {
         match &result {
             Ok(TugEvent::Progress(_)) => {}
             Ok(TugEvent::Answer(reply)) => info!(
+                user = self.user.as_str(),
                 elapsed_ms = self.started.elapsed().as_millis(),
                 response_headers_ms = self.response_headers_ms,
                 query_ids = ?reply.query_ids,
                 "Tug invocation completed"
             ),
-            Err(error) => log_failure(self.started, Some(self.response_headers_ms), error),
+            Err(error) => log_failure(
+                &self.user,
+                self.started,
+                Some(self.response_headers_ms),
+                error,
+            ),
         }
         result
     }
