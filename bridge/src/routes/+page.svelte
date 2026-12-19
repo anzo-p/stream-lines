@@ -104,7 +104,7 @@
 							</svg>
 						</button>
 					</div>
-				{:else}
+				{:else if !session.resuming}
 					{@render signInButton('w-full text-left')}
 				{/if}
 			{/snippet}
@@ -152,7 +152,7 @@
 				</div>
 			{/if}
 			<div class="ml-auto flex items-center gap-3 text-sm">
-				{#if !session.signedIn}
+				{#if !session.signedIn && !session.resuming}
 					{#if session.problem}
 						<span class="text-zinc-500" role="status">{session.problem}</span>
 					{/if}

@@ -77,6 +77,24 @@ describe('refreshing', () => {
 		expect(session).toMatchObject({ signedIn: false, problem: 'Please sign in again' });
 	});
 
+	it('shows neither signed in nor signed out until the stored session is resumed', async () => {
+		stored.set('bridge.refreshToken', 'old-refresh');
+		tokenResponses.push(
+			Response.json({
+				access_token: 'new-access',
+				id_token: tokenWith({ email: 'you@example.com' }),
+				refresh_token: 'new-refresh',
+				expires_in: 900
+			})
+		);
+		const { resumeSession, session } = await freshModule();
+		expect(session).toMatchObject({ signedIn: false, resuming: true });
+
+		await resumeSession(new URLSearchParams());
+
+		expect(session).toMatchObject({ signedIn: true, resuming: false });
+	});
+
 	it('asks nothing without a refresh token', async () => {
 		const { freshAccessToken } = await freshModule();
 

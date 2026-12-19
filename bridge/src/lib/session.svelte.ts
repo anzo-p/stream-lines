@@ -14,7 +14,7 @@ const refreshTokenKey = 'bridge.refreshToken';
 const pendingSignInKey = 'bridge.pendingSignIn';
 const refreshBeforeExpiryMs = 60_000;
 
-export const session = $state({ signedIn: false, email: '', problem: '' });
+export const session = $state({ signedIn: false, email: '', problem: '', resuming: true });
 
 let accessToken = '';
 let accessTokenExpiresAt = 0;
@@ -32,9 +32,13 @@ export async function signIn() {
 }
 
 export async function resumeSession(replyFromSignIn: URLSearchParams) {
-	if (replyFromSignIn.has('code') || replyFromSignIn.has('error'))
-		await finishSignIn(replyFromSignIn);
-	else if (localStorage.getItem(refreshTokenKey)) await refresh();
+	try {
+		if (replyFromSignIn.has('code') || replyFromSignIn.has('error'))
+			await finishSignIn(replyFromSignIn);
+		else if (localStorage.getItem(refreshTokenKey)) await refresh();
+	} finally {
+		session.resuming = false;
+	}
 }
 
 export async function freshAccessToken(): Promise<string> {
