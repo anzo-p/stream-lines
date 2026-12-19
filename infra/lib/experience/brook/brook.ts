@@ -132,6 +132,7 @@ function brookHeaders(stack: cdk.Stack): cloudfront.ResponseHeadersPolicy {
     customHeadersBehavior: {
       customHeaders: [{ header: 'WWW-Authenticate', override: false, value: 'Bearer' }]
     },
+    removeHeaders: ['x-amzn-remapped-www-authenticate'],
     securityHeadersBehavior: {
       contentTypeOptions: { override: true },
       frameOptions: { frameOption: cloudfront.HeadersFrameOption.SAMEORIGIN, override: false },
