@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Conversation } from '#lib/desk.svelte.ts';
+	import { branchesAt, conversations, type Conversation } from '#lib/conversations.svelte.ts';
 	import MessageView from './MessageView.svelte';
 
 	let { conversation }: { conversation: Conversation } = $props();
@@ -9,8 +9,8 @@
 	const nearBottomPx = 80;
 
 	$effect(() => {
-		const last = conversation.messages.at(-1);
-		void [conversation.messages.length, last?.text, last?.progress.length];
+		const last = conversation.shownMessages.at(-1);
+		void [conversation.shownMessages.length, last?.text, last?.progress.length];
 		if (following) scroller.scrollTop = scroller.scrollHeight;
 	});
 
@@ -28,8 +28,15 @@
 	class="flex-1 overflow-y-auto"
 >
 	<div class="mx-auto max-w-3xl space-y-8 px-4 py-8">
-		{#each conversation.messages as message (message.id)}
-			<MessageView {message} />
+		{#each conversation.shownMessages as message, i (message.id)}
+			<MessageView
+				{message}
+				questionBranches={message.role === 'assistant' ? branchesAt(conversation, i - 1) : null}
+				busy={conversations.busy}
+				onedit={(prompt: string) => void conversations.edit(i, prompt)}
+				onretry={() => void conversations.retry(i)}
+				onbranch={(branchIndex: number) => conversations.showBranch(i - 1, branchIndex)}
+			/>
 		{/each}
 	</div>
 </div>

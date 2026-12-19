@@ -6,7 +6,7 @@ import {
 	type ChatTurn
 } from './brook/client.ts';
 import { chatLimits } from './conversation.ts';
-import { freshAccessToken } from './session.svelte.ts';
+import { freshAccessToken, refresh } from './session.svelte.ts';
 
 export type Mode = 'chat' | 'market-data';
 
@@ -14,50 +14,60 @@ export type Message = {
 	id: string;
 	role: 'user' | 'assistant';
 	text: string;
-	/** Tug's steps before its answer. */
 	progress: string[];
 	failure: BrookFailure | null;
 	pending: boolean;
+};
+
+type PrecedingAnswerId = string;
+
+export type BranchPoint = {
+	hiddenBranches: Message[][];
+	shownBranchIndex: number;
 };
 
 export type Conversation = {
 	id: string;
 	title: string;
 	mode: Mode;
-	/** Tug's model, or '' for Tug's default. */
-	model: string;
-	messages: Message[];
+	tugModel?: string;
+	shownMessages: Message[];
+	branchPoints: Record<PrecedingAnswerId, BranchPoint>;
 	updatedAt: number;
 };
+
+type SavedInAnyVersion = Omit<Conversation, 'shownMessages' | 'branchPoints'> &
+	Partial<Pick<Conversation, 'shownMessages' | 'branchPoints'>> & {
+		messages?: Message[];
+		model?: string;
+	};
 
 const storageKey = 'bridge.conversations.v1';
 const titleLength = 60;
 
-/** The conversations, kept in this browser, and the one being written to. */
-class Desk {
-	conversations = $state<Conversation[]>(load());
+class Conversations {
+	all = $state<Conversation[]>(load());
 	activeId = $state<string | null>(null);
 	busy = $state(false);
 	/** For the next new conversation. */
 	newMode = $state<Mode>('market-data');
-	newModel = $state('');
+	newTugModel = $state<string | undefined>(undefined);
 	#controller: AbortController | null = null;
 
 	get active(): Conversation | null {
-		return this.conversations.find((conversation) => conversation.id === this.activeId) ?? null;
+		return this.all.find((conversation) => conversation.id === this.activeId) ?? null;
 	}
 
-	/** Tug's model for the next question, or '' for Tug's default. */
-	get model(): string {
-		return this.active ? this.active.model : this.newModel;
+	get tugModel(): string | undefined {
+		return this.active ? this.active.tugModel : this.newTugModel;
 	}
 
-	chooseModel(model: string) {
+	chooseTugModel(tugModel: string | undefined) {
 		if (this.active) {
-			this.active.model = model;
+			this.active.tugModel = tugModel;
 			this.#save();
 		} else {
-			this.newModel = model;
+			this.newTugModel = tugModel;
 		}
 	}
 
@@ -71,7 +81,7 @@ class Desk {
 
 	remove(id: string) {
 		if (this.busy && this.activeId === id) return;
-		this.conversations = this.conversations.filter((conversation) => conversation.id !== id);
+		this.all = this.all.filter((conversation) => conversation.id !== id);
 		if (this.activeId === id) this.activeId = null;
 		this.#save();
 	}
@@ -82,18 +92,46 @@ class Desk {
 
 	forgetAll() {
 		this.stop();
-		this.conversations = [];
+		this.all = [];
 		this.activeId = null;
 		localStorage.removeItem(storageKey);
 	}
 
+	/** Reports its failures in the reply, and never rejects. The same goes for edit and retry. */
 	async send(prompt: string) {
 		if (this.busy) return;
 		const conversation = this.active ?? this.#create(prompt);
-		const history = completedTurns(conversation.messages);
-		conversation.messages.push(message('user', prompt), message('assistant', '', true));
-		// The proxy that $state made, so that changes show on screen.
-		const reply = conversation.messages[conversation.messages.length - 1];
+		conversation.shownMessages.push(message('user', prompt), message('assistant', '', true));
+		await this.#answer(conversation);
+	}
+
+	async edit(questionIndex: number, prompt: string) {
+		const conversation = this.active;
+		if (this.busy || !conversation) return;
+		branchOff(conversation, questionIndex, [
+			message('user', prompt),
+			message('assistant', '', true)
+		]);
+		await this.#answer(conversation);
+	}
+
+	async retry(answerIndex: number) {
+		const question = this.active?.shownMessages[answerIndex - 1];
+		if (question) await this.edit(answerIndex - 1, question.text);
+	}
+
+	showBranch(questionIndex: number, branchIndex: number) {
+		const conversation = this.active;
+		if (this.busy || !conversation) return;
+		switchBranch(conversation, questionIndex, branchIndex);
+		this.#save();
+	}
+
+	async #answer(conversation: Conversation) {
+		const messages = conversation.shownMessages;
+		const prompt = messages[messages.length - 2].text;
+		const history = completedTurns(messages.slice(0, -2));
+		const reply = messages[messages.length - 1];
 		const controller = new AbortController();
 		this.#controller = controller;
 		this.busy = true;
@@ -106,7 +144,7 @@ class Desk {
 							token,
 							controller.signal
 						)
-					: askMarketDataAgent(prompt, conversation.model || undefined, token, controller.signal);
+					: askMarketDataAgent(prompt, conversation.tugModel, token, controller.signal);
 			for await (const update of updates) {
 				if (update.kind === 'progress') reply.progress.push(update.message);
 				else reply.text += update.text;
@@ -124,36 +162,87 @@ class Desk {
 			this.#controller = null;
 			this.#save();
 		}
+		if (reply.failure?.code === 'unauthorized') await refresh();
 	}
 
 	#save() {
-		const kept = storeFitting($state.snapshot(this.conversations), this.activeId, (json) =>
+		const kept = storeFitting($state.snapshot(this.all), this.activeId, (json) =>
 			localStorage.setItem(storageKey, json)
 		);
-		if (kept.length < this.conversations.length) {
+		if (kept.length < this.all.length) {
 			const ids = new Set(kept.map((conversation) => conversation.id));
-			this.conversations = this.conversations.filter((conversation) => ids.has(conversation.id));
+			this.all = this.all.filter((conversation) => ids.has(conversation.id));
 		}
 	}
 
 	#create(prompt: string): Conversation {
 		const title = prompt.length > titleLength ? prompt.slice(0, titleLength - 1) + '…' : prompt;
-		this.conversations.unshift({
+		this.all.unshift({
 			id: crypto.randomUUID(),
 			title,
 			mode: this.newMode,
-			model: this.newModel,
-			messages: [],
+			tugModel: this.newTugModel,
+			shownMessages: [],
+			branchPoints: {},
 			updatedAt: Date.now()
 		});
-		this.activeId = this.conversations[0].id;
-		return this.conversations[0];
+		this.activeId = this.all[0].id;
+		return this.all[0];
 	}
 }
 
-export const desk = new Desk();
+export const conversations = new Conversations();
 
-/** Question and answer pairs that completed. Bedrock needs the roles to alternate. */
+type Branched = Pick<Conversation, 'shownMessages' | 'branchPoints'>;
+
+const beforeFirstQuestion = 'beforeFirstQuestion';
+
+export function branchOff(
+	conversation: Branched,
+	questionIndex: number,
+	branchMessages: Message[]
+) {
+	const point = (conversation.branchPoints[branchPointKey(conversation, questionIndex)] ??= {
+		hiddenBranches: [],
+		shownBranchIndex: 0
+	});
+	point.hiddenBranches.splice(
+		point.shownBranchIndex,
+		0,
+		conversation.shownMessages.splice(questionIndex)
+	);
+	point.shownBranchIndex = point.hiddenBranches.length;
+	conversation.shownMessages.push(...branchMessages);
+}
+
+export function switchBranch(conversation: Branched, questionIndex: number, branchIndex: number) {
+	const point = conversation.branchPoints[branchPointKey(conversation, questionIndex)];
+	const exists = branchIndex >= 0 && branchIndex <= (point?.hiddenBranches.length ?? -1);
+	if (!point || !exists || branchIndex === point.shownBranchIndex) return;
+	point.hiddenBranches.splice(
+		point.shownBranchIndex,
+		0,
+		conversation.shownMessages.splice(questionIndex)
+	);
+	const [chosen] = point.hiddenBranches.splice(branchIndex, 1);
+	point.shownBranchIndex = branchIndex;
+	conversation.shownMessages.push(...chosen);
+}
+
+export function branchesAt(
+	conversation: Branched,
+	questionIndex: number
+): { shownBranchIndex: number; branchCount: number } | null {
+	const point = conversation.branchPoints[branchPointKey(conversation, questionIndex)];
+	return point
+		? { shownBranchIndex: point.shownBranchIndex, branchCount: point.hiddenBranches.length + 1 }
+		: null;
+}
+
+function branchPointKey(conversation: Branched, questionIndex: number): PrecedingAnswerId {
+	return conversation.shownMessages[questionIndex - 1]?.id ?? beforeFirstQuestion;
+}
+
 export function completedTurns(messages: Message[]): ChatTurn[] {
 	const turns: ChatTurn[] = [];
 	for (let i = 0; i + 1 < messages.length; i += 2) {
@@ -218,9 +307,9 @@ function load(): Conversation[] {
 	try {
 		const stored: unknown = JSON.parse(localStorage.getItem(storageKey) ?? '[]');
 		if (!Array.isArray(stored)) return [];
-		const conversations = stored as Conversation[];
+		const conversations = (stored as SavedInAnyVersion[]).map(withCurrentNames);
 		// A reply that was streaming when the page closed will not finish.
-		for (const reply of conversations.flatMap((conversation) => conversation.messages)) {
+		for (const reply of conversations.flatMap((conversation) => conversation.shownMessages)) {
 			if (reply.pending) {
 				reply.pending = false;
 				reply.failure ??= { code: 'interrupted', message: 'The page closed before the reply' };
@@ -230,4 +319,13 @@ function load(): Conversation[] {
 	} catch {
 		return [];
 	}
+}
+
+export function withCurrentNames({ messages, model, ...saved }: SavedInAnyVersion): Conversation {
+	return {
+		...saved,
+		tugModel: saved.tugModel ?? (model || undefined),
+		shownMessages: saved.shownMessages ?? messages ?? [],
+		branchPoints: saved.branchPoints ?? {}
+	};
 }

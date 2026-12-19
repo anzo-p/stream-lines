@@ -4,8 +4,8 @@
 	import Sidebar from '#lib/components/Sidebar.svelte';
 	import Thread from '#lib/components/Thread.svelte';
 	import { chatModel } from '#lib/conversation.ts';
-	import { desk, type Mode } from '#lib/desk.svelte.ts';
-	import { refresh, resumeSession, session, signIn, signOut } from '#lib/session.svelte.ts';
+	import { conversations, type Mode } from '#lib/conversations.svelte.ts';
+	import { resumeSession, session, signIn, signOut } from '#lib/session.svelte.ts';
 	import { pickStarters } from '#lib/starters.ts';
 	import { replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -26,7 +26,7 @@
 		}
 	];
 	let sidebarOpen = $state(false);
-	const mode = $derived(desk.active?.mode ?? desk.newMode);
+	const mode = $derived(conversations.active?.mode ?? conversations.newMode);
 
 	const modes: { value: Mode; label: string; placeholder: string; note: string }[] = [
 		{
@@ -56,16 +56,13 @@
 			session.problem = 'Sign in to ask';
 			return false;
 		}
-		// send() reports its failures in the reply, and never rejects.
-		void desk.send(prompt).then(async () => {
-			if (desk.active?.messages.at(-1)?.failure?.code === 'unauthorized') await refresh();
-		});
+		void conversations.send(prompt);
 		return true;
 	}
 </script>
 
 <svelte:head>
-	<title>{desk.active?.title ?? 'Bridge'}</title>
+	<title>{conversations.active?.title ?? 'Bridge'}</title>
 </svelte:head>
 
 <div class="flex h-dvh bg-white text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100">
@@ -85,7 +82,7 @@
 							aria-label="Sign out"
 							title="Sign out"
 							onclick={() => {
-								desk.forgetAll();
+								conversations.forgetAll();
 								void signOut();
 							}}
 							class="shrink-0 rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-200 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
@@ -132,9 +129,9 @@
 				</svg>
 			</button>
 
-			{#if desk.active}
+			{#if conversations.active}
 				<span class="text-sm text-zinc-500">
-					{modes.find((option) => option.value === desk.active?.mode)?.label}
+					{modes.find((option) => option.value === conversations.active?.mode)?.label}
 				</span>
 			{:else}
 				<div class="flex rounded-full bg-zinc-100 p-0.5 text-sm dark:bg-zinc-800" role="radiogroup">
@@ -142,8 +139,8 @@
 						<button
 							type="button"
 							role="radio"
-							aria-checked={desk.newMode === option.value}
-							onclick={() => (desk.newMode = option.value)}
+							aria-checked={conversations.newMode === option.value}
+							onclick={() => (conversations.newMode = option.value)}
 							class="rounded-full px-3 py-1 aria-checked:bg-white aria-checked:shadow-sm dark:aria-checked:bg-zinc-600"
 						>
 							{option.label}
@@ -175,14 +172,14 @@
 			</div>
 		</header>
 
-		{#if desk.active}
-			<Thread conversation={desk.active} />
+		{#if conversations.active}
+			<Thread conversation={conversations.active} />
 			<div class="mx-auto w-full max-w-3xl px-4 pb-4">
 				<Composer
-					busy={desk.busy}
+					busy={conversations.busy}
 					placeholder={modeDetails.placeholder}
 					onsend={send}
-					onstop={() => desk.stop()}
+					onstop={() => conversations.stop()}
 					beforeSend={mode === 'market-data' ? modelPicker : undefined}
 				/>
 				{@render modeNote()}
@@ -194,10 +191,10 @@
 				</h1>
 				<div class="w-full max-w-3xl">
 					<Composer
-						busy={desk.busy}
+						busy={conversations.busy}
 						placeholder={modeDetails.placeholder}
 						onsend={send}
-						onstop={() => desk.stop()}
+						onstop={() => conversations.stop()}
 						beforeSend={mode === 'market-data' ? modelPicker : undefined}
 					/>
 					{@render modeNote()}
@@ -246,7 +243,10 @@
 </div>
 
 {#snippet modelPicker()}
-	<ModelPicker model={desk.model} onchoose={(model: string) => desk.chooseModel(model)} />
+	<ModelPicker
+		tugModel={conversations.tugModel}
+		onchoose={(tugModel: string | undefined) => conversations.chooseTugModel(tugModel)}
+	/>
 {/snippet}
 
 {#snippet modeNote()}

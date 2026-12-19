@@ -1,17 +1,17 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { desk } from '#lib/desk.svelte.ts';
+	import { conversations } from '#lib/conversations.svelte.ts';
 
 	/** account: the bottom of the sidebar, for the token now and the user's account later. */
 	let { onpick, account }: { onpick: () => void; account: Snippet } = $props();
-	const newest = $derived([...desk.conversations].sort((a, b) => b.updatedAt - a.updatedAt));
+	const newest = $derived([...conversations.all].sort((a, b) => b.updatedAt - a.updatedAt));
 </script>
 
 <nav class="flex h-full flex-col gap-2 p-3" aria-label="Conversations">
 	<button
 		type="button"
 		onclick={() => {
-			desk.startNew();
+			conversations.startNew();
 			onpick();
 		}}
 		class="flex items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium hover:bg-zinc-200 dark:hover:bg-zinc-800"
@@ -28,17 +28,17 @@
 				<button
 					type="button"
 					onclick={() => {
-						desk.open(conversation.id);
+						conversations.open(conversation.id);
 						onpick();
 					}}
-					aria-current={conversation.id === desk.activeId ? 'page' : undefined}
+					aria-current={conversation.id === conversations.activeId ? 'page' : undefined}
 					class="w-full truncate rounded-lg px-3 py-2 pr-8 text-left text-sm hover:bg-zinc-200 aria-[current=page]:bg-zinc-200 dark:hover:bg-zinc-800 dark:aria-[current=page]:bg-zinc-800"
 				>
 					{conversation.title}
 				</button>
 				<button
 					type="button"
-					onclick={() => desk.remove(conversation.id)}
+					onclick={() => conversations.remove(conversation.id)}
 					aria-label="Delete {conversation.title}"
 					class="absolute top-1/2 right-1 hidden -translate-y-1/2 rounded p-1 text-zinc-500 group-hover:block hover:text-red-600 focus:block"
 				>
