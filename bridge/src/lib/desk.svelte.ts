@@ -1,6 +1,6 @@
 import {
-	askChat,
-	askMarketData,
+	askBedrockConverseStreamChat,
+	askMarketDataAgent,
 	BrookError,
 	type BrookFailure,
 	type ChatTurn
@@ -99,20 +99,17 @@ class Desk {
 		this.busy = true;
 		try {
 			const token = await freshAccessToken();
-			if (conversation.mode === 'chat') {
-				const turns: ChatTurn[] = [
-					...recentTurns(history, prompt),
-					{ role: 'user', content: prompt }
-				];
-				for await (const update of askChat(turns, token, controller.signal)) {
-					reply.text += update.text;
-				}
-			} else {
-				const model = conversation.model || undefined;
-				for await (const update of askMarketData(prompt, model, token, controller.signal)) {
-					if (update.kind === 'progress') reply.progress.push(update.message);
-					else reply.text = update.answer;
-				}
+			const updates =
+				conversation.mode === 'chat'
+					? askBedrockConverseStreamChat(
+							[...recentTurns(history, prompt), { role: 'user', content: prompt }],
+							token,
+							controller.signal
+						)
+					: askMarketDataAgent(prompt, conversation.model || undefined, token, controller.signal);
+			for await (const update of updates) {
+				if (update.kind === 'progress') reply.progress.push(update.message);
+				else reply.text += update.text;
 			}
 		} catch (error) {
 			reply.failure = controller.signal.aborted

@@ -1,5 +1,7 @@
-"""A one-table catalog and Glue clients that publish catalog tables as the protocol describes them."""
+"""A one-table catalog, Glue clients that publish catalog tables as the protocol describes them,
+and a reader of Tug's streamed replies."""
 
+import json
 from datetime import date
 from typing import Any
 from unittest.mock import Mock
@@ -75,3 +77,12 @@ def published_glue(catalog: Catalog, **tables: dict[str, Any] | None) -> Mock:
     glue = Mock()
     glue.get_table.side_effect = get_table
     return glue
+
+
+def server_sent_events(text: str) -> list[tuple[str, Any]]:
+    """Each event's name and data, from a body of server-sent events."""
+    events = []
+    for block in filter(None, text.split("\n\n")):
+        name, data = block.split("\n")
+        events.append((name.removeprefix("event: "), json.loads(data.removeprefix("data: "))))
+    return events

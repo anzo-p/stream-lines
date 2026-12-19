@@ -6,6 +6,7 @@ on:
     paths:
       - "bridge/**"
       - "protocol/json-schema/conversation.json"
+      - "protocol/json-schema/reply-events.v1.schema.json"
       - "protocol/starters.json"
       - "!**/*.md"
       - "!**/docs/**"
@@ -15,6 +16,7 @@ on:
     paths:
       - "bridge/**"
       - "protocol/json-schema/conversation.json"
+      - "protocol/json-schema/reply-events.v1.schema.json"
       - "protocol/starters.json"
       - ".github/workflows/ci-bridge.yaml"
       - ".github/workflows/service.yaml"

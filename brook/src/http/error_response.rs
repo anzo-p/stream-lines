@@ -1,24 +1,14 @@
-use std::borrow::Cow;
-
+use crate::{app_error::AppError, reply_events::Failure};
 use axum::{
     Json,
     extract::rejection::JsonRejection,
     http::{HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use serde::Serialize;
-
-use crate::app_error::AppError;
 
 pub(super) struct HttpError {
     status: StatusCode,
     error: AppError,
-}
-
-#[derive(Serialize)]
-pub(super) struct ErrorBody {
-    code: &'static str,
-    message: Cow<'static, str>,
 }
 
 impl HttpError {
@@ -29,9 +19,12 @@ impl HttpError {
         }
     }
 
-    pub(super) fn into_payload(self) -> ErrorBody {
+    pub(super) fn into_payload(self) -> Failure {
         let (code, message) = self.error.details();
-        ErrorBody { code, message }
+        Failure {
+            code: code.into(),
+            message,
+        }
     }
 }
 

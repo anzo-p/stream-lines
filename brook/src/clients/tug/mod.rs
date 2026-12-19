@@ -15,7 +15,7 @@ use tracing::warn;
 
 use crate::{auth::AuthenticatedUser, conversation::CONVERSATION};
 
-pub(crate) use self::replies::{TugEvent, TugReplies};
+pub(crate) use self::replies::TugReplies;
 pub use self::runtime::TugRuntime;
 use self::session::session_id;
 
@@ -43,14 +43,13 @@ impl MarketDataChat {
         user: &AuthenticatedUser,
         prompt: &str,
         model: Option<&str>,
-        stream: bool,
     ) -> Result<TugReplies, TugError> {
         let started = Instant::now();
         let deadline = started + CONVERSATION.tug_patience();
         let prompt = TugPrompt {
             prompt,
             model,
-            stream,
+            stream: true,
         };
         let output = timeout_at(deadline, self.invoke_runtime(user, prompt))
             .await
@@ -71,11 +70,6 @@ impl MarketDataChat {
     ) -> Result<InvokeAgentRuntimeOutput, TugError> {
         let payload = serde_json::to_vec(&prompt).map_err(|_| TugError::Encode)?;
         let session_id = session_id(&self.session_key, user);
-        let accept = if prompt.stream {
-            EVENT_STREAM
-        } else {
-            "application/json"
-        };
         let mut runtime_arn = self.runtime.arn().await?;
         let mut retry_delays = SESSION_START_RETRY_DELAYS_MS.into_iter();
         let mut fresh_arn_tried = false;
@@ -86,7 +80,7 @@ impl MarketDataChat {
                 .agent_runtime_arn(runtime_arn.as_ref())
                 .runtime_session_id(&session_id)
                 .content_type("application/json")
-                .accept(accept)
+                .accept(EVENT_STREAM)
                 .payload(Blob::new(payload.clone()))
                 .send()
                 .await
@@ -165,6 +159,7 @@ impl TugError {
     }
 }
 
+/// Brook always asks Tug to stream, and collects the events itself for a reply that does not.
 #[derive(Serialize)]
 struct TugPrompt<'a> {
     prompt: &'a str,
@@ -188,6 +183,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::reply_events::ReplyEvent;
 
     const OLD_ARN: &str = "arn:aws:bedrock-agentcore:eu-north-1:123456789012:runtime/tug-old";
     const NEW_ARN: &str = "arn:aws:bedrock-agentcore:eu-north-1:123456789012:runtime/tug-new";
@@ -223,7 +219,10 @@ mod tests {
             let mut response = if uri.contains("tug-new") {
                 HttpResponse::new(
                     200.try_into().unwrap(),
-                    SdkBody::from(r#"{"answer":"From the new Tug","query_ids":[]}"#),
+                    SdkBody::from(concat!(
+                        "event: delta\ndata: {\"text\": \"From the new Tug\"}\n\n",
+                        "event: done\ndata: {\"query_ids\": []}\n\n",
+                    )),
                 )
             } else {
                 let mut missing = HttpResponse::new(
@@ -235,9 +234,7 @@ mod tests {
                     .insert("x-amzn-errortype", "ResourceNotFoundException");
                 missing
             };
-            response
-                .headers_mut()
-                .insert("content-type", "application/json");
+            response.headers_mut().insert("content-type", EVENT_STREAM);
             HttpConnectorFuture::ready(Ok(response))
         }
     }
@@ -281,14 +278,14 @@ mod tests {
             subject: "user-1".into(),
         };
 
-        let Ok(mut replies) = chat.start(&user, "Test question", None, false).await else {
+        let Ok(mut replies) = chat.start(&user, "Test question", None).await else {
             panic!("the new Tug should answer");
         };
-        let Ok(TugEvent::Answer(reply)) = replies.next_event().await else {
+        let Ok(ReplyEvent::Delta(delta)) = replies.next_event().await else {
             panic!("the new Tug should answer");
         };
 
-        assert_eq!(reply.answer, "From the new Tug");
+        assert_eq!(delta.text, "From the new Tug");
         let invocations = invocations.0.lock().unwrap();
         assert_eq!(invocations.len(), 2);
         assert!(invocations[0].contains("tug-old") && invocations[1].contains("tug-new"));

@@ -1,23 +1,17 @@
 use axum::{
     Extension, Json, Router,
     extract::{State, rejection::JsonRejection},
-    http::{HeaderValue, header},
-    response::{
-        IntoResponse, Response, Sse,
-        sse::{Event, KeepAlive},
-    },
+    response::Response,
     routing::post,
 };
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use crate::{
-    app_error::AppError,
-    auth::AuthenticatedUser,
-    clients::tug::{MarketDataChat, TugEvent, TugReplies},
+    app_error::AppError, auth::AuthenticatedUser, clients::tug::MarketDataChat,
     conversation::CONVERSATION,
 };
 
-use super::error_response::HttpError;
+use super::{error_response::HttpError, replies::Replies};
 
 pub(super) fn router(tug: Option<MarketDataChat>) -> Router {
     Router::new()
@@ -31,11 +25,6 @@ struct MarketDataRequest {
     prompt: String,
     model: Option<String>,
     stream: Option<bool>,
-}
-
-#[derive(Serialize)]
-struct Progress {
-    message: String,
 }
 
 async fn reply(
@@ -60,55 +49,13 @@ async fn reply(
     {
         return Err(AppError::UnsupportedTugModel.into());
     }
-    let stream = request.stream.unwrap_or(true);
     let replies = tug
-        .start(&user, &request.prompt, request.model.as_deref(), stream)
+        .start(&user, &request.prompt, request.model.as_deref())
         .await
         .map_err(AppError::from)?;
-    let mut response = if stream {
-        sse_reply(replies)
-    } else {
-        json_reply(replies).await?
-    };
-    response
-        .headers_mut()
-        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    Ok(response)
-}
-
-fn sse_reply(mut replies: TugReplies) -> Response {
-    let events = async_stream::stream! {
-        loop {
-            match replies.next_event().await.map_err(AppError::from) {
-                Ok(TugEvent::Progress(message)) => {
-                    yield Event::default().event("progress").json_data(Progress { message });
-                }
-                Ok(TugEvent::Answer(reply)) => {
-                    yield Event::default().event("answer").json_data(reply);
-                    break;
-                }
-                Err(error) => {
-                    yield Event::default().event("error").json_data(HttpError::from(error).into_payload());
-                    break;
-                }
-            }
-        }
-    };
-    Sse::new(events)
-        .keep_alive(
-            KeepAlive::new()
-                .interval(CONVERSATION.stream_keepalive())
-                .text("keepalive"),
-        )
-        .into_response()
-}
-
-async fn json_reply(mut replies: TugReplies) -> Result<Response, HttpError> {
-    loop {
-        if let TugEvent::Answer(reply) = replies.next_event().await.map_err(AppError::from)? {
-            return Ok(Json(reply).into_response());
-        }
-    }
+    Replies::Tug(replies)
+        .respond(request.stream.unwrap_or(true))
+        .await
 }
 
 #[cfg(test)]
@@ -124,16 +71,40 @@ mod tests {
         http::{HttpConnector, HttpConnectorFuture, SharedHttpConnector, http_client_fn},
         orchestrator::{HttpRequest, HttpResponse},
     };
-    use axum::{body::Body, http::StatusCode};
+    use axum::{
+        body::Body,
+        http::{StatusCode, header},
+    };
+    use serde_json::Value;
     use tower::ServiceExt;
 
     use crate::{
         auth::tests::{OTHER_USER_TOKEN, REFRESHED_TOKEN, TOKEN, fixed_key},
         clients::{bedrock::BedrockChat, tug::TugRuntime},
         http::{ChatAccess, router},
+        reply_events::tests::example,
     };
 
     use super::*;
+
+    /// A market-data reply as the protocol's examples show it.
+    fn example_events() -> Vec<Value> {
+        vec![
+            example("progress", &["message"]),
+            example("delta", &["text"]),
+            example("done", &["query_ids"]),
+        ]
+    }
+
+    fn server_sent(events: &[Value]) -> String {
+        events
+            .iter()
+            .map(|event| {
+                let name = event["event"].as_str().expect("each event has a name");
+                format!("event: {name}\ndata: {}\n\n", event["data"])
+            })
+            .collect()
+    }
 
     #[derive(Clone, Debug, Default)]
     struct AgentCoreFixture(Arc<Mutex<Vec<String>>>);
@@ -159,30 +130,42 @@ mod tests {
                     .insert("x-amzn-errortype", "RetryableConflictException");
                 conflict
             } else {
-                let prompt: serde_json::Value = serde_json::from_slice(
+                assert_eq!(
+                    request.headers().get("accept"),
+                    Some("text/event-stream"),
+                    "Brook always asks Tug to stream"
+                );
+                let prompt: Value = serde_json::from_slice(
                     request.body().bytes().expect("Brook sends a JSON request"),
                 )
                 .unwrap();
+                assert_eq!(prompt["stream"], true, "Brook always asks Tug to stream");
+                content_type = "text/event-stream; charset=utf-8";
+                let progress = "event: progress\ndata: {\"message\": \"Asking the model\"}\n\n";
+                let failure = |code: &str| {
+                    format!(
+                        "event: error\ndata: {{\"code\": \"{code}\", \"message\": \"detail\"}}\n\n"
+                    )
+                };
                 let body = match prompt["model"].as_str() {
-                    Some(model) if prompt["stream"] == true => {
-                        content_type = "text/event-stream; charset=utf-8";
-                        match model {
-                            "sonnet" => concat!(
-                                "data: {\"progress\": \"Running query 1\"}\n\n",
-                                "data: {\"answer\": \"Streamed\", \"query_ids\": []}\n\n",
-                            ),
-                            "opus" => concat!(
-                                "data: {\"progress\": \"Asking the model\"}\n\n",
-                                "data: {\"code\": \"model_unavailable\"}\n\n",
-                            ),
-                            "broken" => "data: {\"error\": \"internal detail\"}\n\n",
-                            _ => "data: {\"progress\": \"Running query 1\"}\n\n",
-                        }
+                    Some("sonnet") => server_sent(&example_events()),
+                    Some("chart") => {
+                        let mut events = example_events();
+                        events.insert(
+                            1,
+                            serde_json::json!({"event": "chart", "data": {"rows": []}}),
+                        );
+                        server_sent(&events)
                     }
-                    Some("sonnet") => r#"{"answer":"Selected Sonnet","query_ids":[]}"#,
-                    Some("unknown") => r#"{"code":"unsupported_model"}"#,
-                    Some("opus") => r#"{"code":"model_unavailable"}"#,
-                    _ => r#"{"answer":"Fixture answer","query_ids":[]}"#,
+                    Some("opus") => progress.to_owned() + &failure("model_unavailable"),
+                    Some("unknown") => failure("unsupported_model"),
+                    Some("broken") => failure("tug_failed"),
+                    Some(_) => progress.to_owned(),
+                    None => concat!(
+                        "event: delta\ndata: {\"text\": \"Fixture answer\"}\n\n",
+                        "event: done\ndata: {\"query_ids\": []}\n\n",
+                    )
+                    .to_owned(),
                 };
                 HttpResponse::new(200.try_into().unwrap(), SdkBody::from(body))
             };
@@ -274,7 +257,12 @@ mod tests {
         let body = axum::body::to_bytes(response.into_body(), 1024)
             .await
             .unwrap();
-        assert_eq!(&body[..], br#"{"answer":"Selected Sonnet","query_ids":[]}"#);
+        let reply: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(reply["text"], example("delta", &["text"])["data"]["text"]);
+        assert_eq!(
+            reply["query_ids"],
+            example("done", &["query_ids"])["data"]["query_ids"]
+        );
         assert_eq!(
             send(Some(OTHER_USER_TOKEN), prompt).await.unwrap().status(),
             StatusCode::OK
@@ -297,44 +285,36 @@ mod tests {
             assert_eq!(send(Some(TOKEN), request).await.unwrap().status(), status);
         }
 
+        let streamed_examples = server_sent(&example_events());
+        let asking_the_model = "event: progress\ndata: {\"message\":\"Asking the model\"}\n\n";
         for (request, events) in [
             (
                 r#"{"prompt":"Test question","model":"sonnet","stream":true}"#,
-                concat!(
-                    "event: progress\ndata: {\"message\":\"Running query 1\"}\n\n",
-                    "event: answer\ndata: {\"answer\":\"Streamed\",\"query_ids\":[]}\n\n",
-                ),
+                streamed_examples.clone(),
             ),
             (
                 r#"{"prompt":"Test question","model":"opus","stream":true}"#,
-                concat!(
-                    "event: progress\ndata: {\"message\":\"Asking the model\"}\n\n",
-                    "event: error\ndata: {\"code\":\"model_unavailable\",\"message\":\"The selected model is unavailable. Choose another model\"}\n\n",
-                ),
+                asking_the_model.to_owned()
+                    + "event: error\ndata: {\"code\":\"model_unavailable\",\"message\":\"The selected model is unavailable. Choose another model\"}\n\n",
             ),
             (
                 r#"{"prompt":"Test question","model":"broken","stream":true}"#,
-                "event: error\ndata: {\"code\":\"upstream_error\",\"message\":\"Could not invoke Tug\"}\n\n",
+                "event: error\ndata: {\"code\":\"upstream_error\",\"message\":\"Could not invoke Tug\"}\n\n".to_owned(),
             ),
             (
                 r#"{"prompt":"Test question","model":"cut-off","stream":true}"#,
-                concat!(
-                    "event: progress\ndata: {\"message\":\"Running query 1\"}\n\n",
-                    "event: error\ndata: {\"code\":\"upstream_error\",\"message\":\"Tug response was interrupted\"}\n\n",
-                ),
+                asking_the_model.to_owned()
+                    + "event: error\ndata: {\"code\":\"upstream_error\",\"message\":\"Tug response was interrupted\"}\n\n",
             ),
             (
-                // A Tug that cannot stream yet replies with plain JSON.
-                r#"{"prompt":"Test question","stream":true}"#,
-                "event: answer\ndata: {\"answer\":\"Fixture answer\",\"query_ids\":[]}\n\n",
+                // Skips an event it does not know.
+                r#"{"prompt":"Test question","model":"chart","stream":true}"#,
+                streamed_examples.clone(),
             ),
             (
                 // Streams unless asked not to.
                 r#"{"prompt":"Test question","model":"sonnet"}"#,
-                concat!(
-                    "event: progress\ndata: {\"message\":\"Running query 1\"}\n\n",
-                    "event: answer\ndata: {\"answer\":\"Streamed\",\"query_ids\":[]}\n\n",
-                ),
+                streamed_examples,
             ),
         ] {
             let response = send(Some(TOKEN), request).await.unwrap();

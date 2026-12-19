@@ -1,0 +1,143 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stream-lines:conversation:reply-events:v1",
+  "title": "Reply Event",
+  "description": "One event of a streamed reply. Tug sends these to Brook, and Brook sends them to Bridge. On the wire each is a server-sent event: `event:` with its name, then `data:` with its data as one line of JSON. A reply is any number of `progress` and `delta` events, then one `done`, or an `error` that ends it. Readers skip events they don't know, so a new event does not break older readers.",
+  "type": "object",
+  "required": ["event", "data"],
+  "oneOf": [
+    {
+      "properties": {
+        "event": { "const": "progress" },
+        "data": { "$ref": "#/$defs/progress" }
+      }
+    },
+    {
+      "properties": {
+        "event": { "const": "delta" },
+        "data": { "$ref": "#/$defs/delta" }
+      }
+    },
+    {
+      "properties": {
+        "event": { "const": "done" },
+        "data": { "$ref": "#/$defs/done" }
+      }
+    },
+    {
+      "properties": {
+        "event": { "const": "error" },
+        "data": { "$ref": "#/$defs/error" }
+      }
+    }
+  ],
+  "examples": [
+    { "event": "progress", "data": { "message": "Running query 1" } },
+    {
+      "event": "delta",
+      "data": { "text": "Apple's shares rose **4.2%** in November 2026." }
+    },
+    {
+      "event": "done",
+      "data": { "query_ids": ["6f1c2a9e-3b7d-4c51-9a0e-2d8f4b6c1e73"] }
+    },
+    {
+      "event": "done",
+      "data": {
+        "query_ids": [],
+        "stop_reason": "end_turn",
+        "usage": { "input_tokens": 412, "output_tokens": 96 }
+      }
+    },
+    { "event": "error", "data": { "code": "busy", "message": "Tug is busy" } }
+  ],
+  "$defs": {
+    "progress": {
+      "description": "A status line while the answer is worked on. It is not part of the answer.",
+      "type": "object",
+      "properties": { "message": { "type": "string", "minLength": 1 } },
+      "required": ["message"],
+      "additionalProperties": false
+    },
+    "delta": {
+      "description": "A piece of the answer, in Markdown. The pieces joined in order make the answer.",
+      "type": "object",
+      "properties": { "text": { "type": "string" } },
+      "required": ["text"],
+      "additionalProperties": false
+    },
+    "done": {
+      "description": "The answer is complete.",
+      "type": "object",
+      "properties": {
+        "query_ids": { "$ref": "#/$defs/queryIds" },
+        "stop_reason": { "$ref": "#/$defs/stopReason" },
+        "usage": { "$ref": "#/$defs/usage" }
+      },
+      "required": ["query_ids"],
+      "additionalProperties": false
+    },
+    "error": {
+      "description": "The reply failed, and ends here.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "^[a-z]+(_[a-z]+)*$",
+          "description": "What failed, for code to act on."
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What failed, for people to read."
+        }
+      },
+      "required": ["code", "message"],
+      "additionalProperties": false
+    },
+    "reply": {
+      "description": "The whole reply as one JSON object, for a request with `stream: false`: the `delta` texts joined, plus the fields of `done`.",
+      "type": "object",
+      "properties": {
+        "text": { "type": "string" },
+        "query_ids": { "$ref": "#/$defs/queryIds" },
+        "stop_reason": { "$ref": "#/$defs/stopReason" },
+        "usage": { "$ref": "#/$defs/usage" }
+      },
+      "required": ["text", "query_ids"],
+      "additionalProperties": false,
+      "examples": [
+        {
+          "text": "Apple's shares rose **4.2%** in November 2026.",
+          "query_ids": ["6f1c2a9e-3b7d-4c51-9a0e-2d8f4b6c1e73"]
+        },
+        {
+          "text": "Hello! How can I help?",
+          "query_ids": [],
+          "stop_reason": "end_turn",
+          "usage": { "input_tokens": 412, "output_tokens": 96 }
+        }
+      ]
+    },
+    "queryIds": {
+      "description": "The Athena queries the answer is based on. Empty when no query was used.",
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "stopReason": {
+      "description": "Why the model stopped, as Bedrock names it, such as end_turn or max_tokens.",
+      "type": "string",
+      "pattern": "^[a-z]+(_[a-z]+)*$"
+    },
+    "usage": {
+      "description": "The tokens the model read and wrote for this answer.",
+      "type": "object",
+      "properties": {
+        "input_tokens": { "type": "integer", "minimum": 0 },
+        "output_tokens": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["input_tokens", "output_tokens"],
+      "additionalProperties": false
+    }
+  }
+}

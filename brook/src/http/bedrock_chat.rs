@@ -1,23 +1,19 @@
 use axum::{
     Extension, Json, Router,
     extract::{State, rejection::JsonRejection},
-    http::{HeaderValue, header},
-    response::{
-        IntoResponse, Response, Sse,
-        sse::{Event, KeepAlive},
-    },
+    response::Response,
     routing::post,
 };
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use crate::{
     app_error::AppError,
     auth::AuthenticatedUser,
-    clients::bedrock::{BedrockChat, BedrockChatEvent, ChatMessage, ChatRole, ChatStream, Usage},
+    clients::bedrock::{BedrockChat, ChatMessage, ChatRole},
     conversation::CONVERSATION,
 };
 
-use super::error_response::HttpError;
+use super::{error_response::HttpError, replies::Replies};
 
 pub(super) fn router(chat: BedrockChat) -> Router {
     Router::new()
@@ -30,25 +26,6 @@ pub(super) fn router(chat: BedrockChat) -> Router {
 struct ChatRequest {
     messages: Vec<ChatMessage>,
     stream: Option<bool>,
-}
-
-#[derive(Serialize)]
-struct TextDelta<'a> {
-    text: &'a str,
-}
-
-#[derive(Serialize)]
-struct Completion {
-    stop_reason: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    usage: Option<Usage>,
-}
-
-#[derive(Serialize)]
-struct BufferedReply {
-    text: String,
-    #[serde(flatten)]
-    completion: Completion,
 }
 
 async fn reply(
@@ -65,15 +42,7 @@ async fn reply(
         .start_stream(&user, request.messages)
         .await
         .map_err(AppError::from)?;
-    let mut response = if stream_response {
-        sse_reply(stream)
-    } else {
-        json_reply(stream).await?
-    };
-    response
-        .headers_mut()
-        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    Ok(response)
+    Replies::Chat(stream).respond(stream_response).await
 }
 
 fn validate_messages(messages: &[ChatMessage]) -> Result<(), AppError> {
@@ -113,53 +82,6 @@ fn validate_messages(messages: &[ChatMessage]) -> Result<(), AppError> {
         });
     }
     Ok(())
-}
-
-fn sse_reply(mut stream: ChatStream) -> Response {
-    let events = async_stream::stream! {
-        loop {
-            match stream.next_event().await.map_err(AppError::from) {
-                Ok(BedrockChatEvent::Delta(text)) => {
-                    yield Event::default().event("delta").json_data(TextDelta { text: &text });
-                }
-                Ok(BedrockChatEvent::Done(reason, usage)) => {
-                    let completion = Completion { stop_reason: reason, usage };
-                    yield Event::default().event("done").json_data(completion);
-                    break;
-                }
-                Err(error) => {
-                    yield Event::default().event("error").json_data(HttpError::from(error).into_payload());
-                    break;
-                }
-            }
-        }
-    };
-    Sse::new(events)
-        .keep_alive(
-            KeepAlive::new()
-                .interval(CONVERSATION.stream_keepalive())
-                .text("keepalive"),
-        )
-        .into_response()
-}
-
-async fn json_reply(mut stream: ChatStream) -> Result<Response, HttpError> {
-    let mut text = String::new();
-    loop {
-        match stream.next_event().await.map_err(AppError::from)? {
-            BedrockChatEvent::Delta(delta) => text.push_str(&delta),
-            BedrockChatEvent::Done(reason, usage) => {
-                return Ok(Json(BufferedReply {
-                    text,
-                    completion: Completion {
-                        stop_reason: reason,
-                        usage,
-                    },
-                })
-                .into_response());
-            }
-        }
-    }
 }
 
 #[cfg(test)]
@@ -249,36 +171,5 @@ mod tests {
             let error = validate_messages(&request.messages).unwrap_err();
             assert_eq!(error.details().0, code);
         }
-    }
-
-    #[test]
-    fn preserves_completion_and_buffered_reply_shapes() {
-        let completion = Completion {
-            stop_reason: "end_turn".to_owned(),
-            usage: Some(Usage {
-                input_tokens: 20,
-                output_tokens: 10,
-            }),
-        };
-        assert_eq!(
-            serde_json::to_value(&completion).unwrap(),
-            json!({"stop_reason": "end_turn", "usage": {"input_tokens": 20, "output_tokens": 10}}),
-        );
-        assert_eq!(
-            serde_json::to_value(BufferedReply {
-                text: "answer".to_owned(),
-                completion,
-            })
-            .unwrap(),
-            json!({"text": "answer", "stop_reason": "end_turn", "usage": {"input_tokens": 20, "output_tokens": 10}}),
-        );
-        assert_eq!(
-            serde_json::to_value(Completion {
-                stop_reason: "end_turn".to_owned(),
-                usage: None,
-            })
-            .unwrap(),
-            json!({"stop_reason": "end_turn"}),
-        );
     }
 }

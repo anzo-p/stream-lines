@@ -31,7 +31,7 @@ curl -N http://127.0.0.1:8081/invocations \
   --data '{"stream":true,"prompt":"Which companies drove the index this month?"}'
 ```
 
-`"stream": true` shows each step as it happens. Without it you get one JSON reply at the end.
+`"stream": true` shows each step as it happens. Without it you get one JSON reply at the end. Both are described in [reply-events.v1.schema.json](../protocol/json-schema/reply-events.v1.schema.json).
 
 ## Call it on AWS
 

@@ -4,6 +4,7 @@ mod clients;
 mod config;
 mod conversation;
 mod http;
+mod reply_events;
 
 use std::io::{IsTerminal, stdout};
 
