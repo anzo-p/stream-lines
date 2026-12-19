@@ -82,13 +82,26 @@
 						</span>
 						<button
 							type="button"
+							aria-label="Sign out"
+							title="Sign out"
 							onclick={() => {
 								desk.forgetAll();
 								void signOut();
 							}}
-							class="shrink-0 rounded-lg px-2 py-1 text-zinc-500 hover:bg-zinc-200 dark:hover:bg-zinc-800"
+							class="shrink-0 rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-200 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
 						>
-							Sign out
+							<svg
+								viewBox="0 0 24 24"
+								class="size-5"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="2"
+								stroke-linecap="round"
+								stroke-linejoin="round"
+								aria-hidden="true"
+							>
+								<path d="M9 20H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h3M16 16l4-4-4-4M20 12H10" />
+							</svg>
 						</button>
 					</div>
 				{:else}
