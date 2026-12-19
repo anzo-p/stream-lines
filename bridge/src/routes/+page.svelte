@@ -5,11 +5,20 @@
 	import Thread from '#lib/components/Thread.svelte';
 	import { chatModel } from '#lib/conversation.ts';
 	import { conversations, type Mode } from '#lib/conversations.svelte.ts';
-	import { resumeSession, session, signIn, signOut } from '#lib/session.svelte.ts';
+	import {
+		isReplyFromSignIn,
+		resumeSession,
+		session,
+		signIn,
+		signOut
+	} from '#lib/session.svelte.ts';
 	import { pickStarters } from '#lib/starters.ts';
-	import { replaceState } from '$app/navigation';
+	import { goto, replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { onMount } from 'svelte';
+	import { page } from '$app/state';
+	import { onMount, untrack } from 'svelte';
+
+	const conversationInAddress = 'c';
 
 	const externalLinks = [
 		{
@@ -46,9 +55,28 @@
 	let starters = $state(pickStarters());
 
 	onMount(() => {
-		const replyFromSignIn = new URLSearchParams(location.search);
-		if (replyFromSignIn.size > 0) void replaceState(resolve('/'), {});
-		void resumeSession(replyFromSignIn);
+		const query = new URLSearchParams(location.search);
+		if (isReplyFromSignIn(query)) void replaceState(resolve('/'), {});
+		void resumeSession(query);
+	});
+
+	$effect(() => {
+		const addressed = page.url.searchParams.get(conversationInAddress);
+		untrack(() => conversations.open(addressed));
+	});
+
+	$effect(() => {
+		const open = conversations.activeId;
+		untrack(() => {
+			const addressed = page.url.searchParams.get(conversationInAddress);
+			if (open === addressed) return;
+			const addressPointsNowhere =
+				addressed !== null && !conversations.all.some(({ id }) => id === addressed);
+			void goto(resolve(open ? `/?${conversationInAddress}=${open}` : '/'), {
+				replace: addressPointsNowhere,
+				reset: false
+			});
+		});
 	});
 
 	function send(prompt: string): boolean {

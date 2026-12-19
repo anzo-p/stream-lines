@@ -31,10 +31,13 @@ export async function signIn() {
 	);
 }
 
+export function isReplyFromSignIn(query: URLSearchParams): boolean {
+	return query.has('code') || query.has('error');
+}
+
 export async function resumeSession(replyFromSignIn: URLSearchParams) {
 	try {
-		if (replyFromSignIn.has('code') || replyFromSignIn.has('error'))
-			await finishSignIn(replyFromSignIn);
+		if (isReplyFromSignIn(replyFromSignIn)) await finishSignIn(replyFromSignIn);
 		else if (localStorage.getItem(refreshTokenKey)) await refresh();
 	} finally {
 		session.resuming = false;

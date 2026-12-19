@@ -192,6 +192,12 @@ describe('conversations', () => {
 		]);
 
 		await conversations.retry(3);
+		const openId = conversations.activeId;
+
+		conversations.open('no-such-conversation');
+		expect(conversations.active).toBeNull();
+		conversations.open(openId);
+		expect(conversations.active?.id).toBe(openId);
 
 		expect(branchesAt(conversations.active!, 2)).toEqual({ shownBranchIndex: 2, branchCount: 3 });
 		expect(

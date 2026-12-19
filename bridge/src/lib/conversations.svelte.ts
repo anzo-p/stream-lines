@@ -75,8 +75,8 @@ class Conversations {
 		this.activeId = null;
 	}
 
-	open(id: string) {
-		this.activeId = id;
+	open(id: string | null) {
+		this.activeId = this.all.some((conversation) => conversation.id === id) ? id : null;
 	}
 
 	remove(id: string) {
