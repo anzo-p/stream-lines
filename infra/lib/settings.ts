@@ -52,7 +52,6 @@ export type ServicesSettings = {
   narwhalModelsRunsPath: string;
   narwhalTrainingDataPath: string;
   ripplesFlinkBucketName: string;
-  tug: TugSettings;
 };
 
 export type TugSettings = {
@@ -70,6 +69,7 @@ export type Settings = {
   lake: LakeSettings;
   region: string;
   services: ServicesSettings;
+  tug: TugSettings;
 };
 
 class EnvironmentReader {
@@ -186,13 +186,13 @@ export function readSettings(environment: NodeJS.ProcessEnv = process.env): Sett
       narwhalModelsLatestPath: read.required('NARWHAL_MODELS_LATEST_PATH'),
       narwhalModelsRunsPath: read.required('NARWHAL_MODELS_RUNS_PATH'),
       narwhalTrainingDataPath: read.required('NARWHAL_TRAINING_DATA_PATH'),
-      ripplesFlinkBucketName: read.required('S3_RIPPLES_BUCKET'),
-      tug: {
-        maxModelTurns: read.withDefault('TUG_MAX_MODEL_TURNS', '20'),
-        maxPythonSessions: read.withDefault('TUG_MAX_PYTHON_SESSIONS', '4'),
-        maxQueryAttempts: read.withDefault('TUG_MAX_QUERY_ATTEMPTS', '12'),
-        promptInjectionThreshold: read.withDefault('TUG_PROMPT_INJECTION_THRESHOLD', '0.6')
-      }
+      ripplesFlinkBucketName: read.required('S3_RIPPLES_BUCKET')
+    },
+    tug: {
+      maxModelTurns: read.withDefault('TUG_MAX_MODEL_TURNS', '20'),
+      maxPythonSessions: read.withDefault('TUG_MAX_PYTHON_SESSIONS', '4'),
+      maxQueryAttempts: read.withDefault('TUG_MAX_QUERY_ATTEMPTS', '12'),
+      promptInjectionThreshold: read.withDefault('TUG_PROMPT_INJECTION_THRESHOLD', '0.6')
     }
   };
 

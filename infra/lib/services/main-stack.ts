@@ -15,7 +15,6 @@ import { KinesisStreamsStack } from './kinesis-stack';
 import { NarwhalStack } from './narwhal-stack';
 import { NatGatewayStack } from './nat-gateway-stack';
 import { RipplesStack } from './ripples-stack';
-import { TugStack } from './tug-stack';
 import { LakeStack } from '../lake/main-stack';
 import { ServicesSettings } from '../settings';
 
@@ -209,17 +208,6 @@ export class ServicesStack extends cdk.Stack {
       lake,
       securityGroup: beaconsSg
     });
-
-    const tug = new TugStack(this, 'TugStack', {
-      appBucket,
-      parquetPrefix: lake.parquetPrefix,
-      databaseName: lake.databaseName,
-      allProtocolDatasetsGlueTables: lake.allProtocolDatasetsGlueTables,
-      settings: settings.tug,
-      workgroupName: lake.workgroupName
-    });
-
-    new cdk.CfnOutput(this, 'TugRuntimeArn', { value: tug.runtimeArn });
 
     if (!autoTeardownDenied) {
       new AutoTeardownStack(this, 'AutoTeardownStack', {

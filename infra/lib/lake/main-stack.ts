@@ -12,6 +12,7 @@ export type LakeStackProps = cdk.StackProps & {
 };
 
 export class LakeStack extends cdk.Stack {
+  readonly appBucketName: string;
   readonly parquetPrefix: string;
   readonly databaseName: string;
   readonly manifestPublisherPolicyArn: string;
@@ -30,6 +31,7 @@ export class LakeStack extends cdk.Stack {
       throw new Error('PARQUET_PATH must be a relative S3 prefix with nonempty path components');
     }
 
+    this.appBucketName = appBucketName;
     this.parquetPrefix = prefix;
 
     const databaseName = 'stream_lines_market_data';

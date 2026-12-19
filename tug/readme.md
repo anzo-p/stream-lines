@@ -37,7 +37,7 @@ curl -N http://127.0.0.1:8081/invocations \
 
 ```bash
 export TUG_RUNTIME_ARN="$(aws cloudformation describe-stacks \
-  --region eu-north-1 --stack-name StreamLines-Services \
+  --region eu-north-1 --stack-name StreamLines-Experience \
   --query 'Stacks[0].Outputs[?OutputKey==`TugRuntimeArn`].OutputValue' --output text)"
 
 aws bedrock-agentcore invoke-agent-runtime \

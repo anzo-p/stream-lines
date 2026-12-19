@@ -50,7 +50,9 @@ const experience = new ExperienceStack(app, 'StreamLines-Experience', {
   env,
   crossRegionReferences: true,
   edge,
-  settings: settings.brook
+  lake,
+  settings: settings.brook,
+  tugSettings: settings.tug
 });
 experience.addDependency(mail, 'Cognito sends sign-in codes from the domain that Mail verifies in SES');
 

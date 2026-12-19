@@ -6,11 +6,11 @@ import * as iam from 'aws-cdk-lib/aws-iam';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as logs from 'aws-cdk-lib/aws-logs';
 import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
-import { tugRuntimeArnParameterName, tugRuntimeName } from '../services/tug-stack';
 import { patienceSeconds } from '../conversation';
 import { imageTagFromContext } from '../image-tag';
 import { BrookSettings } from '../settings';
 import { TokenIssuer } from './auth';
+import { tugRuntimeArnParameterName, tugRuntimeName } from './tug';
 
 const functionTimeout = cdk.Duration.seconds(patienceSeconds('brookLambda'));
 const maxConcurrentRequests = 5; // Enforced by rate limit
