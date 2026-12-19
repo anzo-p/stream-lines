@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { conversations } from '#lib/conversations.svelte.ts';
+	import { resolve } from '$app/paths';
 
 	/** account: the bottom of the sidebar, for the token now and the user's account later. */
 	let { onpick, account }: { onpick: () => void; account: Snippet } = $props();
@@ -8,34 +9,28 @@
 </script>
 
 <nav class="flex h-full flex-col gap-2 p-3" aria-label="Conversations">
-	<button
-		type="button"
-		onclick={() => {
-			conversations.startNew();
-			onpick();
-		}}
+	<a
+		href={resolve('/')}
+		onclick={onpick}
 		class="flex items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium hover:bg-zinc-200 dark:hover:bg-zinc-800"
 	>
 		<svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2">
 			<path d="M12 5v14M5 12h14" stroke-linecap="round" />
 		</svg>
 		New chat
-	</button>
+	</a>
 
 	<ul class="flex-1 space-y-0.5 overflow-y-auto">
 		{#each newest as conversation (conversation.id)}
 			<li class="group relative">
-				<button
-					type="button"
-					onclick={() => {
-						conversations.open(conversation.id);
-						onpick();
-					}}
+				<a
+					href={resolve('/conversations/[id]', { id: conversation.id })}
+					onclick={onpick}
 					aria-current={conversation.id === conversations.activeId ? 'page' : undefined}
-					class="w-full truncate rounded-lg px-3 py-2 pr-8 text-left text-sm hover:bg-zinc-200 aria-[current=page]:bg-zinc-200 dark:hover:bg-zinc-800 dark:aria-[current=page]:bg-zinc-800"
+					class="block w-full truncate rounded-lg px-3 py-2 pr-8 text-left text-sm hover:bg-zinc-200 aria-[current=page]:bg-zinc-200 dark:hover:bg-zinc-800 dark:aria-[current=page]:bg-zinc-800"
 				>
 					{conversation.title}
-				</button>
+				</a>
 				<button
 					type="button"
 					onclick={() => conversations.remove(conversation.id)}

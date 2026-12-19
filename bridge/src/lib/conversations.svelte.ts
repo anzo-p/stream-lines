@@ -58,6 +58,10 @@ class Conversations {
 		return this.all.find((conversation) => conversation.id === this.activeId) ?? null;
 	}
 
+	get mode(): Mode {
+		return this.active ? this.active.mode : this.newMode;
+	}
+
 	get tugModel(): string | undefined {
 		return this.active ? this.active.tugModel : this.newTugModel;
 	}
@@ -69,10 +73,6 @@ class Conversations {
 		} else {
 			this.newTugModel = tugModel;
 		}
-	}
-
-	startNew() {
-		this.activeId = null;
 	}
 
 	open(id: string | null) {
