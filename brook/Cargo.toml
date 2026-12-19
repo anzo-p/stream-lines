@@ -9,10 +9,10 @@ anyhow = "1"
 async-stream = "0.3"
 aws-config = "1"
 aws-lc-rs = "1"
-aws-sdk-bedrockagentcore = "1"
-aws-sdk-bedrockruntime = "1"
-aws-sdk-secretsmanager = "1"
-aws-sdk-ssm = "1"
+aws-sdk-bedrockagentcore = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-bedrockruntime = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-secretsmanager = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-ssm = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio"] }
 axum = "0.8"
 hex = "0.4"
 jsonwebtoken = { version = "12", features = ["aws_lc_rs"] }

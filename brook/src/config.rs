@@ -3,6 +3,7 @@ use std::{env, fs, net::SocketAddr};
 use anyhow::{Context, Result, anyhow, ensure};
 use aws_config::SdkConfig;
 use aws_lc_rs::{hmac, rand::SystemRandom};
+use axum::http::HeaderName;
 
 use crate::clients::tug::TugRuntime;
 
@@ -13,13 +14,20 @@ pub(crate) struct Config {
     pub(crate) region: String,
     pub(crate) tokens: TokenSettings,
     pub(crate) tug: Option<TugSettings>,
-    pub(crate) origin_token: Option<String>,
+    pub(crate) origin_token: Option<OriginToken>,
 }
 
 pub(crate) struct TokenSettings {
     pub(crate) issuer: String,
     pub(crate) client_id: String,
+    pub(crate) scope: String,
     pub(crate) local_public_key: Option<Vec<u8>>,
+}
+
+/// The token that CloudFront adds to each request, so that Brook refuses calls that bypass it.
+pub(crate) struct OriginToken {
+    pub(crate) header: HeaderName,
+    pub(crate) value: String,
 }
 
 pub(crate) struct TugSettings {
@@ -42,6 +50,7 @@ impl Config {
         let tokens = TokenSettings {
             issuer: required_env("BROOK_JWT_ISSUER")?,
             client_id: required_env("BROOK_JWT_CLIENT_ID")?,
+            scope: required_env("BROOK_JWT_SCOPE")?,
             local_public_key: local_jwt_public_key(on_lambda)?,
         };
         let tug = match tug_runtime(aws)? {
@@ -112,19 +121,21 @@ async fn tug_session_key(aws: &SdkConfig, on_lambda: bool) -> Result<hmac::Key> 
     Ok(hmac::Key::new(hmac::HMAC_SHA256, &key))
 }
 
-/// The token that CloudFront adds to each request, so that Brook refuses calls that bypass it.
 /// Required on Lambda, where Brook is public. Optional elsewhere, such as on your computer.
-async fn origin_token(aws: &SdkConfig, on_lambda: bool) -> Result<Option<String>> {
+async fn origin_token(aws: &SdkConfig, on_lambda: bool) -> Result<Option<OriginToken>> {
     let Some(secret_id) = optional_env("BROOK_ORIGIN_TOKEN_SECRET")? else {
         ensure!(!on_lambda, "set BROOK_ORIGIN_TOKEN_SECRET on Lambda");
         return Ok(None);
     };
-    let token = secret_text(aws, &secret_id).await?;
+    let header = required_env("BROOK_ORIGIN_TOKEN_HEADER")?
+        .parse()
+        .context("BROOK_ORIGIN_TOKEN_HEADER must be a header name")?;
+    let value = secret_text(aws, &secret_id).await?;
     ensure!(
-        token.len() >= 32,
+        value.len() >= 32,
         "the origin token must be at least 32 characters"
     );
-    Ok(Some(token))
+    Ok(Some(OriginToken { header, value }))
 }
 
 /// Errors name the secret, never its value.

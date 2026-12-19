@@ -12,7 +12,7 @@ import { TokenIssuer } from './auth';
 import { tugRuntimeArnParameterName, tugRuntimeName } from './tug';
 
 const functionTimeout = cdk.Duration.seconds(patienceSeconds('brookLambda'));
-const maxConcurrentRequests = 5; // Enforced by rate limit
+const maxConcurrentRequestsForAllUsers = 20;
 const originTokenHeader = 'x-origin-verify';
 
 const refuseBeforeLambdaWithoutToken = `
@@ -71,14 +71,16 @@ export function addBrook(stack: cdk.Stack, { tokens }: BrookProps): cloudfront.B
       AWS_LWA_READINESS_CHECK_PATH: '/healthz',
       BROOK_JWT_CLIENT_ID: tokens.clientId,
       BROOK_JWT_ISSUER: tokens.issuer,
+      BROOK_JWT_SCOPE: tokens.scope,
       BROOK_LISTEN_ADDR: '127.0.0.1:8080',
+      BROOK_ORIGIN_TOKEN_HEADER: originTokenHeader,
       BROOK_ORIGIN_TOKEN_SECRET: originToken.secretArn,
       BROOK_TUG_SESSION_KEY_SECRET: tugSessionKey.secretArn,
       TUG_RUNTIME_ARN_PARAMETER: tugRuntimeArnParameterName
     },
     logGroup,
     memorySize: 256,
-    reservedConcurrentExecutions: maxConcurrentRequests,
+    reservedConcurrentExecutions: maxConcurrentRequestsForAllUsers,
     timeout: functionTimeout
   });
 

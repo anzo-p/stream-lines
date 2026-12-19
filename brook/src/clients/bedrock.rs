@@ -1,4 +1,4 @@
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use aws_sdk_bedrockruntime::{
     Client,
@@ -13,12 +13,7 @@ use serde::{Deserialize, Serialize};
 use tokio::time::{Instant, timeout, timeout_at};
 use tracing::{info, warn};
 
-use crate::auth::AuthenticatedUser;
-
-const MAX_OUTPUT_TOKENS: i32 = 1024;
-const START_TIMEOUT: Duration = Duration::from_secs(30);
-const STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
-const MAX_STREAM_TIME: Duration = Duration::from_secs(300);
+use crate::{auth::AuthenticatedUser, conversation::CONVERSATION};
 
 // The protocol of Bedrock ConverseStream API is entirely defined by AWS
 #[derive(Clone)]
@@ -49,7 +44,7 @@ impl BedrockChat {
             upstream,
             user: user.subject.clone(),
             started,
-            deadline: Instant::now() + MAX_STREAM_TIME,
+            deadline: Instant::now() + CONVERSATION.chat_stream_patience(),
             stop_reason: None,
             usage: None,
         })
@@ -63,10 +58,10 @@ impl BedrockChat {
             .set_messages(Some(into_bedrock_messages(messages)?))
             .inference_config(
                 InferenceConfiguration::builder()
-                    .max_tokens(MAX_OUTPUT_TOKENS)
+                    .max_tokens(CONVERSATION.chat_model.max_tokens)
                     .build(),
             );
-        timeout(START_TIMEOUT, request.send())
+        timeout(CONVERSATION.chat_start_patience(), request.send())
             .await
             .map_err(|_| ChatStreamError::OpenTimeout)?
             .map_err(|error| ChatStreamError::OpenFailed(aws_error_code(&error)))
@@ -148,7 +143,9 @@ impl ChatStream {
 
     async fn read_event(&mut self) -> Result<BedrockChatEvent, ChatStreamError> {
         loop {
-            let poll_deadline = self.deadline.min(Instant::now() + STREAM_IDLE_TIMEOUT);
+            let poll_deadline = self
+                .deadline
+                .min(Instant::now() + CONVERSATION.chat_pause_patience());
             match timeout_at(poll_deadline, self.upstream.stream.recv()).await {
                 Ok(Ok(Some(ConverseStreamOutput::ContentBlockDelta(event)))) => {
                     if let Some(ContentBlockDelta::Text(text)) = event.delta {

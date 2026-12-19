@@ -116,8 +116,6 @@ fn validate_messages(messages: &[ChatMessage]) -> Result<(), AppError> {
 }
 
 fn sse_reply(mut stream: ChatStream) -> Response {
-    // Poll upstream as the client consumes the response. The stream owns its
-    // concurrency permit until the response ends or the client disconnects.
     let events = async_stream::stream! {
         loop {
             match stream.next_event().await.map_err(AppError::from) {

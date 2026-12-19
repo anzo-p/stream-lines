@@ -18,6 +18,7 @@ export AWS_REGION=eu-north-1
 export BROOK_JWT_PUBLIC_KEY_FILE="$AUTH/public-key.pem"
 export BROOK_JWT_ISSUER=https://brook.local
 export BROOK_JWT_CLIENT_ID=brook-local
+export BROOK_JWT_SCOPE=brook/chat
 export TUG_RUNTIME_ARN="$(aws cloudformation describe-stacks \
   --stack-name StreamLines-Experience \
   --query 'Stacks[0].Outputs[?OutputKey==`TugRuntimeArn`].OutputValue' \
