@@ -15,13 +15,7 @@ The AWS CDK stacks that run StreamLines.
 | StreamLines‑Experience | yes | not really | The public face of the app, where [Brook](../brook/README.md) sits on Lambda behind CloudFront and uses [Bridge](../bridge/README.md) as gateway to Tug in backend. |
 | StreamLines‑Budget | if budget alerts desired | no | Emails you when the month's costs pass notification limits that you can set, see lib/settings for `BUDGET_ALERTS_USD`. |
 
-### Notes
-
-- StreamLines-Services first deploys -Infra, and -Parthenon too, but doesnt tear them down.
-
-- StreamLines-Experience first deploys -Mail and waits for its completion, and then -Edge too.
-
-- Data lives outside the stacks: on the InfluxDB drive, in S3 and in DynamoDB. It survives when the stacks are removed.
+Data lives outside the stacks: on the InfluxDB drive, in S3 and in DynamoDB. It survives when the stacks are removed.
 
 ## Deploy
 
@@ -57,7 +51,7 @@ The deploy also creates or updates StreamLines-Parthenon.
 |------------------|------------------------------------------------------------------------------------------------|
 | `slim`           | Historical data only: Gather as a scheduled task, Currents, Narwhal, Floorist, Beacons and Tug |
 | `budget`         | Also real-time data: Ingest, Ripples and Kinesis. Gather runs all the time                     |
-| `core` (default) | The same as `budget`, but Gather and Currents don't use the cheaper Spot machines. Sometimes AWS has no spots available. |
+| `core` (default) | The same as `budget`, but Gather and Currents don't use the cheaper Spot machines.             |
 
 **The stack deletes itself every day at 17:00**, one hour after NYSE regular hours, to save money. Gather goes on from where it left off. To keep the stack, add `-c autoTeardown=false`, and remove it manually if needed:
 

@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import * as cdk from 'aws-cdk-lib';
 import * as athena from 'aws-cdk-lib/aws-athena';
 import * as glue from 'aws-cdk-lib/aws-glue';
@@ -7,54 +5,12 @@ import * as iam from 'aws-cdk-lib/aws-iam';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import { Construct } from 'constructs';
 import { ParthenonSettings } from '../settings';
-
-const protocolDirectory = join(__dirname, '../../../protocol/json-schema');
-
-/** The writers that may own a Glue table, by the owner value in datasets.json. */
-const glueTableOwners = ['beacons', 'floorist'] as const;
-export type GlueTableOwner = (typeof glueTableOwners)[number];
-
-type AthenaSection = { database: string; owner?: string; table: string };
-
-export type ProtocolGlueTable = { datasetId: string; name: string; owner: GlueTableOwner };
-
-/** The Glue table of each dataset in datasets.json that has an athena section, and the writer that creates it. */
-function protocolGlueTables(databaseName: string): ProtocolGlueTable[] {
-  const registry = JSON.parse(readFileSync(join(protocolDirectory, 'datasets.json'), 'utf8')) as {
-    datasets: Record<string, { athena?: AthenaSection }>;
-  };
-  const tables = Object.entries(registry.datasets).flatMap(([datasetId, { athena }]) => {
-    if (!athena) {
-      return [];
-    }
-    if (!/^[a-z0-9_]+$/.test(athena.table)) {
-      throw new Error(`athena.table ${athena.table} must use lowercase letters, digits and underscores`);
-    }
-    if (athena.database !== databaseName) {
-      throw new Error(`athena.database of ${datasetId} must be ${databaseName}, not ${athena.database}`);
-    }
-    const owner = glueTableOwners.find((known) => known === athena.owner);
-    if (!owner) {
-      throw new Error(
-        `athena.owner of ${datasetId} must be one of ${glueTableOwners.join(', ')}, not ${athena.owner ?? 'missing'}`
-      );
-    }
-    return [{ datasetId, name: athena.table, owner }];
-  });
-  if (tables.length === 0) {
-    throw new Error('datasets.json has no dataset with an athena section');
-  }
-  return tables;
-}
+import { ProtocolGlueTable, protocolGlueTables } from './schema-lookups';
 
 export type ParthenonStackProps = cdk.StackProps & {
   settings: ParthenonSettings;
 };
 
-/*
-  The Glue catalog and the Athena workgroup.
-  A stack of its own that stays up, so that the tables published into it survive when Services is removed.
-*/
 export class ParthenonStack extends cdk.Stack {
   readonly parquetPrefix: string;
   readonly databaseName: string;
@@ -62,6 +18,7 @@ export class ParthenonStack extends cdk.Stack {
   readonly workgroupName: string;
   readonly allProtocolDatasetsGlueTables: string[];
   private readonly glueTables: ProtocolGlueTable[];
+  private readonly ownersThatAskedForTables = new Set<string>();
 
   constructor(scope: Construct, id: string, props: ParthenonStackProps) {
     super(scope, id, props);
@@ -85,6 +42,7 @@ export class ParthenonStack extends cdk.Stack {
     });
 
     this.glueTables = protocolGlueTables(databaseName);
+    this.node.addValidation({ validate: () => this.tablesNoStackAskedFor() });
     const flooristTables = this.tablesOwnedBy('floorist').map(({ name }) => ({ name, archive: `${prefix}/${name}` }));
 
     const publisher = new iam.ManagedPolicy(this, 'ManifestPublisherPolicy', {
@@ -138,7 +96,18 @@ export class ParthenonStack extends cdk.Stack {
     new cdk.CfnOutput(this, 'ManifestPublisherPolicyArn', { value: this.manifestPublisherPolicyArn });
   }
 
-  tablesOwnedBy(owner: GlueTableOwner): ProtocolGlueTable[] {
-    return this.glueTables.filter((table) => table.owner === owner);
+  tablesOwnedBy(owner: string): ProtocolGlueTable[] {
+    const tables = this.glueTables.filter((table) => table.owner === owner);
+    if (tables.length === 0) {
+      throw new Error(`datasets.json has no athena table owned by ${owner}`);
+    }
+    this.ownersThatAskedForTables.add(owner);
+    return tables;
+  }
+
+  private tablesNoStackAskedFor(): string[] {
+    return this.glueTables
+      .filter(({ owner }) => !this.ownersThatAskedForTables.has(owner))
+      .map(({ datasetId, owner }) => `datasets.json gives ${datasetId} to ${owner}, but no stack writes for ${owner}`);
   }
 }
