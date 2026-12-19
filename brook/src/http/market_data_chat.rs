@@ -130,7 +130,7 @@ mod tests {
     use crate::{
         auth::tests::{OTHER_USER_TOKEN, REFRESHED_TOKEN, TOKEN, fixed_key},
         clients::{bedrock::BedrockChat, tug::TugRuntime},
-        http::router,
+        http::{ChatAccess, router},
     };
 
     use super::*;
@@ -232,7 +232,11 @@ mod tests {
             ),
             "fixture-model".into(),
         );
-        let app = router(bedrock, Some(tug), Arc::new(fixed_key()), None);
+        let access = ChatAccess {
+            authorizer: fixed_key(),
+            token_header: header::AUTHORIZATION,
+        };
+        let app = router(bedrock, Some(tug), access, None);
         let send = |token: Option<&str>, body: &'static str| {
             let mut request = axum::http::Request::post("/v1/market-data/chat")
                 .header(header::CONTENT_TYPE, "application/json");

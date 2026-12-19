@@ -5,10 +5,7 @@ mod config;
 mod conversation;
 mod http;
 
-use std::{
-    io::{IsTerminal, stdout},
-    sync::Arc,
-};
+use std::io::{IsTerminal, stdout};
 
 use anyhow::{Context, Result};
 use aws_sdk_bedrockagentcore::config::StalledStreamProtectionConfig;
@@ -21,6 +18,7 @@ use crate::{
     clients::{bedrock::BedrockChat, tug::MarketDataChat},
     config::Config,
     conversation::CONVERSATION,
+    http::ChatAccess,
 };
 
 #[tokio::main]
@@ -36,13 +34,17 @@ async fn main() -> Result<()> {
     let config = Config::read(&aws).await?;
 
     let tokens = config.tokens;
-    let authorizer = Arc::new(match tokens.local_public_key {
+    let authorizer = match tokens.local_public_key {
         Some(key) => Authorizer::with_key(&key, &tokens.issuer, tokens.client_id, tokens.scope)
             .context("load Brook's RSA verification key")?,
         None => {
             Authorizer::with_published_keys(&tokens.issuer, tokens.client_id, tokens.scope).await?
         }
-    });
+    };
+    let access = ChatAccess {
+        authorizer,
+        token_header: tokens.request_header,
+    };
     let chat = BedrockChat::new(
         aws_sdk_bedrockruntime::Client::new(&aws),
         CONVERSATION.chat_model.model_id.clone(),
@@ -74,7 +76,7 @@ async fn main() -> Result<()> {
         listener,
         chat,
         tug,
-        authorizer,
+        access,
         config.origin_token,
         shutdown_signal(),
     )

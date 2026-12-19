@@ -6,28 +6,27 @@ import * as iam from 'aws-cdk-lib/aws-iam';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as logs from 'aws-cdk-lib/aws-logs';
 import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
-import { bedrockChatModelId, patienceSeconds } from '../conversation';
-import { imageTagFromContext } from '../image-tag';
-import { TokenIssuer } from './auth';
-import { tugRuntimeArnParameterName, tugRuntimeName } from './tug';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { bedrockChatModelId, patienceSeconds } from '../../conversation';
+import { imageTagFromContext } from '../../image-tag';
+import { TokenIssuer } from '../auth';
+import { tugRuntimeArnParameterName, tugRuntimeName } from '../tug';
 
 const functionTimeout = cdk.Duration.seconds(patienceSeconds('brookLambda'));
 const maxConcurrentRequestsForAllUsers = 20;
 const originTokenHeader = 'x-origin-verify';
+const viewerTokenHeader = 'x-viewer-authorization';
 
-const refuseBeforeLambdaWithoutToken = `
-function handler(event) {
-  var authorization = event.request.headers.authorization;
-  if (authorization && /^Bearer +[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$/i.test(authorization.value)) {
-    return event.request;
-  }
-  return {
-    statusCode: 401,
-    statusDescription: 'Unauthorized',
-    headers: { 'content-type': { value: 'application/json' }, 'cache-control': { value: 'no-store' } },
-    body: { encoding: 'text', data: '{"code":"unauthorized","message":"Missing or invalid bearer token"}' }
-  };
-}`;
+const edgeGuardFile = join(__dirname, 'edge-guard.js');
+const viewerTokenHeaderPlaceholder = 'VIEWER_TOKEN_HEADER';
+
+function edgeGuardCode(): string {
+  const code = readFileSync(edgeGuardFile, 'utf8');
+  if (!code.includes(viewerTokenHeaderPlaceholder))
+    throw new Error(`${edgeGuardFile} must pass the token on in the ${viewerTokenHeaderPlaceholder} header`);
+  return code.split(viewerTokenHeaderPlaceholder).join(viewerTokenHeader);
+}
 
 interface BrookProps {
   tokens: TokenIssuer;
@@ -71,6 +70,7 @@ export function addBrook(stack: cdk.Stack, { tokens }: BrookProps): cloudfront.B
       AWS_LWA_READINESS_CHECK_PATH: '/healthz',
       BROOK_JWT_CLIENT_ID: tokens.clientId,
       BROOK_JWT_ISSUER: tokens.issuer,
+      BROOK_JWT_REQUEST_HEADER: viewerTokenHeader,
       BROOK_JWT_SCOPE: tokens.scope,
       BROOK_LISTEN_ADDR: '127.0.0.1:8080',
       BROOK_ORIGIN_TOKEN_HEADER: originTokenHeader,
@@ -116,8 +116,8 @@ export function addBrook(stack: cdk.Stack, { tokens }: BrookProps): cloudfront.B
       {
         eventType: cloudfront.FunctionEventType.VIEWER_REQUEST,
         function: new cloudfront.Function(stack, 'RefuseWithoutToken', {
-          code: cloudfront.FunctionCode.fromInline(refuseBeforeLambdaWithoutToken),
-          comment: 'Answers 401 to calls to Brook without a bearer token',
+          code: cloudfront.FunctionCode.fromInline(edgeGuardCode()),
+          comment: 'Refuses calls to Brook without a bearer token, and passes the token on',
           runtime: cloudfront.FunctionRuntime.JS_2_0
         })
       }

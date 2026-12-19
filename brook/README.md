@@ -19,6 +19,7 @@ export BROOK_JWT_PUBLIC_KEY_FILE="$AUTH/public-key.pem"
 export BROOK_JWT_ISSUER=https://brook.local
 export BROOK_JWT_CLIENT_ID=brook-local
 export BROOK_JWT_SCOPE=brook/chat
+export BROOK_JWT_REQUEST_HEADER=authorization
 export TUG_RUNTIME_ARN="$(aws cloudformation describe-stacks \
   --stack-name StreamLines-Experience \
   --query 'Stacks[0].Outputs[?OutputKey==`TugRuntimeArn`].OutputValue' \
@@ -61,6 +62,8 @@ Both stream by default. `"stream": false` gives one JSON reply instead.
 ## Ask the deployed Brook
 
 It takes only the tokens that you get by signing in to [Bridge](../bridge/README.md), so ask through Bridge. Without a key file, Brook checks tokens against the keys that `BROOK_JWT_ISSUER` publishes, as the deployed one does with Cognito's.
+
+CloudFront passes the token on to Brook in `x-viewer-authorization`.
 
 CloudFront drops a reply that takes over 60 seconds unless it is streamed. If Tug is not running, market data replies 503 `tug_offline`.
 
