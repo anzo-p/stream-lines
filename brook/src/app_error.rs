@@ -14,7 +14,7 @@ pub(crate) enum AppError {
         max_chars: usize,
     },
     Unauthorized,
-    InsufficientScope,
+    InsufficientScope(String),
     Busy(&'static str),
     Forbidden,
     TugNotConfigured,
@@ -52,7 +52,12 @@ impl AppError {
                 );
             }
             Self::Unauthorized => ("unauthorized", "Missing or invalid bearer token"),
-            Self::InsufficientScope => ("insufficient_scope", "The brook/chat scope is required"),
+            Self::InsufficientScope(scope) => {
+                return (
+                    "insufficient_scope",
+                    format!("The {scope} scope is required").into(),
+                );
+            }
             Self::Busy(message) => ("busy", message),
             Self::Forbidden => ("forbidden", "Forbidden"),
             Self::TugNotConfigured => ("tug_not_configured", "Market data is not available here"),
@@ -121,7 +126,7 @@ impl From<AuthError> for AppError {
     fn from(error: AuthError) -> Self {
         match error {
             AuthError::InvalidToken | AuthError::InvalidClaims => Self::Unauthorized,
-            AuthError::InsufficientScope => Self::InsufficientScope,
+            AuthError::InsufficientScope(scope) => Self::InsufficientScope(scope),
         }
     }
 }

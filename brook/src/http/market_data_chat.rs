@@ -128,10 +128,7 @@ mod tests {
     use tower::ServiceExt;
 
     use crate::{
-        auth::{
-            Authorizer,
-            tests::{CLIENT_ID, ISSUER, OTHER_USER_TOKEN, PUBLIC_KEY, REFRESHED_TOKEN, TOKEN},
-        },
+        auth::tests::{OTHER_USER_TOKEN, REFRESHED_TOKEN, TOKEN, fixed_key},
         clients::{bedrock::BedrockChat, tug::TugRuntime},
         http::router,
     };
@@ -235,8 +232,7 @@ mod tests {
             ),
             "fixture-model".into(),
         );
-        let authorizer = Authorizer::with_key(PUBLIC_KEY, ISSUER, CLIENT_ID.to_owned()).unwrap();
-        let app = router(bedrock, Some(tug), Arc::new(authorizer), None);
+        let app = router(bedrock, Some(tug), Arc::new(fixed_key()), None);
         let send = |token: Option<&str>, body: &'static str| {
             let mut request = axum::http::Request::post("/v1/market-data/chat")
                 .header(header::CONTENT_TYPE, "application/json");

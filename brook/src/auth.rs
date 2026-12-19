@@ -20,6 +20,7 @@ pub struct Authorizer {
     keys: SigningKeys,
     validation: Validation,
     client_id: String,
+    scope: String,
 }
 
 enum SigningKeys {
@@ -54,31 +55,46 @@ struct AccessClaims {
 pub(crate) enum AuthError {
     InvalidToken,
     InvalidClaims,
-    InsufficientScope,
+    InsufficientScope(String),
 }
 
 impl Authorizer {
-    pub fn with_key(public_key: &[u8], issuer: &str, client_id: String) -> Result<Self, Error> {
+    pub fn with_key(
+        public_key: &[u8],
+        issuer: &str,
+        client_id: String,
+        scope: String,
+    ) -> Result<Self, Error> {
         let key = DecodingKey::from_rsa_pem(public_key)?;
-        Ok(Self::new(SigningKeys::Fixed(key), issuer, client_id))
+        Ok(Self::new(SigningKeys::Fixed(key), issuer, client_id, scope))
     }
 
-    pub async fn with_published_keys(issuer: &str, client_id: String) -> anyhow::Result<Self> {
+    pub async fn with_published_keys(
+        issuer: &str,
+        client_id: String,
+        scope: String,
+    ) -> anyhow::Result<Self> {
         let url = format!("{}/.well-known/jwks.json", issuer.trim_end_matches('/'));
-        Self::with_keys_from(url, issuer, client_id, MIN_TIME_BETWEEN_KEY_FETCHES).await
+        Self::with_keys_from(url, issuer, client_id, scope, MIN_TIME_BETWEEN_KEY_FETCHES).await
     }
 
     async fn with_keys_from(
         url: String,
         issuer: &str,
         client_id: String,
+        scope: String,
         refetch_after: Duration,
     ) -> anyhow::Result<Self> {
         let keys = PublishedKeys::fetch_first(url, refetch_after).await?;
-        Ok(Self::new(SigningKeys::Published(keys), issuer, client_id))
+        Ok(Self::new(
+            SigningKeys::Published(keys),
+            issuer,
+            client_id,
+            scope,
+        ))
     }
 
-    fn new(keys: SigningKeys, issuer: &str, client_id: String) -> Self {
+    fn new(keys: SigningKeys, issuer: &str, client_id: String, scope: String) -> Self {
         let mut validation = Validation::new(Algorithm::RS256);
         validation.set_required_spec_claims(&["exp", "iss", "sub"]);
         validation.set_issuer(&[issuer]);
@@ -90,14 +106,11 @@ impl Authorizer {
             keys,
             validation,
             client_id,
+            scope,
         }
     }
 
-    pub(crate) async fn authorize(
-        &self,
-        token: &str,
-        required_scope: &str,
-    ) -> Result<AuthenticatedUser, AuthError> {
+    pub(crate) async fn authorize(&self, token: &str) -> Result<AuthenticatedUser, AuthError> {
         let key = self
             .keys
             .for_token(token)
@@ -115,9 +128,9 @@ impl Authorizer {
         if !claims
             .scope
             .split_ascii_whitespace()
-            .any(|scope| scope == required_scope)
+            .any(|scope| scope == self.scope)
         {
-            return Err(AuthError::InsufficientScope);
+            return Err(AuthError::InsufficientScope(self.scope.clone()));
         }
         Ok(AuthenticatedUser {
             issuer: claims.iss,
@@ -217,6 +230,7 @@ pub(crate) mod tests {
 
     pub(crate) const ISSUER: &str = "https://brook.test";
     pub(crate) const CLIENT_ID: &str = "brook-test";
+    const SCOPE: &str = "brook/chat";
     // The test tokens were signed with a disposable key.
     pub(crate) const PUBLIC_KEY: &[u8] = br"-----BEGIN PUBLIC KEY-----
 MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtPVACaK1MwVGlpdCif1c
@@ -270,8 +284,23 @@ zwIDAQAB
         "I7M5JQq5S4ar-AdyFCCdezKiNk13wD0Xsd5FpXrqWqIjhQWIQsQZwdLt4JkC03eg",
     );
 
-    fn fixed_key() -> Authorizer {
-        Authorizer::with_key(PUBLIC_KEY, ISSUER, CLIENT_ID.to_owned()).unwrap()
+    pub(crate) fn fixed_key() -> Authorizer {
+        with_key(ISSUER, CLIENT_ID, SCOPE)
+    }
+
+    fn with_key(issuer: &str, client_id: &str, scope: &str) -> Authorizer {
+        Authorizer::with_key(PUBLIC_KEY, issuer, client_id.to_owned(), scope.to_owned()).unwrap()
+    }
+
+    async fn published_keys(url: String, refetch_after: Duration) -> anyhow::Result<Authorizer> {
+        Authorizer::with_keys_from(
+            url,
+            ISSUER,
+            CLIENT_ID.to_owned(),
+            SCOPE.to_owned(),
+            refetch_after,
+        )
+        .await
     }
 
     async fn issuer_counting_key_fetches() -> (String, Arc<AtomicUsize>) {
@@ -298,14 +327,14 @@ zwIDAQAB
         let authorizer = fixed_key();
 
         let user = authorizer
-            .authorize(TOKEN, "brook/chat")
+            .authorize(TOKEN)
             .await
             .unwrap_or_else(|_| panic!("the signed token should be authorized"));
         assert_eq!(user.issuer, ISSUER);
         assert_eq!(user.subject, "test-subject");
         assert!(matches!(
-            authorizer.authorize(TOKEN, "brook/cha").await,
-            Err(AuthError::InsufficientScope)
+            with_key(ISSUER, CLIENT_ID, "brook/cha").authorize(TOKEN).await,
+            Err(AuthError::InsufficientScope(scope)) if scope == "brook/cha"
         ));
     }
 
@@ -317,21 +346,19 @@ zwIDAQAB
         let altered = format!("{payload}.{replacement}{}", &signature[1..]);
 
         assert!(matches!(
-            authorizer.authorize(&altered, "brook/chat").await,
+            authorizer.authorize(&altered).await,
             Err(AuthError::InvalidToken)
         ));
-
-        let wrong_issuer =
-            Authorizer::with_key(PUBLIC_KEY, "https://other.test", CLIENT_ID.to_owned()).unwrap();
         assert!(matches!(
-            wrong_issuer.authorize(TOKEN, "brook/chat").await,
+            with_key("https://other.test", CLIENT_ID, SCOPE)
+                .authorize(TOKEN)
+                .await,
             Err(AuthError::InvalidToken)
         ));
-
-        let wrong_client =
-            Authorizer::with_key(PUBLIC_KEY, ISSUER, "different-client".to_owned()).unwrap();
         assert!(matches!(
-            wrong_client.authorize(TOKEN, "brook/chat").await,
+            with_key(ISSUER, "different-client", SCOPE)
+                .authorize(TOKEN)
+                .await,
             Err(AuthError::InvalidClaims)
         ));
     }
@@ -339,17 +366,12 @@ zwIDAQAB
     #[tokio::test]
     async fn checks_tokens_against_the_keys_that_the_issuer_publishes() {
         let (url, fetches) = issuer_counting_key_fetches().await;
-        let authorizer = Authorizer::with_keys_from(
-            url,
-            ISSUER,
-            CLIENT_ID.to_owned(),
-            MIN_TIME_BETWEEN_KEY_FETCHES,
-        )
-        .await
-        .unwrap();
+        let authorizer = published_keys(url, MIN_TIME_BETWEEN_KEY_FETCHES)
+            .await
+            .unwrap();
 
         let user = authorizer
-            .authorize(TOKEN, "brook/chat")
+            .authorize(TOKEN)
             .await
             .unwrap_or_else(|_| panic!("a token signed with a published key should be authorized"));
         assert_eq!(user.subject, "test-subject");
@@ -359,28 +381,20 @@ zwIDAQAB
     #[tokio::test]
     async fn fetches_the_keys_again_for_an_unknown_key_at_most_once_a_while() {
         let (url, fetches) = issuer_counting_key_fetches().await;
-        let waits = Authorizer::with_keys_from(
-            url.clone(),
-            ISSUER,
-            CLIENT_ID.to_owned(),
-            MIN_TIME_BETWEEN_KEY_FETCHES,
-        )
-        .await
-        .unwrap();
+        let waits = published_keys(url.clone(), MIN_TIME_BETWEEN_KEY_FETCHES)
+            .await
+            .unwrap();
         for _ in 0..3 {
             assert!(matches!(
-                waits.authorize(UNKNOWN_KEY_TOKEN, "brook/chat").await,
+                waits.authorize(UNKNOWN_KEY_TOKEN).await,
                 Err(AuthError::InvalidToken)
             ));
         }
         assert_eq!(fetches.load(Ordering::SeqCst), 1, "fetched only at start");
 
-        let refetches =
-            Authorizer::with_keys_from(url, ISSUER, CLIENT_ID.to_owned(), Duration::ZERO)
-                .await
-                .unwrap();
+        let refetches = published_keys(url, Duration::ZERO).await.unwrap();
         assert!(matches!(
-            refetches.authorize(UNKNOWN_KEY_TOKEN, "brook/chat").await,
+            refetches.authorize(UNKNOWN_KEY_TOKEN).await,
             Err(AuthError::InvalidToken)
         ));
         assert_eq!(
@@ -400,14 +414,9 @@ zwIDAQAB
         drop(listener);
 
         assert!(
-            Authorizer::with_keys_from(
-                url,
-                ISSUER,
-                CLIENT_ID.to_owned(),
-                MIN_TIME_BETWEEN_KEY_FETCHES
-            )
-            .await
-            .is_err()
+            published_keys(url, MIN_TIME_BETWEEN_KEY_FETCHES)
+                .await
+                .is_err()
         );
     }
 }

@@ -37,6 +37,7 @@ pub(crate) struct ChatLimits {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ChatModel {
     pub(crate) model_id: String,
+    pub(crate) max_tokens: i32,
 }
 
 /// \uXXXX\uXXXX: a character outside the Basic Multilingual Plane, escaped in JSON.
@@ -57,7 +58,23 @@ impl Conversation {
     }
 
     pub(crate) fn tug_patience(&self) -> Duration {
-        Duration::from_secs(self.patience_seconds("brook"))
+        self.patience("brook")
+    }
+
+    pub(crate) fn chat_start_patience(&self) -> Duration {
+        self.patience("bedrockChatStart")
+    }
+
+    pub(crate) fn chat_pause_patience(&self) -> Duration {
+        self.patience("bedrockChatPause")
+    }
+
+    pub(crate) fn chat_stream_patience(&self) -> Duration {
+        self.patience("bedrockChatStream")
+    }
+
+    fn patience(&self, name: &str) -> Duration {
+        Duration::from_secs(self.patience_seconds(name))
     }
 
     fn patience_seconds(&self, name: &str) -> u64 {
@@ -98,6 +115,7 @@ mod tests {
         assert!(CONVERSATION.chat.max_chars >= 2 * CONVERSATION.max_prompt_chars);
         assert!(CONVERSATION.chat.max_messages >= 3);
         assert!(!CONVERSATION.chat_model.model_id.trim().is_empty());
+        assert!(CONVERSATION.chat_model.max_tokens > 0);
         assert!(CONVERSATION.stream_keepalive() > Duration::ZERO);
     }
 
@@ -115,7 +133,14 @@ mod tests {
 
     #[test]
     fn waits_for_tug_longer_than_tug_works() {
-        let tug = Duration::from_secs(CONVERSATION.patience_seconds("tug"));
-        assert!(CONVERSATION.tug_patience() > tug);
+        assert!(CONVERSATION.tug_patience() > CONVERSATION.patience("tug"));
+    }
+
+    #[test]
+    fn lets_a_chat_reply_finish_before_lambda_stops_brook() {
+        let chat = CONVERSATION.chat_start_patience() + CONVERSATION.chat_stream_patience();
+        assert!(CONVERSATION.chat_pause_patience() > Duration::ZERO);
+        assert!(CONVERSATION.chat_pause_patience() < CONVERSATION.chat_stream_patience());
+        assert!(CONVERSATION.patience("brookLambda") > chat);
     }
 }

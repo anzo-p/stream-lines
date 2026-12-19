@@ -5,6 +5,7 @@ import { BrookSettings } from '../settings';
 export interface TokenIssuer {
   clientId: string;
   issuer: string;
+  scope: string;
 }
 
 export interface SignIn {
@@ -46,7 +47,8 @@ export function addAuth(stack: cdk.Stack, settings: BrookSettings): { tokens: To
 
   const chat = new cognito.ResourceServerScope({ scopeName: 'chat', scopeDescription: 'Ask Brook' });
   const brook = users.addResourceServer('Brook', { identifier: 'brook', scopes: [chat] });
-  const scopes = [cognito.OAuthScope.OPENID, cognito.OAuthScope.EMAIL, cognito.OAuthScope.resourceServer(brook, chat)];
+  const chatScope = cognito.OAuthScope.resourceServer(brook, chat);
+  const scopes = [cognito.OAuthScope.OPENID, cognito.OAuthScope.EMAIL, chatScope];
 
   const domain = users.addDomain('SignInPages', {
     cognitoDomain: { domainPrefix: settings.signInDomainPrefix },
@@ -88,6 +90,6 @@ export function addAuth(stack: cdk.Stack, settings: BrookSettings): { tokens: To
       scopes: scopes.map((scope) => scope.scopeName).join(' '),
       url: domain.baseUrl()
     },
-    tokens: { clientId: bridge.userPoolClientId, issuer: users.userPoolProviderUrl }
+    tokens: { clientId: bridge.userPoolClientId, issuer: users.userPoolProviderUrl, scope: chatScope.scopeName }
   };
 }

@@ -8,24 +8,21 @@ use axum::{
     response::Response,
 };
 
-use crate::{app_error::AppError, auth::Authorizer};
+use crate::{app_error::AppError, auth::Authorizer, config::OriginToken};
 
 use super::error_response::HttpError;
 
-const CHAT_SCOPE: &str = "brook/chat";
-const ORIGIN_TOKEN_HEADER: &str = "x-origin-verify";
-
 pub(super) async fn require_origin_token(
-    State(token): State<Arc<str>>,
+    State(token): State<Arc<OriginToken>>,
     request: Request,
     next: Next,
 ) -> Result<Response, HttpError> {
     let presented = request
         .headers()
-        .get(ORIGIN_TOKEN_HEADER)
+        .get(&token.header)
         .map(HeaderValue::as_bytes)
         .unwrap_or_default();
-    constant_time::verify_slices_are_equal(presented, token.as_bytes())
+    constant_time::verify_slices_are_equal(presented, token.value.as_bytes())
         .map_err(|_| AppError::Forbidden)?;
     Ok(next.run(request).await)
 }
@@ -58,10 +55,7 @@ pub(super) async fn require_chat_access(
     next: Next,
 ) -> Result<Response, HttpError> {
     let token = bearer_token(request.headers()).ok_or(AppError::Unauthorized)?;
-    let user = authorizer
-        .authorize(token, CHAT_SCOPE)
-        .await
-        .map_err(AppError::from)?;
+    let user = authorizer.authorize(token).await.map_err(AppError::from)?;
     request.extensions_mut().insert(user);
     Ok(next.run(request).await)
 }
@@ -78,11 +72,14 @@ fn bearer_token(headers: &HeaderMap) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use aws_sdk_bedrockruntime::config::{BehaviorVersion, Region};
-    use axum::{body::Body, http::StatusCode};
+    use axum::{
+        body::Body,
+        http::{HeaderName, StatusCode},
+    };
     use tower::ServiceExt;
 
     use crate::{
-        auth::tests::{CLIENT_ID, ISSUER, PUBLIC_KEY, TOKEN},
+        auth::tests::{TOKEN, fixed_key},
         clients::bedrock::BedrockChat,
         http::router,
     };
@@ -100,20 +97,22 @@ mod tests {
             ),
             "fixture-model".into(),
         );
-        let authorizer = Authorizer::with_key(PUBLIC_KEY, ISSUER, CLIENT_ID.to_owned()).unwrap();
         let origin_token = "fixture-origin-token-0123456789abcdef";
         let app = router(
             bedrock,
             None,
-            Arc::new(authorizer),
-            Some(origin_token.to_owned()),
+            Arc::new(fixed_key()),
+            Some(OriginToken {
+                header: HeaderName::from_static("x-fixture-origin"),
+                value: origin_token.to_owned(),
+            }),
         );
-        let send = |origin: Option<&str>| {
+        let send_as = |header_name: &'static str, origin: Option<&str>| {
             let mut request = axum::http::Request::post("/v1/market-data/chat")
                 .header(header::CONTENT_TYPE, "application/json")
                 .header(header::AUTHORIZATION, format!("Bearer {TOKEN}"));
             if let Some(origin) = origin {
-                request = request.header(ORIGIN_TOKEN_HEADER, origin);
+                request = request.header(header_name, origin);
             }
             app.clone().oneshot(
                 request
@@ -121,6 +120,7 @@ mod tests {
                     .unwrap(),
             )
         };
+        let send = |origin: Option<&str>| send_as("x-fixture-origin", origin);
         for origin in [
             None,
             Some("wrong"),
@@ -128,6 +128,13 @@ mod tests {
         ] {
             assert_eq!(send(origin).await.unwrap().status(), StatusCode::FORBIDDEN);
         }
+        assert_eq!(
+            send_as("x-origin-verify", Some(origin_token))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::FORBIDDEN
+        );
         // Past CloudFront's check, this Brook has no Tug to ask.
         assert_eq!(
             send(Some(origin_token)).await.unwrap().status(),

@@ -11,6 +11,7 @@ use tokio::net::TcpListener;
 use crate::{
     auth::Authorizer,
     clients::{bedrock::BedrockChat, tug::MarketDataChat},
+    config::OriginToken,
     conversation::CONVERSATION,
 };
 
@@ -19,7 +20,7 @@ pub(crate) async fn serve(
     chat: BedrockChat,
     tug: Option<MarketDataChat>,
     authorizer: Arc<Authorizer>,
-    origin_token: Option<String>,
+    origin_token: Option<OriginToken>,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> io::Result<()> {
     axum::serve(listener, router(chat, tug, authorizer, origin_token))
@@ -31,7 +32,7 @@ fn router(
     chat: BedrockChat,
     tug: Option<MarketDataChat>,
     authorizer: Arc<Authorizer>,
-    origin_token: Option<String>,
+    origin_token: Option<OriginToken>,
 ) -> Router {
     let api = bedrock_chat::router(chat)
         .merge(market_data_chat::router(tug))
@@ -42,7 +43,7 @@ fn router(
     // The last layer runs first: a call that bypasses CloudFront is refused before its token is read.
     let api = match origin_token {
         Some(token) => api.route_layer(middleware::from_fn_with_state(
-            Arc::<str>::from(token),
+            Arc::new(token),
             guards::require_origin_token,
         )),
         None => api,
