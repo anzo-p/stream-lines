@@ -5,13 +5,13 @@ import * as iam from 'aws-cdk-lib/aws-iam';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as scheduler from 'aws-cdk-lib/aws-scheduler';
 import { Construct } from 'constructs';
-import { ParthenonStack } from '../parthenon/main-stack';
+import { LakeStack } from '../lake/main-stack';
 import { defineEcsWorkload, runOnSchedules } from './ecs-workload';
 
 export type BeaconsStackProps = cdk.NestedStackProps & {
   appBucket: s3.IBucket;
   ecsCluster: ecs.ICluster;
-  parthenon: ParthenonStack;
+  lake: LakeStack;
   securityGroup: ec2.ISecurityGroup;
 };
 
@@ -29,7 +29,7 @@ export class BeaconsStack extends cdk.NestedStack {
   constructor(scope: Construct, id: string, props: BeaconsStackProps) {
     super(scope, id, props);
 
-    const { appBucket, ecsCluster, parthenon, securityGroup } = props;
+    const { appBucket, ecsCluster, lake, securityGroup } = props;
 
     const beacons = defineEcsWorkload(this, {
       cpu: 256,
@@ -39,8 +39,8 @@ export class BeaconsStack extends cdk.NestedStack {
       serviceName: 'Beacons'
     });
 
-    const tables = parthenon.tablesOwnedBy('beacons');
-    for (const path of [alphaVantageRepliesPrefix, ...tables.map(({ name }) => `${parthenon.parquetPrefix}/${name}`)]) {
+    const tables = lake.tablesOwnedBy('beacons');
+    for (const path of [alphaVantageRepliesPrefix, ...tables.map(({ name }) => `${lake.parquetPrefix}/${name}`)]) {
       appBucket.grantRead(beacons.taskRole, `${path}/*`);
       appBucket.grantPut(beacons.taskRole, `${path}/*`);
     }
@@ -49,9 +49,9 @@ export class BeaconsStack extends cdk.NestedStack {
         actions: ['glue:GetTable', 'glue:CreateTable', 'glue:UpdateTable'],
         resources: [
           this.formatArn({ service: 'glue', resource: 'catalog' }),
-          this.formatArn({ service: 'glue', resource: 'database', resourceName: parthenon.databaseName }),
+          this.formatArn({ service: 'glue', resource: 'database', resourceName: lake.databaseName }),
           ...tables.map(({ name }) =>
-            this.formatArn({ service: 'glue', resource: 'table', resourceName: `${parthenon.databaseName}/${name}` })
+            this.formatArn({ service: 'glue', resource: 'table', resourceName: `${lake.databaseName}/${name}` })
           )
         ]
       })

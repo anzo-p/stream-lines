@@ -3,22 +3,26 @@ import * as cloudfront from 'aws-cdk-lib/aws-cloudfront';
 import * as route53 from 'aws-cdk-lib/aws-route53';
 import * as targets from 'aws-cdk-lib/aws-route53-targets';
 import { Construct } from 'constructs';
-import { BrookSettings } from '../settings';
+import { LakeStack } from '../lake/main-stack';
+import { BrookSettings, TugSettings } from '../settings';
 import { addAuth } from './auth';
 import { addBridge } from './bridge';
 import { addBrook } from './brook';
 import { EdgeStack } from './edge-stack';
+import { Tug } from './tug';
 
 interface ExperienceStackProps extends cdk.StackProps {
   edge: EdgeStack;
+  lake: LakeStack;
   settings: BrookSettings;
+  tugSettings: TugSettings;
 }
 
 export class ExperienceStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: ExperienceStackProps) {
     super(scope, id, props);
 
-    const { edge, settings } = props;
+    const { edge, lake, settings, tugSettings } = props;
     const sharedDistributionProps = {
       enableIpv6: true,
       httpVersion: cloudfront.HttpVersion.HTTP2_AND_3,
@@ -26,6 +30,7 @@ export class ExperienceStack extends cdk.Stack {
       webAclId: edge.webAclArn
     };
 
+    const tug = new Tug(this, 'Tug', { lake, settings: tugSettings });
     const auth = addAuth(this, settings);
     const toBrook = addBrook(this, { settings, tokens: auth.tokens });
     const bridge = addBridge(this, {
@@ -42,5 +47,6 @@ export class ExperienceStack extends cdk.Stack {
     new route53.AaaaRecord(this, 'BridgeIpv6', { recordName: settings.bridgeDomainName, target: toBridge, zone });
 
     new cdk.CfnOutput(this, 'BridgeUrl', { value: `https://${settings.bridgeDomainName}` });
+    new cdk.CfnOutput(this, 'TugRuntimeArn', { value: tug.runtimeArn });
   }
 }

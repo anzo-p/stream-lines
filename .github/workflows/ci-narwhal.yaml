@@ -14,7 +14,7 @@ on:
     paths:
       - "narwhal/**"
       - "protocol/json-schema/**"
-      - "infra/lib/services/drawdown-sagemaker-stack.ts"
+      - "infra/lib/pipeline/drawdown-sagemaker-stack.ts"
       - ".github/workflows/ci-narwhal.yaml"
       - ".github/workflows/service.yaml"
       - "!**/*.md"

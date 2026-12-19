@@ -9,7 +9,7 @@ SAGEMAKER_STACK = (
     Path(__file__).resolve().parents[2]
     / "infra"
     / "lib"
-    / "services"
+    / "pipeline"
     / "drawdown-sagemaker-stack.ts"
 )
 

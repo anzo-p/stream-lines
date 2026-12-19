@@ -5,7 +5,7 @@ import * as iam from 'aws-cdk-lib/aws-iam';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as scheduler from 'aws-cdk-lib/aws-scheduler';
 import { Construct } from 'constructs';
-import { ParthenonStack } from '../parthenon/main-stack';
+import { LakeStack } from '../lake/main-stack';
 import { defineEcsWorkload, runOnSchedules } from './ecs-workload';
 
 export type FlooristStackProps = cdk.NestedStackProps & {
@@ -14,7 +14,7 @@ export type FlooristStackProps = cdk.NestedStackProps & {
   influxBucketMarketDataHistorical: string;
   influxOrg: string;
   influxUrl: string;
-  parthenon: ParthenonStack;
+  lake: LakeStack;
   securityGroup: ec2.ISecurityGroup;
 };
 
@@ -27,14 +27,14 @@ export class FlooristStack extends cdk.NestedStack {
   constructor(scope: Construct, id: string, props: FlooristStackProps) {
     super(scope, id, props);
 
-    const { appBucket, ecsCluster, influxBucketMarketDataHistorical, influxOrg, influxUrl, parthenon, securityGroup } =
+    const { appBucket, ecsCluster, influxBucketMarketDataHistorical, influxOrg, influxUrl, lake, securityGroup } =
       props;
 
     const floorist = defineEcsWorkload(this, {
       cpu: 512,
       environment: {
-        FLOORIST_ATHENA_DATABASE: parthenon.databaseName,
-        FLOORIST_OUTPUT: appBucket.s3UrlForObject(parthenon.parquetPrefix),
+        FLOORIST_ATHENA_DATABASE: lake.databaseName,
+        FLOORIST_OUTPUT: appBucket.s3UrlForObject(lake.parquetPrefix),
         INFLUXDB_BUCKET_MARKET_DATA_HISTORICAL: influxBucketMarketDataHistorical,
         INFLUXDB_ORG: influxOrg,
         INFLUXDB_TOKEN_SECRET: influxTokenSecretName,
@@ -45,13 +45,13 @@ export class FlooristStack extends cdk.NestedStack {
       serviceName: 'Floorist'
     });
 
-    const tables = parthenon.tablesOwnedBy('floorist');
+    const tables = lake.tablesOwnedBy('floorist');
     for (const { name } of tables) {
-      appBucket.grantRead(floorist.taskRole, `${parthenon.parquetPrefix}/${name}/*`);
-      appBucket.grantPut(floorist.taskRole, `${parthenon.parquetPrefix}/${name}/*`);
+      appBucket.grantRead(floorist.taskRole, `${lake.parquetPrefix}/${name}/*`);
+      appBucket.grantPut(floorist.taskRole, `${lake.parquetPrefix}/${name}/*`);
     }
     floorist.taskRole.addManagedPolicy(
-      iam.ManagedPolicy.fromManagedPolicyArn(this, 'ManifestPublisherPolicy', parthenon.manifestPublisherPolicyArn)
+      iam.ManagedPolicy.fromManagedPolicyArn(this, 'ManifestPublisherPolicy', lake.manifestPublisherPolicyArn)
     );
 
     runOnSchedules(this, floorist, {

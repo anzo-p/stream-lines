@@ -7,8 +7,8 @@ import { ExperienceStack } from '../lib/experience/main-stack';
 import { MailStack } from '../lib/experience/mail-stack';
 import { GitHubStack } from '../lib/github/main-stack';
 import { InfraCoreStack } from '../lib/infra-core/main-stack';
-import { ParthenonStack } from '../lib/parthenon/main-stack';
-import { ServicesStack } from '../lib/services/main-stack';
+import { LakeStack } from '../lib/lake/main-stack';
+import { PipelineStack } from '../lib/pipeline/main-stack';
 import { readSettings } from '../lib/settings';
 import * as dotenv from 'dotenv';
 
@@ -23,17 +23,17 @@ new GitHubStack(app, 'StreamLines-GitHub', { env, branch: 'main', repository: 'a
 
 const infra = new InfraCoreStack(app, 'StreamLines-Infra', { env, settings: settings.infraCore });
 
-const parthenon = new ParthenonStack(app, 'StreamLines-Parthenon', {
+const lake = new LakeStack(app, 'StreamLines-Lake', {
   env,
-  settings: settings.parthenon,
+  settings: settings.lake,
   terminationProtection: true
 });
 
-new ServicesStack(app, 'StreamLines-Services', {
+new PipelineStack(app, 'StreamLines-Pipeline', {
   env,
   ecsCluster: infra.ecsCluster,
-  parthenon,
-  settings: settings.services,
+  lake,
+  settings: settings.pipeline,
   vpc: infra.vpc
 });
 
@@ -50,7 +50,9 @@ const experience = new ExperienceStack(app, 'StreamLines-Experience', {
   env,
   crossRegionReferences: true,
   edge,
-  settings: settings.brook
+  lake,
+  settings: settings.brook,
+  tugSettings: settings.tug
 });
 experience.addDependency(mail, 'Cognito sends sign-in codes from the domain that Mail verifies in SES');
 

@@ -9,34 +9,26 @@ import * as cr from 'aws-cdk-lib/custom-resources';
 import { Construct } from 'constructs';
 import { tugModelsInUse } from '../conversation';
 import { imageTagFromContext } from '../image-tag';
+import { LakeStack } from '../lake/main-stack';
 import { TugSettings } from '../settings';
 
 export const tugRuntimeName = 'tug_market_data';
 export const tugRuntimeArnParameterName = '/stream-lines/tug/runtime-arn';
 
-interface TugStackProps extends cdk.NestedStackProps {
-  appBucket: s3.IBucket;
-  parquetPrefix: string;
-  databaseName: string;
-  allProtocolDatasetsGlueTables: string[];
+interface TugProps {
+  lake: LakeStack;
   settings: TugSettings;
-  workgroupName: string;
 }
 
-export class TugStack extends cdk.NestedStack {
+export class Tug extends Construct {
   readonly runtimeArn: string;
 
-  constructor(scope: Construct, id: string, props: TugStackProps) {
-    super(scope, id, props);
+  constructor(scope: Construct, id: string, { lake, settings }: TugProps) {
+    super(scope, id);
 
-    const {
-      appBucket: bucket,
-      parquetPrefix: prefix,
-      databaseName,
-      allProtocolDatasetsGlueTables,
-      settings,
-      workgroupName
-    } = props;
+    const stack = cdk.Stack.of(this);
+    const bucket = s3.Bucket.fromBucketName(this, 'AppBucket', lake.appBucketName);
+    const { allProtocolDatasetsGlueTables, databaseName, parquetPrefix: prefix, workgroupName } = lake;
     const models = tugModelsInUse();
     const runtimeName = tugRuntimeName;
     const interpreter = new agentcore.CfnCodeInterpreterCustom(this, 'CodeInterpreter', {
@@ -45,21 +37,20 @@ export class TugStack extends cdk.NestedStack {
       networkConfiguration: { networkMode: 'SANDBOX' }
     });
 
-    // AgentCore keeps the image it started with, so an update in place needs another tag than latest.
     const imageTag = imageTagFromContext(this, 'tugImageTag');
     const ecrRepository = ecr.Repository.fromRepositoryName(this, 'EcrRepository', 'stream-lines-tug');
 
-    const runtimeArnPattern = this.formatArn({
-      service: 'bedrock-agentcore',
+    const runtimeArnPattern = stack.formatArn({
       resource: 'runtime',
-      resourceName: runtimeName + '-*'
+      resourceName: runtimeName + '-*',
+      service: 'bedrock-agentcore'
     });
 
     const role = new iam.Role(this, 'AgentRole', {
       assumedBy: new iam.ServicePrincipal('bedrock-agentcore.amazonaws.com', {
         conditions: {
-          StringEquals: { 'aws:SourceAccount': this.account },
-          ArnLike: { 'aws:SourceArn': runtimeArnPattern }
+          ArnLike: { 'aws:SourceArn': runtimeArnPattern },
+          StringEquals: { 'aws:SourceAccount': stack.account }
         }
       })
     });
@@ -67,42 +58,41 @@ export class TugStack extends cdk.NestedStack {
     ecrRepository.grantPull(role);
 
     const promptScreening = iam.Grant.addToPrincipal({
-      grantee: role,
       actions: ['bedrock:InvokeGuardrailChecks'],
-      resourceArns: ['*'],
-      conditions: { StringEquals: { 'aws:RequestedRegion': this.region } }
+      conditions: { StringEquals: { 'aws:RequestedRegion': stack.region } },
+      grantee: role,
+      resourceArns: ['*']
     });
 
-    // Floorist's archive root for each table.
     const archives = allProtocolDatasetsGlueTables.map((tableName) => prefix + '/' + tableName);
     const results = prefix + '/athena-results';
-    const logGroups = this.formatArn({
-      service: 'logs',
+    const logGroups = stack.formatArn({
+      arnFormat: cdk.ArnFormat.COLON_RESOURCE_NAME,
       resource: 'log-group',
       resourceName: '/aws/bedrock-agentcore/runtimes/' + runtimeName + '-*',
-      arnFormat: cdk.ArnFormat.COLON_RESOURCE_NAME
+      service: 'logs'
     });
 
     const profileStatements = Object.values(models).flatMap(({ modelId }): iam.PolicyStatementProps[] => {
-      const profileArn = this.formatArn({ service: 'bedrock', resource: 'inference-profile', resourceName: modelId });
+      const profileArn = stack.formatArn({ service: 'bedrock', resource: 'inference-profile', resourceName: modelId });
       const foundationModelId = modelId.slice(modelId.indexOf('.') + 1);
       // A geographic profile restricts the destinations. A global profile also uses a regionless model ARN.
-      const regions = modelId.startsWith('global.') ? [this.region, ''] : ['*'];
+      const regions = modelId.startsWith('global.') ? [stack.region, ''] : ['*'];
       return [
         {
           actions: ['bedrock:InvokeModel'],
-          resources: [profileArn],
-          conditions: { StringEquals: { 'aws:RequestedRegion': this.region } }
+          conditions: { StringEquals: { 'aws:RequestedRegion': stack.region } },
+          resources: [profileArn]
         },
         {
           actions: ['bedrock:InvokeModel'],
           resources: regions.map((region) =>
-            this.formatArn({
-              service: 'bedrock',
-              region,
+            stack.formatArn({
               account: '',
+              region,
               resource: 'foundation-model',
-              resourceName: foundationModelId
+              resourceName: foundationModelId,
+              service: 'bedrock'
             })
           ),
           conditions: { ArnEquals: { 'bedrock:InferenceProfileArn': profileArn } }
@@ -127,15 +117,15 @@ export class TugStack extends cdk.NestedStack {
           'athena:GetQueryResults',
           'athena:StopQueryExecution'
         ],
-        resources: [this.formatArn({ service: 'athena', resource: 'workgroup', resourceName: workgroupName })]
+        resources: [stack.formatArn({ resource: 'workgroup', resourceName: workgroupName, service: 'athena' })]
       },
       {
         actions: ['glue:GetDatabase', 'glue:GetTable', 'glue:GetPartition', 'glue:GetPartitions'],
         resources: [
-          this.formatArn({ service: 'glue', resource: 'catalog' }),
-          this.formatArn({ service: 'glue', resource: 'database', resourceName: databaseName }),
+          stack.formatArn({ resource: 'catalog', service: 'glue' }),
+          stack.formatArn({ resource: 'database', resourceName: databaseName, service: 'glue' }),
           ...allProtocolDatasetsGlueTables.map((tableName) =>
-            this.formatArn({ service: 'glue', resource: 'table', resourceName: databaseName + '/' + tableName })
+            stack.formatArn({ resource: 'table', resourceName: databaseName + '/' + tableName, service: 'glue' })
           )
         ]
       },
@@ -145,10 +135,10 @@ export class TugStack extends cdk.NestedStack {
       },
       {
         actions: ['s3:ListBucket'],
-        resources: [bucket.bucketArn],
         conditions: {
           StringLike: { 's3:prefix': [...archives.flatMap((archive) => [archive, archive + '/*']), results + '*'] }
-        }
+        },
+        resources: [bucket.bucketArn]
       },
       {
         actions: ['s3:GetObject'],
@@ -172,14 +162,11 @@ export class TugStack extends cdk.NestedStack {
     }
 
     const runtime = new agentcore.CfnRuntime(this, 'AgentRuntime', {
+      agentRuntimeArtifact: { containerConfiguration: { containerUri: ecrRepository.repositoryUriForTag(imageTag) } },
       agentRuntimeName: runtimeName,
       description: 'Answers market-data questions using published Floorist price aggregates in Athena',
-      agentRuntimeArtifact: { containerConfiguration: { containerUri: ecrRepository.repositoryUriForTag(imageTag) } },
-      protocolConfiguration: 'HTTP',
-      networkConfiguration: { networkMode: 'PUBLIC' },
-      roleArn: role.roleArn,
       environmentVariables: {
-        AWS_REGION: this.region,
+        AWS_REGION: stack.region,
         TUG_ATHENA_WORKGROUP: workgroupName,
         TUG_CODE_INTERPRETER_ID: interpreter.attrCodeInterpreterId,
         TUG_MAX_MODEL_TURNS: settings.maxModelTurns,
@@ -187,17 +174,20 @@ export class TugStack extends cdk.NestedStack {
         TUG_MAX_QUERY_ATTEMPTS: settings.maxQueryAttempts,
         TUG_PROMPT_INJECTION_THRESHOLD: settings.promptInjectionThreshold
       },
-      lifecycleConfiguration: { idleRuntimeSessionTimeout: 120, maxLifetime: 3600 }
+      lifecycleConfiguration: { idleRuntimeSessionTimeout: 120, maxLifetime: 3600 },
+      networkConfiguration: { networkMode: 'PUBLIC' },
+      protocolConfiguration: 'HTTP',
+      roleArn: role.roleArn
     });
     runtime.node.addDependency(role);
     promptScreening.applyBefore(runtime);
 
     const runtimeLogGroupName = `/aws/bedrock-agentcore/runtimes/${runtime.attrAgentRuntimeId}-DEFAULT`;
-    const runtimeLogGroupArn = this.formatArn({
-      service: 'logs',
+    const runtimeLogGroupArn = stack.formatArn({
+      arnFormat: cdk.ArnFormat.COLON_RESOURCE_NAME,
       resource: 'log-group',
       resourceName: runtimeLogGroupName,
-      arnFormat: cdk.ArnFormat.COLON_RESOURCE_NAME
+      service: 'logs'
     });
     const cleanupLogGroup = new logs.LogGroup(this, 'LogCleanupFunctionLogs', {
       removalPolicy: cdk.RemovalPolicy.DESTROY,
@@ -205,16 +195,16 @@ export class TugStack extends cdk.NestedStack {
     });
 
     new cr.AwsCustomResource(this, 'DeleteRuntimeLogs', {
-      resourceType: 'Custom::DeleteTugRuntimeLogs',
+      installLatestAwsSdk: false,
+      logGroup: cleanupLogGroup,
       onDelete: {
-        service: 'CloudWatchLogs',
         action: 'deleteLogGroup',
+        ignoreErrorCodesMatching: '^ResourceNotFoundException$',
         parameters: { logGroupName: runtimeLogGroupName },
-        ignoreErrorCodesMatching: '^ResourceNotFoundException$'
+        service: 'CloudWatchLogs'
       },
       policy: cr.AwsCustomResourcePolicy.fromSdkCalls({ resources: [runtimeLogGroupArn] }),
-      logGroup: cleanupLogGroup,
-      installLatestAwsSdk: false
+      resourceType: 'Custom::DeleteTugRuntimeLogs'
     });
 
     this.runtimeArn = runtime.attrAgentRuntimeArn;

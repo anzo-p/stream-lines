@@ -15,14 +15,13 @@ import { KinesisStreamsStack } from './kinesis-stack';
 import { NarwhalStack } from './narwhal-stack';
 import { NatGatewayStack } from './nat-gateway-stack';
 import { RipplesStack } from './ripples-stack';
-import { TugStack } from './tug-stack';
-import { ParthenonStack } from '../parthenon/main-stack';
-import { ServicesSettings } from '../settings';
+import { LakeStack } from '../lake/main-stack';
+import { PipelineSettings } from '../settings';
 
-interface ServicesStackProps extends cdk.StackProps {
+interface PipelineStackProps extends cdk.StackProps {
   ecsCluster: ecs.Cluster;
-  parthenon: ParthenonStack;
-  settings: ServicesSettings;
+  lake: LakeStack;
+  settings: PipelineSettings;
   vpc: ec2.Vpc;
 }
 
@@ -56,11 +55,11 @@ function runModeDetailsFor(runMode: RunMode): RunModeDetails {
   };
 }
 
-export class ServicesStack extends cdk.Stack {
-  constructor(scope: Construct, id: string, props: ServicesStackProps) {
+export class PipelineStack extends cdk.Stack {
+  constructor(scope: Construct, id: string, props: PipelineStackProps) {
     super(scope, id, props);
 
-    const { ecsCluster, parthenon, settings, vpc } = props;
+    const { ecsCluster, lake, settings, vpc } = props;
 
     const autoTeardownDenied = this.node.tryGetContext('autoTeardown') === 'false';
     const runModeDetails = runModeDetailsFor(parseRunMode(this.node.tryGetContext('runMode')));
@@ -199,27 +198,16 @@ export class ServicesStack extends cdk.Stack {
       influxBucketMarketDataHistorical,
       influxOrg,
       influxUrl,
-      parthenon,
+      lake,
       securityGroup: flooristSg
     });
 
     new BeaconsStack(this, 'BeaconsStack', {
       appBucket,
       ecsCluster,
-      parthenon,
+      lake,
       securityGroup: beaconsSg
     });
-
-    const tug = new TugStack(this, 'TugStack', {
-      appBucket,
-      parquetPrefix: parthenon.parquetPrefix,
-      databaseName: parthenon.databaseName,
-      allProtocolDatasetsGlueTables: parthenon.allProtocolDatasetsGlueTables,
-      settings: settings.tug,
-      workgroupName: parthenon.workgroupName
-    });
-
-    new cdk.CfnOutput(this, 'TugRuntimeArn', { value: tug.runtimeArn });
 
     if (!autoTeardownDenied) {
       new AutoTeardownStack(this, 'AutoTeardownStack', {

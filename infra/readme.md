@@ -8,20 +8,14 @@ The AWS CDK stacks that run StreamLines.
 |---|---|---|---|
 | StreamLines‑GitHub | yes, deployed once | no | The role that lets GitHub Actions upload images and restart services, without stored keys. |
 | StreamLines‑Infra | yes | the InfluxDB machine, its drive and the bastion | The network, InfluxDB on its own machine, and a bastion to reach it. |
-| StreamLines‑Parthenon | yes, protected from deletion | no | The Glue database and the Athena workgroup. They could be rebuilt from Parquet files but that takes time. |
-| StreamLines‑Services | free to tear down to save costs | the NAT gateway and the running ECS tasks | All the computing in the deep backend. When it's back up, historical data recovers fully ([Beacons](../beacons/README.md), [Currents](../currents/readme.md), [Floorist](../floorist/README.md), [Gather](../gather/readme.md), [Narwhal](../narwhal/readme.md) and [Tug](../tug/readme.md)). Real-time data, the individual trades and quotes, does not ([Ingest](../ingest/readme.md) and [Ripples](../ripples/readme.md)). |
+| StreamLines‑Lake | yes, protected from deletion | no | The Glue database and the Athena workgroup. They could be rebuilt from Parquet files but that takes time. |
+| StreamLines‑Pipeline | free to tear down to save costs | the NAT gateway and the running ECS tasks | All the computing in the deep backend. When it's back up, historical data recovers fully ([Beacons](../beacons/README.md), [Currents](../currents/readme.md), [Floorist](../floorist/README.md), [Gather](../gather/readme.md) and [Narwhal](../narwhal/readme.md)). Real-time data, the individual trades and quotes, do not ([Ingest](../ingest/readme.md) and [Ripples](../ripples/readme.md)). |
 | StreamLines‑Edge | yes | a little: the firewall | The certificates and the firewall for StreamLines-Experience, in us-east-1 for CloudFront. |
 | StreamLines‑Mail | yes, deployed once | no | Lets SES send Bridge's sign-in codes. Otherwise 'part of' StreamLines-Experience but DNS needs a few moments until Cognito can see them. |
-| StreamLines‑Experience | yes | not really | The public face of the app, where [Brook](../brook/README.md) sits on Lambda behind CloudFront and uses [Bridge](../bridge/README.md) as gateway to Tug in backend. |
+| StreamLines‑Experience | yes | not really | The public face of the app: [Bridge](../bridge/README.md) behind CloudFront, [Brook](../brook/README.md) on Lambda under `/v1`, and [Tug](../tug/readme.md) on AgentCore, which answers from the Lake. |
 | StreamLines‑Budget | if budget alerts desired | no | Emails you when the month's costs pass notification limits that you can set, see lib/settings for `BUDGET_ALERTS_USD`. |
 
-### Notes
-
-- StreamLines-Services first deploys -Infra, and -Parthenon too, but doesnt tear them down.
-
-- StreamLines-Experience first deploys -Mail and waits for its completion, and then -Edge too.
-
-- Data lives outside the stacks: on the InfluxDB drive, in S3 and in DynamoDB. It survives when the stacks are removed.
+Data lives outside the stacks: on the InfluxDB drive, in S3 and in DynamoDB. It survives when the stacks are removed.
 
 ## Deploy
 
@@ -41,31 +35,29 @@ Each image is tagged with the commit that merged its service into `main`. The sc
 
 A new tag is what makes CloudFormation update Tug or Brook. With the same tag, it sees no change and leaves the old image running (because synth sees just `latest` again).
 
-### 1. Deploying Services
+### 1. Deploying Pipeline
 
-Deploy first, because Brook uses Tug's runtime. In `infra/`:
+In `infra/`:
 
 ```bash
 npm ci
-npx cdk diff StreamLines-Services -c runMode=slim -c tugImageTag=$TUG_TAG
-npx cdk deploy StreamLines-Services -c runMode=slim -c tugImageTag=$TUG_TAG --require-approval broadening
+npx cdk diff StreamLines-Pipeline -c runMode=slim
+npx cdk deploy StreamLines-Pipeline -c runMode=slim --require-approval broadening
 ```
 
-The deploy also creates or updates StreamLines-Parthenon.
+The deploy also creates or updates StreamLines-Lake.
 
 | `runMode`        | What runs                                                                                      |
 |------------------|------------------------------------------------------------------------------------------------|
-| `slim`           | Historical data only: Gather as a scheduled task, Currents, Narwhal, Floorist, Beacons and Tug |
+| `slim`           | Historical data only: Gather as a scheduled task, Currents, Narwhal, Floorist and Beacons      |
 | `budget`         | Also real-time data: Ingest, Ripples and Kinesis. Gather runs all the time                     |
-| `core` (default) | The same as `budget`, but Gather and Currents don't use the cheaper Spot machines. Sometimes AWS has no spots available. |
+| `core` (default) | The same as `budget`, but Gather and Currents don't use the cheaper Spot machines.             |
 
 **The stack deletes itself every day at 17:00**, one hour after NYSE regular hours, to save money. Gather goes on from where it left off. To keep the stack, add `-c autoTeardown=false`, and remove it manually if needed:
 
 ```bash
-npx cdk destroy StreamLines-Services
+npx cdk destroy StreamLines-Pipeline
 ```
-
-A new stack gives Tug a new address. Brook needs it and will discover it by itself.
 
 ### 2. Deploying Experience
 
@@ -81,10 +73,10 @@ The deploy also uploads Bridge's page, so build Bridge first. Without a build, t
 
 ```bash
 (cd ../bridge && npm ci && npm run build)
-npx cdk deploy StreamLines-Experience -c brookImageTag=$BROOK_TAG --require-approval broadening
+npx cdk deploy StreamLines-Experience -c brookImageTag=$BROOK_TAG -c tugImageTag=$TUG_TAG --require-approval broadening
 ```
 
-It also deploys StreamLines-Edge and StreamLines-Mail. Bridge is at `bridge.` your domain, or at `BRIDGE_DOMAIN_NAME` if you set it.
+It also deploys StreamLines-Lake, StreamLines-Edge and StreamLines-Mail. Bridge is at `bridge.` your domain, or at `BRIDGE_DOMAIN_NAME` if you set it.
 
 ### Let someone in
 
