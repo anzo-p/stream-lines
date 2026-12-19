@@ -8,6 +8,7 @@
     "cdk": "cdk",
     "format": "prettier --write .",
     "lint": "eslint . && echo \"lint OK\"",
+    "test": "node --test 'lib/**/*.test.mjs'",
     "lint:fix": "eslint . --fix"
   },
   "devDependencies": {

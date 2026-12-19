@@ -8,8 +8,9 @@ use std::{future::Future, io, sync::Arc};
 use axum::{Router, extract::DefaultBodyLimit, http::StatusCode, middleware, routing::get};
 use tokio::net::TcpListener;
 
+pub(crate) use guards::ChatAccess;
+
 use crate::{
-    auth::Authorizer,
     clients::{bedrock::BedrockChat, tug::MarketDataChat},
     config::OriginToken,
     conversation::CONVERSATION,
@@ -19,11 +20,11 @@ pub(crate) async fn serve(
     listener: TcpListener,
     chat: BedrockChat,
     tug: Option<MarketDataChat>,
-    authorizer: Arc<Authorizer>,
+    access: ChatAccess,
     origin_token: Option<OriginToken>,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> io::Result<()> {
-    axum::serve(listener, router(chat, tug, authorizer, origin_token))
+    axum::serve(listener, router(chat, tug, access, origin_token))
         .with_graceful_shutdown(shutdown)
         .await
 }
@@ -31,13 +32,13 @@ pub(crate) async fn serve(
 fn router(
     chat: BedrockChat,
     tug: Option<MarketDataChat>,
-    authorizer: Arc<Authorizer>,
+    access: ChatAccess,
     origin_token: Option<OriginToken>,
 ) -> Router {
     let api = bedrock_chat::router(chat)
         .merge(market_data_chat::router(tug))
         .route_layer(middleware::from_fn_with_state(
-            authorizer,
+            Arc::new(access),
             guards::require_chat_access,
         ));
     // The last layer runs first: a call that bypasses CloudFront is refused before its token is read.

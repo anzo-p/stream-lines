@@ -33,3 +33,4 @@ jobs:
         npm ci
         npm run lint
         npx tsc --noEmit
+        npm test

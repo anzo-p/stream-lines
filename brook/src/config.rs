@@ -18,6 +18,7 @@ pub(crate) struct Config {
 }
 
 pub(crate) struct TokenSettings {
+    pub(crate) request_header: HeaderName,
     pub(crate) issuer: String,
     pub(crate) client_id: String,
     pub(crate) scope: String,
@@ -48,6 +49,7 @@ impl Config {
             .context("set AWS_REGION or configure an AWS profile region")?
             .to_string();
         let tokens = TokenSettings {
+            request_header: required_header_name("BROOK_JWT_REQUEST_HEADER")?,
             issuer: required_env("BROOK_JWT_ISSUER")?,
             client_id: required_env("BROOK_JWT_CLIENT_ID")?,
             scope: required_env("BROOK_JWT_SCOPE")?,
@@ -127,9 +129,7 @@ async fn origin_token(aws: &SdkConfig, on_lambda: bool) -> Result<Option<OriginT
         ensure!(!on_lambda, "set BROOK_ORIGIN_TOKEN_SECRET on Lambda");
         return Ok(None);
     };
-    let header = required_env("BROOK_ORIGIN_TOKEN_HEADER")?
-        .parse()
-        .context("BROOK_ORIGIN_TOKEN_HEADER must be a header name")?;
+    let header = required_header_name("BROOK_ORIGIN_TOKEN_HEADER")?;
     let value = secret_text(aws, &secret_id).await?;
     ensure!(
         value.len() >= 32,
@@ -153,6 +153,12 @@ async fn secret_text(aws: &SdkConfig, secret_id: &str) -> Result<String> {
 
 fn required_env(name: &str) -> Result<String> {
     optional_env(name)?.with_context(|| format!("set {name}"))
+}
+
+fn required_header_name(name: &str) -> Result<HeaderName> {
+    required_env(name)?
+        .parse()
+        .with_context(|| format!("{name} must be a header name"))
 }
 
 /// A nonempty value, or None when the variable is not set.

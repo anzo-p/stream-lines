@@ -60,14 +60,16 @@ export async function* askMarketData(
 }
 
 async function* post(path: string, body: unknown, token: string, signal: AbortSignal) {
+	const json = JSON.stringify(body);
 	const response = await fetch(path, {
 		method: 'POST',
 		headers: {
 			accept: 'text/event-stream',
 			authorization: `Bearer ${token}`,
-			'content-type': 'application/json'
+			'content-type': 'application/json',
+			'x-amz-content-sha256': await sha256Hex(json)
 		},
-		body: JSON.stringify(body),
+		body: json,
 		cache: 'no-store',
 		credentials: 'omit',
 		referrerPolicy: 'no-referrer',
@@ -80,6 +82,12 @@ async function* post(path: string, body: unknown, token: string, signal: AbortSi
 		if (error instanceof StreamSilent) throw silent();
 		throw error;
 	}
+}
+
+// CloudFront signs each call to Brook, but leaves hashing the body to the caller
+async function sha256Hex(text: string): Promise<string> {
+	const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+	return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
 async function failureOf(response: Response): Promise<BrookFailure> {

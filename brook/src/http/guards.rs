@@ -3,7 +3,7 @@ use std::sync::Arc;
 use aws_lc_rs::constant_time;
 use axum::{
     extract::{Request, State},
-    http::{HeaderMap, HeaderValue, header},
+    http::{HeaderMap, HeaderName, HeaderValue, header},
     middleware::Next,
     response::Response,
 };
@@ -11,6 +11,11 @@ use axum::{
 use crate::{app_error::AppError, auth::Authorizer, config::OriginToken};
 
 use super::error_response::HttpError;
+
+pub(crate) struct ChatAccess {
+    pub(crate) authorizer: Authorizer,
+    pub(crate) token_header: HeaderName,
+}
 
 pub(super) async fn require_origin_token(
     State(token): State<Arc<OriginToken>>,
@@ -50,18 +55,23 @@ pub(super) async fn add_security_headers(request: Request, next: Next) -> Respon
 }
 
 pub(super) async fn require_chat_access(
-    State(authorizer): State<Arc<Authorizer>>,
+    State(access): State<Arc<ChatAccess>>,
     mut request: Request,
     next: Next,
 ) -> Result<Response, HttpError> {
-    let token = bearer_token(request.headers()).ok_or(AppError::Unauthorized)?;
-    let user = authorizer.authorize(token).await.map_err(AppError::from)?;
+    let token =
+        bearer_token(request.headers(), &access.token_header).ok_or(AppError::Unauthorized)?;
+    let user = access
+        .authorizer
+        .authorize(token)
+        .await
+        .map_err(AppError::from)?;
     request.extensions_mut().insert(user);
     Ok(next.run(request).await)
 }
 
-fn bearer_token(headers: &HeaderMap) -> Option<&str> {
-    let mut values = headers.get_all(header::AUTHORIZATION).iter();
+fn bearer_token<'a>(headers: &'a HeaderMap, name: &HeaderName) -> Option<&'a str> {
+    let mut values = headers.get_all(name).iter();
     let (scheme, token) = values.next()?.to_str().ok()?.split_once(' ')?;
     if values.next().is_some() || !scheme.eq_ignore_ascii_case("Bearer") {
         return None;
@@ -72,10 +82,7 @@ fn bearer_token(headers: &HeaderMap) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use aws_sdk_bedrockruntime::config::{BehaviorVersion, Region};
-    use axum::{
-        body::Body,
-        http::{HeaderName, StatusCode},
-    };
+    use axum::{body::Body, http::StatusCode};
     use tower::ServiceExt;
 
     use crate::{
@@ -86,9 +93,8 @@ mod tests {
 
     use super::*;
 
-    #[tokio::test]
-    async fn refuses_calls_that_bypass_cloudfront_and_marks_every_reply_as_data() {
-        let bedrock = BedrockChat::new(
+    fn bedrock() -> BedrockChat {
+        BedrockChat::new(
             aws_sdk_bedrockruntime::Client::from_conf(
                 aws_sdk_bedrockruntime::Config::builder()
                     .behavior_version(BehaviorVersion::latest())
@@ -96,29 +102,71 @@ mod tests {
                     .build(),
             ),
             "fixture-model".into(),
+        )
+    }
+
+    fn access_with_token_in(header_name: &'static str) -> ChatAccess {
+        ChatAccess {
+            authorizer: fixed_key(),
+            token_header: HeaderName::from_static(header_name),
+        }
+    }
+
+    fn ask_market_data() -> axum::http::request::Builder {
+        axum::http::Request::post("/v1/market-data/chat")
+            .header(header::CONTENT_TYPE, "application/json")
+    }
+
+    const PROMPT: &str = r#"{"prompt":"Test question"}"#;
+
+    #[tokio::test]
+    async fn reads_the_token_only_from_the_configured_header() {
+        let app = router(
+            bedrock(),
+            None,
+            access_with_token_in("x-viewer-authorization"),
+            None,
         );
+        let bearer = format!("Bearer {TOKEN}");
+        let in_authorization = ask_market_data().header(header::AUTHORIZATION, &bearer);
+        let in_configured = ask_market_data()
+            .header(header::AUTHORIZATION, "AWS4-HMAC-SHA256 Credential=fixture")
+            .header("x-viewer-authorization", &bearer);
+
+        for (request, status) in [
+            (in_authorization, StatusCode::UNAUTHORIZED),
+            // Past the token check, this Brook has no Tug to ask.
+            (in_configured, StatusCode::SERVICE_UNAVAILABLE),
+        ] {
+            let response = app
+                .clone()
+                .oneshot(request.body(Body::from(PROMPT)).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), status);
+        }
+    }
+
+    #[tokio::test]
+    async fn refuses_calls_that_bypass_cloudfront_and_marks_every_reply_as_data() {
         let origin_token = "fixture-origin-token-0123456789abcdef";
         let app = router(
-            bedrock,
+            bedrock(),
             None,
-            Arc::new(fixed_key()),
+            access_with_token_in("authorization"),
             Some(OriginToken {
                 header: HeaderName::from_static("x-fixture-origin"),
                 value: origin_token.to_owned(),
             }),
         );
         let send_as = |header_name: &'static str, origin: Option<&str>| {
-            let mut request = axum::http::Request::post("/v1/market-data/chat")
-                .header(header::CONTENT_TYPE, "application/json")
-                .header(header::AUTHORIZATION, format!("Bearer {TOKEN}"));
+            let mut request =
+                ask_market_data().header(header::AUTHORIZATION, format!("Bearer {TOKEN}"));
             if let Some(origin) = origin {
                 request = request.header(header_name, origin);
             }
-            app.clone().oneshot(
-                request
-                    .body(Body::from(r#"{"prompt":"Test question"}"#))
-                    .unwrap(),
-            )
+            app.clone()
+                .oneshot(request.body(Body::from(PROMPT)).unwrap())
         };
         let send = |origin: Option<&str>| send_as("x-fixture-origin", origin);
         for origin in [

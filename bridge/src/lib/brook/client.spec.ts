@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { streamKeepaliveMs } from '../conversation.ts';
 import { askChat, askMarketData, BrookError } from './client.ts';
@@ -35,24 +36,29 @@ describe('askChat', () => {
 			'event: delta\ndata: {"text":"Hel"}\n\n',
 			'event: delta\ndata: {"text":"lo"}\n\nevent: done\ndata: {"stop_reason":"end_turn"}\n\n'
 		);
-		const turns = [{ role: 'user' as const, content: 'Hi' }];
+		const turns = [{ role: 'user' as const, content: 'Hyvää päivää 🙂' }];
 		expect(await collect(askChat(turns, 'token', signal))).toEqual([
 			{ kind: 'text', text: 'Hel' },
 			{ kind: 'text', text: 'lo' }
 		]);
 		const [path, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+		const headers = new Headers(init.headers);
 		expect(path).toBe('/v1/chat');
-		expect(new Headers(init.headers).get('authorization')).toBe('Bearer token');
+		expect(headers.get('authorization')).toBe('Bearer token');
 		expect(JSON.parse(init.body as string)).toEqual({ messages: turns, stream: true });
+		expect(headers.get('x-amz-content-sha256')).toBe(
+			createHash('sha256')
+				.update(init.body as string, 'utf8')
+				.digest('hex')
+		);
 	});
 
 	it('gives up when Brook falls silent past its keepalives', async () => {
 		vi.useFakeTimers();
-		vi.stubGlobal(
-			'fetch',
-			vi.fn(() => Promise.resolve(new Response(new ReadableStream<Uint8Array>())))
-		);
+		const fetch = vi.fn(() => Promise.resolve(new Response(new ReadableStream<Uint8Array>())));
+		vi.stubGlobal('fetch', fetch);
 		const failure = failureOf(askChat([{ role: 'user', content: 'Hi' }], 'token', signal));
+		await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
 		await vi.advanceTimersByTimeAsync(3 * streamKeepaliveMs);
 
 		expect(await failure).toEqual({
