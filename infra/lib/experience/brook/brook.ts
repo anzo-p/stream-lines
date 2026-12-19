@@ -119,11 +119,30 @@ export function addBrook(stack: cdk.Stack, { tokens }: BrookProps): cloudfront.B
       readTimeout: cdk.Duration.seconds(60)
     }),
     originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
-    responseHeadersPolicy: cloudfront.ResponseHeadersPolicy.SECURITY_HEADERS,
+    responseHeadersPolicy: brookHeaders(stack),
     viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.HTTPS_ONLY
   };
 
   return toBrook;
+}
+
+function brookHeaders(stack: cdk.Stack): cloudfront.ResponseHeadersPolicy {
+  return new cloudfront.ResponseHeadersPolicy(stack, 'BrookHeaders', {
+    comment: "AWS's SecurityHeadersPolicy, plus the WWW-Authenticate that function URLs rename",
+    customHeadersBehavior: {
+      customHeaders: [{ header: 'WWW-Authenticate', override: false, value: 'Bearer' }]
+    },
+    securityHeadersBehavior: {
+      contentTypeOptions: { override: true },
+      frameOptions: { frameOption: cloudfront.HeadersFrameOption.SAMEORIGIN, override: false },
+      referrerPolicy: {
+        override: false,
+        referrerPolicy: cloudfront.HeadersReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN
+      },
+      strictTransportSecurity: { accessControlMaxAge: cdk.Duration.days(365), override: false },
+      xssProtection: { modeBlock: true, override: false, protection: true }
+    }
+  });
 }
 
 function modelStatements(stack: cdk.Stack, modelId: string): iam.PolicyStatement[] {
