@@ -105,8 +105,9 @@ class PromptScreeningTests(unittest.TestCase):
         response, log = self.invoke(self.client())
 
         self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.get_json()["code"], "catalog_mismatch")
         self.assertIn(
-            f"Glue has no table {catalog.database}.{missing}.", response.get_json()["error"]
+            f"Glue has no table {catalog.database}.{missing}.", response.get_json()["message"]
         )
         self.assertEqual(log["outcome"], "catalog_mismatch")
         self.aws.model.converse.assert_not_called()
@@ -119,7 +120,7 @@ class PromptScreeningTests(unittest.TestCase):
         self.assertEqual(
             response.get_json(),
             {
-                "answer": "I couldn't process that prompt. Try rephrasing it as a market-data question.",
+                "text": "I couldn't process that prompt. Try rephrasing it as a market-data question.",
                 "query_ids": [],
             },
         )
@@ -168,6 +169,7 @@ class PromptScreeningTests(unittest.TestCase):
         with self.assertLogs("tug.invocations", level="INFO"):
             response = self.client().post("/invocations", json={"prompt": "  "})
         self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.get_json()["code"], "invalid_prompt")
         self.assertEqual(self.aws.mock_calls, [])
 
     def test_selects_an_approved_model_for_each_request(self) -> None:
@@ -203,7 +205,8 @@ class PromptScreeningTests(unittest.TestCase):
             response = self.client().post(
                 "/invocations", json={"prompt": PROMPT, "model": "fixture-model"}
             )
-        self.assertEqual(response.get_json(), {"code": "unsupported_model"})
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.get_json()["code"], "unsupported_model")
         self.assertEqual(self.aws.mock_calls, [])
 
     def test_reports_a_model_access_error_without_falling_back(self) -> None:
@@ -216,7 +219,8 @@ class PromptScreeningTests(unittest.TestCase):
                 "/invocations",
                 json={"prompt": PROMPT, "model": "nova"},
             )
-        self.assertEqual(response.get_json(), {"code": "model_unavailable"})
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.get_json()["code"], "model_unavailable")
         self.aws.model.converse.assert_called_once()
         self.assertEqual(
             self.aws.model.converse.call_args.kwargs["modelId"], bedrock_models()["nova"].model_id

@@ -1,8 +1,25 @@
 import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import replyEvents from '../../../../protocol/json-schema/reply-events.v1.schema.json';
 import { streamKeepaliveMs } from '../conversation.ts';
-import { askChat, askMarketData, BrookError } from './client.ts';
+import { askBedrockConverseStreamChat, askMarketDataAgent, BrookError } from './client.ts';
 import { streamOf } from './stream-of.ts';
+
+type ReplyEvent = { event: string; data: Record<string, unknown> };
+
+/** The protocol's example of this event with exactly these fields. */
+function example(event: string, ...fields: string[]): ReplyEvent {
+	const found = (replyEvents.examples as ReplyEvent[]).find(
+		(candidate) =>
+			candidate.event === event &&
+			Object.keys(candidate.data).sort().join() === [...fields].sort().join()
+	);
+	if (!found) throw new Error(`The schema has no ${event} example with ${fields.join(', ')}`);
+	return found;
+}
+
+const serverSent = (...events: ReplyEvent[]) =>
+	events.map(({ event, data }) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join('');
 
 function brookReplies(status: number, ...chunks: string[]) {
 	const fetch = vi.fn(() => Promise.resolve(new Response(streamOf(...chunks), { status })));
@@ -34,10 +51,11 @@ describe('askChat', () => {
 		const fetch = brookReplies(
 			200,
 			'event: delta\ndata: {"text":"Hel"}\n\n',
-			'event: delta\ndata: {"text":"lo"}\n\nevent: done\ndata: {"stop_reason":"end_turn"}\n\n'
+			'event: delta\ndata: {"text":"lo"}\n\n' +
+				serverSent(example('done', 'query_ids', 'stop_reason', 'usage'))
 		);
 		const turns = [{ role: 'user' as const, content: 'Hyvää päivää 🙂' }];
-		expect(await collect(askChat(turns, 'token', signal))).toEqual([
+		expect(await collect(askBedrockConverseStreamChat(turns, 'token', signal))).toEqual([
 			{ kind: 'text', text: 'Hel' },
 			{ kind: 'text', text: 'lo' }
 		]);
@@ -57,7 +75,9 @@ describe('askChat', () => {
 		vi.useFakeTimers();
 		const fetch = vi.fn(() => Promise.resolve(new Response(new ReadableStream<Uint8Array>())));
 		vi.stubGlobal('fetch', fetch);
-		const failure = failureOf(askChat([{ role: 'user', content: 'Hi' }], 'token', signal));
+		const failure = failureOf(
+			askBedrockConverseStreamChat([{ role: 'user', content: 'Hi' }], 'token', signal)
+		);
 		await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
 		await vi.advanceTimersByTimeAsync(3 * streamKeepaliveMs);
 
@@ -69,26 +89,35 @@ describe('askChat', () => {
 
 	it('fails when the stream ends without done', async () => {
 		brookReplies(200, 'event: delta\ndata: {"text":"Hel"}\n\n');
-		expect((await failureOf(askChat([], 't', signal))).code).toBe('incomplete');
+		expect((await failureOf(askBedrockConverseStreamChat([], 't', signal))).code).toBe(
+			'incomplete'
+		);
 	});
 });
 
 describe('askMarketData', () => {
-	it('streams progress, then the answer', async () => {
-		brookReplies(
-			200,
-			'event: progress\ndata: {"message":"Running query 1"}\n\n',
-			'event: answer\ndata: {"answer":"**Up** 2%","query_ids":["q1"]}\n\n'
-		);
-		expect(await collect(askMarketData('Why?', undefined, 't', signal))).toEqual([
-			{ kind: 'progress', message: 'Running query 1' },
-			{ kind: 'answer', answer: '**Up** 2%', queryIds: ['q1'] }
+	it('reads the examples of the protocol, and skips an event it does not know', async () => {
+		const progress = example('progress', 'message');
+		const delta = example('delta', 'text');
+		const chart = { event: 'chart', data: { rows: [[1, 2]] } };
+		brookReplies(200, serverSent(progress, chart, delta, example('done', 'query_ids')));
+		expect(await collect(askMarketDataAgent('Why?', undefined, 't', signal))).toEqual([
+			{ kind: 'progress', message: progress.data.message },
+			{ kind: 'text', text: delta.data.text }
 		]);
+	});
+
+	it('passes on a failure in the stream', async () => {
+		const failure = example('error', 'code', 'message');
+		brookReplies(200, serverSent(example('progress', 'message'), failure));
+		expect(await failureOf(askMarketDataAgent('Why?', undefined, 't', signal))).toEqual(
+			failure.data
+		);
 	});
 
 	it("passes on Brook's failures", async () => {
 		brookReplies(503, '{"code":"tug_offline","message":"Tug is not running. Try again later"}');
-		expect(await failureOf(askMarketData('Why?', 'nova', 't', signal))).toEqual({
+		expect(await failureOf(askMarketDataAgent('Why?', 'nova', 't', signal))).toEqual({
 			code: 'tug_offline',
 			message: 'Tug is not running. Try again later'
 		});
@@ -96,12 +125,14 @@ describe('askMarketData', () => {
 
 	it('names the failure when the firewall replies without JSON', async () => {
 		brookReplies(403, '<html>Forbidden</html>');
-		expect((await failureOf(askMarketData('Why?', undefined, 't', signal))).code).toBe('forbidden');
+		expect((await failureOf(askMarketDataAgent('Why?', undefined, 't', signal))).code).toBe(
+			'forbidden'
+		);
 	});
 
 	it('refuses replies it cannot read', async () => {
-		brookReplies(200, 'event: answer\ndata: {"answer":42}\n\n');
-		expect((await failureOf(askMarketData('Why?', undefined, 't', signal))).code).toBe(
+		brookReplies(200, 'event: delta\ndata: {"text":42}\n\n');
+		expect((await failureOf(askMarketDataAgent('Why?', undefined, 't', signal))).code).toBe(
 			'invalid_reply'
 		);
 	});

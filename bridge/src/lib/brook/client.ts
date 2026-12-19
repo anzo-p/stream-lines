@@ -5,9 +5,7 @@ const keepAliveDeadlineMs = 3 * streamKeepaliveMs;
 
 export type ChatTurn = { role: 'user' | 'assistant'; content: string };
 export type BrookFailure = { code: string; message: string };
-export type ChatUpdate = { kind: 'text'; text: string };
-export type MarketDataUpdate =
-	{ kind: 'progress'; message: string } | { kind: 'answer'; answer: string; queryIds: string[] };
+export type ReplyUpdate = { kind: 'progress'; message: string } | { kind: 'text'; text: string };
 
 export class BrookError extends Error {
 	constructor(readonly failure: BrookFailure) {
@@ -15,46 +13,36 @@ export class BrookError extends Error {
 	}
 }
 
-/** A plain chat with Brook's model. Streams the reply text in pieces. */
-export async function* askChat(
+export function askBedrockConverseStreamChat(
 	turns: ChatTurn[],
 	token: string,
 	signal: AbortSignal
-): AsyncGenerator<ChatUpdate> {
-	for await (const { event, data } of post(
-		'/v1/chat',
-		{ messages: turns, stream: true },
-		token,
-		signal
-	)) {
-		const payload = parse(data);
-		if (event === 'delta') yield { kind: 'text', text: text(payload, 'text') };
-		else if (event === 'done') return;
-		else if (event === 'error') throw new BrookError(failureIn(payload));
-	}
-	throw incomplete();
+): AsyncGenerator<ReplyUpdate> {
+	return reply('/v1/chat', { messages: turns, stream: true }, token, signal);
 }
 
-/** A question to Tug about market data. Streams its progress, then the answer. */
-export async function* askMarketData(
+// MarketData Agent Tug streams its progress and then responds a full answer
+export function askMarketDataAgent(
 	prompt: string,
 	model: string | undefined,
 	token: string,
 	signal: AbortSignal
-): AsyncGenerator<MarketDataUpdate> {
+): AsyncGenerator<ReplyUpdate> {
 	const body = { prompt, stream: true, ...(model ? { model } : {}) };
-	for await (const { event, data } of post('/v1/market-data/chat', body, token, signal)) {
-		const payload = parse(data);
-		if (event === 'progress') yield { kind: 'progress', message: text(payload, 'message') };
-		else if (event === 'answer') {
-			const queryIds = payload.query_ids;
-			yield {
-				kind: 'answer',
-				answer: text(payload, 'answer'),
-				queryIds: Array.isArray(queryIds) ? queryIds.filter((id) => typeof id === 'string') : []
-			};
-			return;
-		} else if (event === 'error') throw new BrookError(failureIn(payload));
+	return reply('/v1/market-data/chat', body, token, signal);
+}
+
+async function* reply(
+	path: string,
+	body: unknown,
+	token: string,
+	signal: AbortSignal
+): AsyncGenerator<ReplyUpdate> {
+	for await (const { event, data } of post(path, body, token, signal)) {
+		if (event === 'progress') yield { kind: 'progress', message: text(parse(data), 'message') };
+		else if (event === 'delta') yield { kind: 'text', text: text(parse(data), 'text') };
+		else if (event === 'done') return;
+		else if (event === 'error') throw new BrookError(failureIn(parse(data)));
 	}
 	throw incomplete();
 }

@@ -7,6 +7,7 @@ from time import monotonic, sleep
 from typing import Any
 from unittest.mock import Mock, patch
 
+from fixtures import server_sent_events
 from flask import Flask
 from werkzeug.test import TestResponse
 
@@ -16,11 +17,11 @@ from tug.http.api import register_routes
 from tug.invocation import Invocation
 
 REPLY = {"answer": "40 bars.", "query_ids": ["query-1"]}
+ANSWERED = [("delta", {"text": "40 bars."}), ("done", {"query_ids": ["query-1"]})]
 
 
-def messages(response: TestResponse) -> list[dict[str, Any]]:
-    events = response.get_data(as_text=True).split("\n\n")
-    return [json.loads(event.removeprefix("data: ")) for event in events if event]
+def events(response: TestResponse) -> list[tuple[str, Any]]:
+    return server_sent_events(response.get_data(as_text=True))
 
 
 class ProgressStreamTests(unittest.TestCase):
@@ -52,8 +53,8 @@ class ProgressStreamTests(unittest.TestCase):
 
         self.assertEqual(response.mimetype, "text/event-stream")
         self.assertEqual(
-            [json.loads(chunk.removeprefix(b"data: ")) for chunk in map(_as_bytes, received)],
-            [{"progress": "Running query 1"}, REPLY],
+            server_sent_events(b"".join(map(_as_bytes, received)).decode()),
+            [("progress", {"message": "Running query 1"}), *ANSWERED],
         )
         self.assertEqual(len(logs.records), 1)
         self.assertEqual(json.loads(logs.records[0].getMessage())["outcome"], "answered")
@@ -84,13 +85,13 @@ class ProgressStreamTests(unittest.TestCase):
         with self.assertLogs("tug.invocations", level="INFO") as logs:
             response = self.post(answer)
 
-        self.assertEqual(response.get_json(), REPLY)
+        self.assertEqual(response.get_json(), {"text": "40 bars.", "query_ids": ["query-1"]})
         self.assertEqual(len(logs.records), 1)
 
     def test_a_late_failure_is_the_last_message(self) -> None:
-        for error, last in (
-            (ModelUnavailable("AccessDeniedException"), {"code": "model_unavailable"}),
-            (RuntimeError("secret detail"), {"error": "Tug failed. Check its runtime logs."}),
+        for error, code in (
+            (ModelUnavailable("AccessDeniedException"), "model_unavailable"),
+            (RuntimeError("secret detail"), "tug_failed"),
         ):
 
             def answer(
@@ -109,10 +110,11 @@ class ProgressStreamTests(unittest.TestCase):
                 self.assertLogs("test-tug-stream", level=logging.WARNING),
                 self.assertLogs("tug.invocations", level="INFO"),
             ):
-                self.assertEqual(
-                    messages(self.post(answer, stream=True)),
-                    [{"progress": "Asking the model"}, last],
-                )
+                received = events(self.post(answer, stream=True))
+                self.assertEqual(len(received), 2)
+                self.assertEqual(received[0], ("progress", {"message": "Asking the model"}))
+                self.assertEqual((received[1][0], received[1][1]["code"]), ("error", code))
+                self.assertNotIn("secret detail", json.dumps(received))
 
     def test_a_caller_that_leaves_stops_the_work(self) -> None:
         work_stopped = Event()
@@ -150,10 +152,11 @@ class ProgressStreamTests(unittest.TestCase):
             patch("tug.http.api.REQUEST_TIMEOUT", 0.2),
             self.assertLogs("tug.invocations", level="INFO") as logs,
         ):
-            received = messages(self.post(answer, stream=True))
+            received = events(self.post(answer, stream=True))
         release.set()
 
-        self.assertIn("timed out", received[-1]["answer"])
+        self.assertIn("timed out", received[-2][1]["text"])
+        self.assertEqual(received[-1], ("done", {"query_ids": []}))
         self.assertEqual(json.loads(logs.records[0].getMessage())["outcome"], "timeout")
         self.assertTrue(stopped_by_the_deadline.wait(timeout=5))
 

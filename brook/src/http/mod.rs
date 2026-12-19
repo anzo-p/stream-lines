@@ -2,6 +2,7 @@ mod bedrock_chat;
 mod error_response;
 mod guards;
 mod market_data_chat;
+mod replies;
 
 use std::{future::Future, io, sync::Arc};
 

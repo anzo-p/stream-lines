@@ -9,11 +9,15 @@ use aws_sdk_bedrockruntime::{
         InferenceConfiguration, Message, StopReason,
     },
 };
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use tokio::time::{Instant, timeout, timeout_at};
 use tracing::{info, warn};
 
-use crate::{auth::AuthenticatedUser, conversation::CONVERSATION};
+use crate::{
+    auth::AuthenticatedUser,
+    conversation::CONVERSATION,
+    reply_events::{Delta, Done, ReplyEvent, Usage},
+};
 
 // The protocol of Bedrock ConverseStream API is entirely defined by AWS
 #[derive(Clone)]
@@ -82,12 +86,6 @@ pub(crate) enum ChatRole {
     Assistant,
 }
 
-#[derive(Serialize)]
-pub(crate) struct Usage {
-    pub(crate) input_tokens: i32,
-    pub(crate) output_tokens: i32,
-}
-
 pub(crate) struct ChatStream {
     upstream: BedrockStream,
     user: String,
@@ -95,11 +93,6 @@ pub(crate) struct ChatStream {
     deadline: Instant,
     stop_reason: Option<StopReason>,
     usage: Option<Usage>,
-}
-
-pub(crate) enum BedrockChatEvent {
-    Delta(String),
-    Done(String, Option<Usage>),
 }
 
 pub(crate) enum ChatStreamError {
@@ -124,24 +117,24 @@ impl ChatStreamError {
 }
 
 impl ChatStream {
-    pub(crate) async fn next_event(&mut self) -> Result<BedrockChatEvent, ChatStreamError> {
+    pub(crate) async fn next_event(&mut self) -> Result<ReplyEvent, ChatStreamError> {
         let result = self.read_event().await;
         match &result {
-            Ok(BedrockChatEvent::Delta(_)) => {}
-            Ok(BedrockChatEvent::Done(stop_reason, usage)) => info!(
+            Ok(ReplyEvent::Done(done)) => info!(
                 user = self.user.as_str(),
                 elapsed_ms = self.started.elapsed().as_millis(),
-                stop_reason = stop_reason.as_str(),
-                input_tokens = usage.as_ref().map(|usage| usage.input_tokens),
-                output_tokens = usage.as_ref().map(|usage| usage.output_tokens),
+                stop_reason = done.stop_reason.as_deref(),
+                input_tokens = done.usage.as_ref().map(|usage| usage.input_tokens),
+                output_tokens = done.usage.as_ref().map(|usage| usage.output_tokens),
                 "Bedrock chat completed"
             ),
+            Ok(_) => {}
             Err(error) => log_failure(&self.user, self.started, error),
         }
         result
     }
 
-    async fn read_event(&mut self) -> Result<BedrockChatEvent, ChatStreamError> {
+    async fn read_event(&mut self) -> Result<ReplyEvent, ChatStreamError> {
         loop {
             let poll_deadline = self
                 .deadline
@@ -149,7 +142,7 @@ impl ChatStream {
             match timeout_at(poll_deadline, self.upstream.stream.recv()).await {
                 Ok(Ok(Some(ConverseStreamOutput::ContentBlockDelta(event)))) => {
                     if let Some(ContentBlockDelta::Text(text)) = event.delta {
-                        return Ok(BedrockChatEvent::Delta(text));
+                        return Ok(ReplyEvent::Delta(Delta { text }));
                     }
                 }
                 Ok(Ok(Some(ConverseStreamOutput::MessageStop(event)))) => {
@@ -168,9 +161,7 @@ impl ChatStream {
                     return self
                         .stop_reason
                         .take()
-                        .map(|reason| {
-                            BedrockChatEvent::Done(reason.as_str().to_owned(), self.usage.take())
-                        })
+                        .map(|reason| completed(&reason, self.usage.take()))
                         .ok_or(ChatStreamError::Incomplete);
                 }
                 Ok(Err(error)) => return Err(ChatStreamError::Interrupted(aws_error_code(&error))),
@@ -178,6 +169,14 @@ impl ChatStream {
             }
         }
     }
+}
+
+fn completed(stop_reason: &StopReason, usage: Option<Usage>) -> ReplyEvent {
+    ReplyEvent::Done(Done {
+        query_ids: Vec::new(),
+        stop_reason: Some(stop_reason.as_str().to_owned()),
+        usage,
+    })
 }
 
 fn log_failure(user: &str, started: Instant, error: &ChatStreamError) {
@@ -212,4 +211,23 @@ fn into_bedrock_messages(messages: Vec<ChatMessage>) -> Result<Vec<Message>, Cha
         })
         .collect();
     messages.map_err(|_| ChatStreamError::EncodeMessages)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::reply_events::tests::example;
+
+    use super::*;
+
+    #[test]
+    fn ends_a_chat_like_the_protocol_example() {
+        let usage = Usage {
+            input_tokens: 412,
+            output_tokens: 96,
+        };
+        assert_eq!(
+            serde_json::to_value(completed(&StopReason::EndTurn, Some(usage))).unwrap(),
+            example("done", &["query_ids", "stop_reason", "usage"]),
+        );
+    }
 }
