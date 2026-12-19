@@ -1,0 +1,145 @@
+use std::{env, fs, net::SocketAddr};
+
+use anyhow::{Context, Result, anyhow, ensure};
+use aws_config::SdkConfig;
+use aws_lc_rs::{hmac, rand::SystemRandom};
+
+use crate::clients::tug::TugRuntime;
+
+const DEFAULT_LISTEN_ADDRESS: &str = "127.0.0.1:8080";
+
+pub(crate) struct Config {
+    pub(crate) listen_address: SocketAddr,
+    pub(crate) region: String,
+    pub(crate) tokens: TokenSettings,
+    pub(crate) tug: Option<TugSettings>,
+    pub(crate) origin_token: Option<String>,
+}
+
+pub(crate) struct TokenSettings {
+    pub(crate) issuer: String,
+    pub(crate) client_id: String,
+    pub(crate) local_public_key: Option<Vec<u8>>,
+}
+
+pub(crate) struct TugSettings {
+    pub(crate) runtime: TugRuntime,
+    pub(crate) session_key: hmac::Key,
+}
+
+impl Config {
+    pub(crate) async fn read(aws: &SdkConfig) -> Result<Self> {
+        let listen_address: SocketAddr = optional_env("BROOK_LISTEN_ADDR")?
+            .as_deref()
+            .unwrap_or(DEFAULT_LISTEN_ADDRESS)
+            .parse()
+            .context("invalid BROOK_LISTEN_ADDR")?;
+        let region = aws
+            .region()
+            .context("set AWS_REGION or configure an AWS profile region")?
+            .to_string();
+        let tokens = TokenSettings {
+            issuer: required_env("BROOK_JWT_ISSUER")?,
+            client_id: required_env("BROOK_JWT_CLIENT_ID")?,
+            local_public_key: local_jwt_public_key()?,
+        };
+        let tug = match tug_runtime(aws)? {
+            Some(runtime) => Some(TugSettings {
+                runtime,
+                session_key: tug_session_key(aws).await?,
+            }),
+            None => None,
+        };
+        Ok(Self {
+            listen_address,
+            region,
+            tokens,
+            tug,
+            origin_token: origin_token(aws).await?,
+        })
+    }
+}
+
+fn local_jwt_public_key() -> Result<Option<Vec<u8>>> {
+    if let Some(pem) = optional_env("BROOK_JWT_PUBLIC_KEY")? {
+        return Ok(Some(pem.into_bytes()));
+    }
+    match optional_env("BROOK_JWT_PUBLIC_KEY_FILE")? {
+        Some(path) => Ok(Some(
+            fs::read(path).context("read BROOK_JWT_PUBLIC_KEY_FILE")?,
+        )),
+        None => Ok(None),
+    }
+}
+
+/// TUG_RUNTIME_ARN names Tug. TUG_RUNTIME_ARN_PARAMETER names a Parameter Store parameter
+/// holding the ARN, for a Tug that gets a new one on every deploy.
+fn tug_runtime(aws: &SdkConfig) -> Result<Option<TugRuntime>> {
+    if let Some(runtime_arn) = optional_env("TUG_RUNTIME_ARN")? {
+        return Ok(Some(TugRuntime::Fixed(runtime_arn.into())));
+    }
+    Ok(optional_env("TUG_RUNTIME_ARN_PARAMETER")?
+        .map(|name| TugRuntime::from_parameter(aws_sdk_ssm::Client::new(aws), name)))
+}
+
+/// Keys Tug session IDs. Every running Brook needs the same key, or a follow-up question
+/// starts a new Tug session. Without one, Brook makes a key of its own.
+async fn tug_session_key(aws: &SdkConfig) -> Result<hmac::Key> {
+    let hex_key = if let Some(key) = optional_env("BROOK_TUG_SESSION_KEY")? {
+        key
+    } else if let Some(secret_id) = optional_env("BROOK_TUG_SESSION_KEY_SECRET")? {
+        secret_text(aws, &secret_id).await?
+    } else {
+        return hmac::Key::generate(hmac::HMAC_SHA256, &SystemRandom::new())
+            .context("generate Brook's Tug session key");
+    };
+    let mut key = [0; 32];
+    hex::decode_to_slice(hex_key.trim(), &mut key)
+        .map_err(|_| anyhow!("the Tug session key must be 32 bytes encoded as hex"))?;
+    Ok(hmac::Key::new(hmac::HMAC_SHA256, &key))
+}
+
+/// The token that CloudFront adds to each request, so that Brook refuses calls that bypass it.
+/// Required on Lambda, where Brook is public. Optional elsewhere, such as on your computer.
+async fn origin_token(aws: &SdkConfig) -> Result<Option<String>> {
+    let on_lambda = env::var_os("AWS_LAMBDA_FUNCTION_NAME").is_some();
+    let Some(secret_id) = optional_env("BROOK_ORIGIN_TOKEN_SECRET")? else {
+        ensure!(!on_lambda, "set BROOK_ORIGIN_TOKEN_SECRET on Lambda");
+        return Ok(None);
+    };
+    let token = secret_text(aws, &secret_id).await?;
+    ensure!(
+        token.len() >= 32,
+        "the origin token must be at least 32 characters"
+    );
+    Ok(Some(token))
+}
+
+/// Errors name the secret, never its value.
+async fn secret_text(aws: &SdkConfig, secret_id: &str) -> Result<String> {
+    aws_sdk_secretsmanager::Client::new(aws)
+        .get_secret_value()
+        .secret_id(secret_id)
+        .send()
+        .await
+        .with_context(|| format!("read the secret {secret_id}"))?
+        .secret_string()
+        .map(str::to_owned)
+        .with_context(|| format!("the secret {secret_id} has no text"))
+}
+
+fn required_env(name: &str) -> Result<String> {
+    optional_env(name)?.with_context(|| format!("set {name}"))
+}
+
+/// A nonempty value, or None when the variable is not set.
+fn optional_env(name: &str) -> Result<Option<String>> {
+    match env::var(name) {
+        Ok(value) => {
+            ensure!(!value.trim().is_empty(), "{name} must be nonempty");
+            Ok(Some(value))
+        }
+        Err(env::VarError::NotPresent) => Ok(None),
+        Err(error) => Err(error).with_context(|| format!("read {name}")),
+    }
+}
