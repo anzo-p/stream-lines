@@ -44,7 +44,7 @@ impl From<AppError> for HttpError {
             | AppError::ChatTooLong { .. }
             | AppError::UnsupportedTugModel => StatusCode::BAD_REQUEST,
             AppError::Unauthorized => StatusCode::UNAUTHORIZED,
-            AppError::InsufficientScope(_) | AppError::Forbidden => StatusCode::FORBIDDEN,
+            AppError::InsufficientScope(_) => StatusCode::FORBIDDEN,
             AppError::Busy(_)
             | AppError::TugNotConfigured
             | AppError::TugOffline

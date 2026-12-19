@@ -69,18 +69,9 @@ async fn main() -> Result<()> {
         address = %listener.local_addr()?,
         region = %config.region,
         tug_configured = tug.is_some(),
-        origin_token_required = config.origin_token.is_some(),
         "Brook listening"
     );
-    http::serve(
-        listener,
-        chat,
-        tug,
-        access,
-        config.origin_token,
-        shutdown_signal(),
-    )
-    .await?;
+    http::serve(listener, chat, tug, access, shutdown_signal()).await?;
     Ok(())
 }
 

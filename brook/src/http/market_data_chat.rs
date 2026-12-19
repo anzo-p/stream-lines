@@ -236,7 +236,7 @@ mod tests {
             authorizer: fixed_key(),
             token_header: header::AUTHORIZATION,
         };
-        let app = router(bedrock, Some(tug), access, None);
+        let app = router(bedrock, Some(tug), access);
         let send = |token: Option<&str>, body: &'static str| {
             let mut request = axum::http::Request::post("/v1/market-data/chat")
                 .header(header::CONTENT_TYPE, "application/json");

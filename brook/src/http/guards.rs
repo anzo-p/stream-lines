@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use aws_lc_rs::constant_time;
 use axum::{
     extract::{Request, State},
     http::{HeaderMap, HeaderName, HeaderValue, header},
@@ -8,28 +7,13 @@ use axum::{
     response::Response,
 };
 
-use crate::{app_error::AppError, auth::Authorizer, config::OriginToken};
+use crate::{app_error::AppError, auth::Authorizer};
 
 use super::error_response::HttpError;
 
 pub(crate) struct ChatAccess {
     pub(crate) authorizer: Authorizer,
     pub(crate) token_header: HeaderName,
-}
-
-pub(super) async fn require_origin_token(
-    State(token): State<Arc<OriginToken>>,
-    request: Request,
-    next: Next,
-) -> Result<Response, HttpError> {
-    let presented = request
-        .headers()
-        .get(&token.header)
-        .map(HeaderValue::as_bytes)
-        .unwrap_or_default();
-    constant_time::verify_slices_are_equal(presented, token.value.as_bytes())
-        .map_err(|_| AppError::Forbidden)?;
-    Ok(next.run(request).await)
 }
 
 /// Replies are data, never pages: a browser must not render, frame or cache them.
@@ -125,7 +109,6 @@ mod tests {
             bedrock(),
             None,
             access_with_token_in("x-viewer-authorization"),
-            None,
         );
         let bearer = format!("Bearer {TOKEN}");
         let in_authorization = ask_market_data().header(header::AUTHORIZATION, &bearer);
@@ -148,58 +131,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn refuses_calls_that_bypass_cloudfront_and_marks_every_reply_as_data() {
-        let origin_token = "fixture-origin-token-0123456789abcdef";
-        let app = router(
-            bedrock(),
-            None,
-            access_with_token_in("authorization"),
-            Some(OriginToken {
-                header: HeaderName::from_static("x-fixture-origin"),
-                value: origin_token.to_owned(),
-            }),
-        );
-        let send_as = |header_name: &'static str, origin: Option<&str>| {
-            let mut request =
-                ask_market_data().header(header::AUTHORIZATION, format!("Bearer {TOKEN}"));
-            if let Some(origin) = origin {
-                request = request.header(header_name, origin);
-            }
-            app.clone()
-                .oneshot(request.body(Body::from(PROMPT)).unwrap())
-        };
-        let send = |origin: Option<&str>| send_as("x-fixture-origin", origin);
-        for origin in [
-            None,
-            Some("wrong"),
-            Some("fixture-origin-token-0123456789abcdeF"),
-        ] {
-            assert_eq!(send(origin).await.unwrap().status(), StatusCode::FORBIDDEN);
-        }
-        assert_eq!(
-            send_as("x-origin-verify", Some(origin_token))
-                .await
-                .unwrap()
-                .status(),
-            StatusCode::FORBIDDEN
-        );
-        // Past CloudFront's check, this Brook has no Tug to ask.
-        assert_eq!(
-            send(Some(origin_token)).await.unwrap().status(),
-            StatusCode::SERVICE_UNAVAILABLE
-        );
-
-        let health = app
-            .clone()
-            .oneshot(
-                axum::http::Request::get("/healthz")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(health.status(), StatusCode::NO_CONTENT);
-        for response in [health, send(None).await.unwrap()] {
+    async fn marks_every_reply_as_data() {
+        let app = router(bedrock(), None, access_with_token_in("authorization"));
+        let health = axum::http::Request::get("/healthz").body(Body::empty());
+        let unauthorized = ask_market_data().body(Body::from(PROMPT));
+        for request in [health.unwrap(), unauthorized.unwrap()] {
+            let response = app.clone().oneshot(request).await.unwrap();
             let headers = response.headers();
             assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
             assert_eq!(headers[header::CACHE_CONTROL], "no-store");
