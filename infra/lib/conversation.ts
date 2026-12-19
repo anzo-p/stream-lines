@@ -11,7 +11,7 @@ type Conversation = { chatModel: ChatModel; patience: Record<string, Patience>; 
 
 const conversation = JSON.parse(readFileSync(sharedConversationFile, 'utf8')) as Conversation;
 
-export function bedRockChatModelId(): string {
+export function bedrockChatModelId(): string {
   const { modelId } = conversation.chatModel;
   if (typeof modelId !== 'string' || modelId.trim() === '')
     throw new Error(`${sharedConversationFile}: chatModel needs a modelId`);

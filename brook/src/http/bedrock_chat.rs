@@ -1,5 +1,5 @@
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     extract::{State, rejection::JsonRejection},
     http::{HeaderValue, header},
     response::{
@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     app_error::AppError,
+    auth::AuthenticatedUser,
     clients::bedrock::{BedrockChat, BedrockChatEvent, ChatMessage, ChatRole, ChatStream, Usage},
     conversation::CONVERSATION,
 };
@@ -52,6 +53,7 @@ struct BufferedReply {
 
 async fn reply(
     State(chat): State<BedrockChat>,
+    Extension(user): Extension<AuthenticatedUser>,
     payload: Result<Json<ChatRequest>, JsonRejection>,
 ) -> Result<Response, HttpError> {
     let Json(request) = payload.map_err(|error| {
@@ -60,7 +62,7 @@ async fn reply(
     let stream_response = request.stream.unwrap_or(true);
     validate_messages(&request.messages)?;
     let stream = chat
-        .start_stream(request.messages)
+        .start_stream(&user, request.messages)
         .await
         .map_err(AppError::from)?;
     let mut response = if stream_response {
@@ -75,18 +77,21 @@ async fn reply(
 }
 
 fn validate_messages(messages: &[ChatMessage]) -> Result<(), AppError> {
-    if !matches!(
-        messages.first(),
-        Some(ChatMessage {
-            role: ChatRole::User,
-            ..
-        })
-    ) || messages
-        .iter()
-        .any(|message| message.content.trim().is_empty())
+    let turns_alternate_from_user = messages.iter().enumerate().all(|(index, message)| {
+        matches!(
+            (index % 2, &message.role),
+            (0, ChatRole::User) | (1, ChatRole::Assistant)
+        )
+    });
+    let ends_with_user = messages.len() % 2 == 1;
+    if !turns_alternate_from_user
+        || !ends_with_user
+        || messages
+            .iter()
+            .any(|message| message.content.trim().is_empty())
     {
         return Err(AppError::InvalidMessages(
-            "Provide nonempty messages starting with a user message",
+            "Provide nonempty messages that alternate between user and assistant, starting and ending with a user message",
         ));
     }
     let max_question_chars = CONVERSATION.max_prompt_chars;
@@ -170,6 +175,7 @@ mod tests {
             "messages": [
                 {"role": "user", "content": "question"},
                 {"role": "assistant", "content": "answer"},
+                {"role": "user", "content": "follow-up"},
             ],
         }))
         .unwrap();
@@ -186,11 +192,18 @@ mod tests {
     }
 
     #[test]
-    fn requires_nonempty_messages_beginning_with_a_user_message() {
+    fn requires_nonempty_alternating_messages_from_and_to_the_user() {
+        let (user, assistant) = (
+            json!({"role": "user", "content": "text"}),
+            json!({"role": "assistant", "content": "text"}),
+        );
         for messages in [
             json!([]),
-            json!([{"role": "assistant", "content": "text"}]),
+            json!([assistant]),
             json!([{"role": "user", "content": "  "}]),
+            json!([user, assistant]),
+            json!([user, user]),
+            json!([user, assistant, assistant]),
         ] {
             let request: ChatRequest =
                 serde_json::from_value(json!({"messages": messages})).unwrap();

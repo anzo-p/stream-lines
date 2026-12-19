@@ -2,7 +2,7 @@ use std::{sync::Arc, time::Duration};
 
 use aws_sdk_bedrockruntime::{
     Client,
-    error::ProvideErrorMetadata,
+    error::{ProvideErrorMetadata, SdkError},
     operation::converse_stream::ConverseStreamOutput as BedrockStream,
     types::{
         ContentBlock, ContentBlockDelta, ConversationRole, ConverseStreamOutput,
@@ -10,24 +10,21 @@ use aws_sdk_bedrockruntime::{
     },
 };
 use serde::{Deserialize, Serialize};
-use tokio::{
-    sync::{OwnedSemaphorePermit, Semaphore},
-    time::{Instant, timeout, timeout_at},
-};
-use tracing::warn;
+use tokio::time::{Instant, timeout, timeout_at};
+use tracing::{info, warn};
 
-const MAX_IN_FLIGHT: usize = 32;
+use crate::auth::AuthenticatedUser;
+
 const MAX_OUTPUT_TOKENS: i32 = 1024;
 const START_TIMEOUT: Duration = Duration::from_secs(30);
 const STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_STREAM_TIME: Duration = Duration::from_secs(300);
 
-// The protocol of BedRock ConverseStream API is entirely defined by AWS
+// The protocol of Bedrock ConverseStream API is entirely defined by AWS
 #[derive(Clone)]
 pub struct BedrockChat {
     client: Client,
     model_id: Arc<str>,
-    slots: Arc<Semaphore>,
 }
 
 impl BedrockChat {
@@ -35,50 +32,44 @@ impl BedrockChat {
         Self {
             client,
             model_id: model_id.into(),
-            slots: Arc::new(Semaphore::new(MAX_IN_FLIGHT)),
         }
     }
 
     pub(crate) async fn start_stream(
         &self,
+        user: &AuthenticatedUser,
         messages: Vec<ChatMessage>,
     ) -> Result<ChatStream, ChatStreamError> {
-        let messages = into_bedrock_messages(messages)?;
-        let permit = self
-            .slots
-            .clone()
-            .try_acquire_owned()
-            .map_err(|_| ChatStreamError::Busy)?;
+        let started = Instant::now();
         let upstream = self
+            .open(messages)
+            .await
+            .inspect_err(|error| log_failure(&user.subject, started, error))?;
+        Ok(ChatStream {
+            upstream,
+            user: user.subject.clone(),
+            started,
+            deadline: Instant::now() + MAX_STREAM_TIME,
+            stop_reason: None,
+            usage: None,
+        })
+    }
+
+    async fn open(&self, messages: Vec<ChatMessage>) -> Result<BedrockStream, ChatStreamError> {
+        let request = self
             .client
             .converse_stream()
             .model_id(self.model_id.as_ref())
-            .set_messages(Some(messages))
+            .set_messages(Some(into_bedrock_messages(messages)?))
             .inference_config(
                 InferenceConfiguration::builder()
                     .max_tokens(MAX_OUTPUT_TOKENS)
                     .build(),
             );
-        let upstream = timeout(START_TIMEOUT, upstream.send())
+        timeout(START_TIMEOUT, request.send())
             .await
             .map_err(|_| ChatStreamError::OpenTimeout)?
-            .map_err(|error| {
-                warn!(
-                    code = error
-                        .as_service_error()
-                        .and_then(ProvideErrorMetadata::code)
-                        .unwrap_or("transport"),
-                    "Bedrock rejected chat stream"
-                );
-                ChatStreamError::OpenFailed
-            })?;
-        Ok(ChatStream {
-            upstream,
-            deadline: Instant::now() + MAX_STREAM_TIME,
-            stop_reason: None,
-            usage: None,
-            _permit: permit,
-        })
+            .map_err(|error| ChatStreamError::OpenFailed(aws_error_code(&error)))
     }
 }
 
@@ -104,10 +95,11 @@ pub(crate) struct Usage {
 
 pub(crate) struct ChatStream {
     upstream: BedrockStream,
+    user: String,
+    started: Instant,
     deadline: Instant,
     stop_reason: Option<StopReason>,
     usage: Option<Usage>,
-    _permit: OwnedSemaphorePermit,
 }
 
 pub(crate) enum BedrockChatEvent {
@@ -117,16 +109,44 @@ pub(crate) enum BedrockChatEvent {
 
 pub(crate) enum ChatStreamError {
     EncodeMessages,
-    Busy,
     OpenTimeout,
-    OpenFailed,
+    OpenFailed(String),
     Timeout,
-    Interrupted,
+    Interrupted(String),
     Incomplete,
+}
+
+impl ChatStreamError {
+    fn code(&self) -> &str {
+        match self {
+            Self::EncodeMessages => "encode_messages",
+            Self::OpenTimeout => "open_timeout",
+            Self::OpenFailed(code) | Self::Interrupted(code) => code,
+            Self::Timeout => "timeout",
+            Self::Incomplete => "incomplete",
+        }
+    }
 }
 
 impl ChatStream {
     pub(crate) async fn next_event(&mut self) -> Result<BedrockChatEvent, ChatStreamError> {
+        let result = self.read_event().await;
+        match &result {
+            Ok(BedrockChatEvent::Delta(_)) => {}
+            Ok(BedrockChatEvent::Done(stop_reason, usage)) => info!(
+                user = self.user.as_str(),
+                elapsed_ms = self.started.elapsed().as_millis(),
+                stop_reason = stop_reason.as_str(),
+                input_tokens = usage.as_ref().map(|usage| usage.input_tokens),
+                output_tokens = usage.as_ref().map(|usage| usage.output_tokens),
+                "Bedrock chat completed"
+            ),
+            Err(error) => log_failure(&self.user, self.started, error),
+        }
+        result
+    }
+
+    async fn read_event(&mut self) -> Result<BedrockChatEvent, ChatStreamError> {
         loop {
             let poll_deadline = self.deadline.min(Instant::now() + STREAM_IDLE_TIMEOUT);
             match timeout_at(poll_deadline, self.upstream.stream.recv()).await {
@@ -156,14 +176,28 @@ impl ChatStream {
                         })
                         .ok_or(ChatStreamError::Incomplete);
                 }
-                Ok(Err(_)) => {
-                    warn!("Bedrock chat stream interrupted");
-                    return Err(ChatStreamError::Interrupted);
-                }
+                Ok(Err(error)) => return Err(ChatStreamError::Interrupted(aws_error_code(&error))),
                 Err(_) => return Err(ChatStreamError::Timeout),
             }
         }
     }
+}
+
+fn log_failure(user: &str, started: Instant, error: &ChatStreamError) {
+    warn!(
+        user,
+        elapsed_ms = started.elapsed().as_millis(),
+        error_code = error.code(),
+        "Bedrock chat failed"
+    );
+}
+
+fn aws_error_code<E: ProvideErrorMetadata, R>(error: &SdkError<E, R>) -> String {
+    error
+        .as_service_error()
+        .and_then(ProvideErrorMetadata::code)
+        .unwrap_or("transport")
+        .to_owned()
 }
 
 fn into_bedrock_messages(messages: Vec<ChatMessage>) -> Result<Vec<Message>, ChatStreamError> {

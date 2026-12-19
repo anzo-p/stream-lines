@@ -55,15 +55,12 @@ impl AppError {
             Self::InsufficientScope => ("insufficient_scope", "The brook/chat scope is required"),
             Self::Busy(message) => ("busy", message),
             Self::Forbidden => ("forbidden", "Forbidden"),
-            Self::TugNotConfigured => (
-                "tug_not_configured",
-                "Set TUG_RUNTIME_ARN or TUG_RUNTIME_ARN_PARAMETER and restart Brook",
-            ),
+            Self::TugNotConfigured => ("tug_not_configured", "Market data is not available here"),
             Self::TugOffline => ("tug_offline", "Tug is not running. Try again later"),
             Self::UnsupportedTugModel => ("unsupported_model", "Choose an enabled Tug model alias"),
             Self::TugModelUnavailable => (
                 "model_unavailable",
-                "The selected Tug model is unavailable. Check Bedrock model access or choose another model",
+                "The selected model is unavailable. Choose another model",
             ),
             Self::EncodeError => ("encode_error", "Could not encode the Tug request"),
             Self::UpstreamTimeout(message) => ("upstream_timeout", message),
@@ -84,13 +81,16 @@ impl From<ChatStreamError> for AppError {
             ChatStreamError::EncodeMessages => {
                 Self::InvalidMessages("Could not encode chat messages")
             }
-            ChatStreamError::Busy => Self::Busy("Too many active chat streams"),
             ChatStreamError::OpenTimeout => {
                 Self::UpstreamTimeout("Bedrock took too long to open a stream")
             }
-            ChatStreamError::OpenFailed => Self::UpstreamError("Could not open a Bedrock stream"),
+            ChatStreamError::OpenFailed(_) => {
+                Self::UpstreamError("Could not open a Bedrock stream")
+            }
             ChatStreamError::Timeout => Self::UpstreamTimeout("Bedrock response timed out"),
-            ChatStreamError::Interrupted => Self::UpstreamError("Bedrock interrupted the response"),
+            ChatStreamError::Interrupted(_) => {
+                Self::UpstreamError("Bedrock interrupted the response")
+            }
             ChatStreamError::Incomplete => Self::UpstreamIncomplete,
         }
     }
@@ -99,7 +99,6 @@ impl From<ChatStreamError> for AppError {
 impl From<TugError> for AppError {
     fn from(error: TugError) -> Self {
         match error {
-            TugError::Busy => Self::Busy("Too many active market-data requests"),
             TugError::Offline => Self::TugOffline,
             TugError::Timeout => Self::UpstreamTimeout("Tug took too long to respond"),
             TugError::Encode => Self::EncodeError,

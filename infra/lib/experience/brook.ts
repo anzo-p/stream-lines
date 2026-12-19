@@ -6,7 +6,7 @@ import * as iam from 'aws-cdk-lib/aws-iam';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as logs from 'aws-cdk-lib/aws-logs';
 import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
-import { bedRockChatModelId, patienceSeconds } from '../conversation';
+import { bedrockChatModelId, patienceSeconds } from '../conversation';
 import { imageTagFromContext } from '../image-tag';
 import { TokenIssuer } from './auth';
 import { tugRuntimeArnParameterName, tugRuntimeName } from './tug';
@@ -98,7 +98,7 @@ export function addBrook(stack: cdk.Stack, { tokens }: BrookProps): cloudfront.B
       resources: [tugRuntimes, tugRuntimes + '/runtime-endpoint/*']
     })
   );
-  for (const statement of modelStatements(stack, bedRockChatModelId())) {
+  for (const statement of modelStatements(stack, bedrockChatModelId())) {
     brook.addToRolePolicy(statement);
   }
 
