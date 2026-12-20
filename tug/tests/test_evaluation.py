@@ -1,6 +1,29 @@
 import unittest
 
+from fixtures import protocol_file
+
+from evaluation.deployed import read_reply
 from evaluation.grading import numbers, problems
+from tug.http.api import server_sent
+
+EXAMPLES = protocol_file("reply-events.v1.schema.json")["examples"]
+
+
+def first_example(event: str) -> dict[str, str]:
+    return next(example["data"] for example in EXAMPLES if example["event"] == event)
+
+
+def streamed(*events: str) -> str:
+    """The first example of each event, as Tug streams them."""
+    return "".join(server_sent(event, first_example(event)) for event in events)
+
+
+class TugReplyTests(unittest.TestCase):
+    def test_reads_the_answer_or_why_there_is_none(self) -> None:
+        answer, failure = first_example("delta")["text"], first_example("error")["code"]
+        self.assertEqual(read_reply(streamed("progress", "delta", "done")), (answer, None))
+        self.assertEqual(read_reply(streamed("progress", "error")), (None, failure))
+        self.assertEqual(read_reply(streamed("progress", "delta")), (None, "incomplete"))
 
 
 class GradingTests(unittest.TestCase):

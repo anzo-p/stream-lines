@@ -1,5 +1,4 @@
 use axum::{
-    Json,
     http::{HeaderValue, header},
     response::{
         IntoResponse, Response, Sse,
@@ -15,7 +14,7 @@ use crate::{
     clients::{bedrock::ChatStream, tug::TugReplies},
     config::CONVERSATION_SETTINGS,
     conversation::MessageFailure,
-    reply_events::{Reply, ReplyEvent},
+    reply_events::ReplyEvent,
 };
 
 use super::error_response::HttpError;
@@ -26,21 +25,12 @@ pub(super) enum Replies {
 }
 
 impl Replies {
-    pub(super) async fn respond(
-        self,
-        stream: bool,
-        recorder: Option<AnswerRecorder>,
-    ) -> Result<Response, HttpError> {
-        let events = self.run(recorder);
-        let mut response = if stream {
-            server_sent(events)
-        } else {
-            collected(events).await?
-        };
+    pub(super) fn respond(self, recorder: Option<AnswerRecorder>) -> Response {
+        let mut response = server_sent(self.run(recorder));
         response
             .headers_mut()
             .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-        Ok(response)
+        response
     }
 
     async fn next_event(&mut self) -> Result<ReplyEvent, AppError> {
@@ -106,16 +96,4 @@ fn server_sent(mut replies: Events) -> Response {
                 .text("keepalive"),
         )
         .into_response()
-}
-
-async fn collected(mut replies: Events) -> Result<Response, HttpError> {
-    let mut text = String::new();
-    while let Some(event) = replies.recv().await {
-        match event? {
-            ReplyEvent::Delta(delta) => text.push_str(&delta.text),
-            ReplyEvent::Done(done) => return Ok(Json(Reply { text, done }).into_response()),
-            ReplyEvent::Progress(_) | ReplyEvent::Error(_) | ReplyEvent::Unknown => {}
-        }
-    }
-    Err(AppError::UpstreamIncomplete.into())
 }

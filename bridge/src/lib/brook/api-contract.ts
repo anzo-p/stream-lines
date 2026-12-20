@@ -3,11 +3,13 @@ import addFormats from 'ajv-formats';
 import { createHash } from 'node:crypto';
 import brookApi from '../../../../protocol/conversations/brook-api.v1.json';
 import replyEvents from '../../../../protocol/conversations/reply-events.v1.schema.json';
+import tugApi from '../../../../protocol/conversations/tug-api.v1.json';
 
 const folder = 'file:///protocol/conversations/';
 const validator = new Ajv2020({ strict: false, allErrors: true });
 addFormats(validator);
 validator.addSchema(replyEvents, `${folder}reply-events.v1.schema.json`);
+validator.addSchema(tugApi, `${folder}tug-api.v1.json`);
 validator.addSchema(brookApi, `${folder}brook-api.v1.json`);
 
 type Operation = {

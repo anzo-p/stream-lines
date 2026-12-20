@@ -17,11 +17,8 @@
         },
         "responses": {
           "200": {
-            "description": "The answer.",
-            "content": {
-              "text/event-stream": { "schema": { "$ref": "./reply-events.v1.schema.json" } },
-              "application/json": { "schema": { "$ref": "./reply-events.v1.schema.json#/$defs/reply" } }
-            }
+            "description": "The answer, as server-sent events.",
+            "content": { "text/event-stream": { "schema": { "$ref": "./reply-events.v1.schema.json" } } }
           },
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "default": { "$ref": "#/components/responses/Refused" }
@@ -40,11 +37,8 @@
         },
         "responses": {
           "200": {
-            "description": "The answer.",
-            "content": {
-              "text/event-stream": { "schema": { "$ref": "./reply-events.v1.schema.json" } },
-              "application/json": { "schema": { "$ref": "./reply-events.v1.schema.json#/$defs/reply" } }
-            }
+            "description": "The answer, as server-sent events.",
+            "content": { "text/event-stream": { "schema": { "$ref": "./reply-events.v1.schema.json" } } }
           },
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "default": { "$ref": "#/components/responses/Refused" }
@@ -168,9 +162,8 @@
           "title": { "type": "string", "minLength": 1 },
           "mode": { "enum": ["chat", "market-data"] },
           "tugModel": {
-            "type": "string",
-            "minLength": 1,
-            "description": "The model chosen for market-data questions, as named in conversations/settings.json. Left out for the default."
+            "description": "The model chosen for market-data questions.",
+            "$ref": "./tug-api.v1.json#/components/schemas/Question/properties/model"
           },
           "updatedAt": { "type": "string", "format": "date-time" },
           "shownMessageId": {
@@ -251,20 +244,7 @@
         "required": ["id", "parentId", "role", "text"],
         "additionalProperties": false
       },
-      "Failure": {
-        "description": "What went wrong: why an answer is missing or cut short, or why Brook refused a call.",
-        "type": "object",
-        "properties": {
-          "code": {
-            "type": "string",
-            "pattern": "^[a-z]+(_[a-z]+)*$",
-            "description": "What failed, for code to act on."
-          },
-          "message": { "type": "string", "minLength": 1, "description": "What failed, for people to read." }
-        },
-        "required": ["code", "message"],
-        "additionalProperties": false
-      },
+      "Failure": { "$ref": "./reply-events.v1.schema.json#error" },
       "ConversationList": {
         "description": "A user's conversations, newest first.",
         "type": "object",
@@ -321,11 +301,6 @@
             "description": "User and assistant take turns, and the user is first and last. The limits are under `chat` in settings.json.",
             "items": { "$ref": "#/components/schemas/ChatTurn" }
           },
-          "stream": {
-            "type": "boolean",
-            "default": true,
-            "description": "False gives the whole answer at once, as one JSON object."
-          },
           "answerIds": { "$ref": "#/components/schemas/AnswerIds" }
         },
         "required": ["messages"],
@@ -333,7 +308,6 @@
         "examples": [
           {
             "messages": [{ "role": "user", "content": "What is a stock index?" }],
-            "stream": true,
             "answerIds": {
               "conversationId": "0b9f6a52-7c1e-4d38-8a44-5e2f9d1c7b10",
               "questionId": "3c6f1a80-5b2d-4e94-8a17-d0f9e6b5c333",
@@ -345,7 +319,7 @@
       "ChatTurn": {
         "type": "object",
         "properties": {
-          "role": { "enum": ["user", "assistant"] },
+          "role": { "$ref": "#/components/schemas/Message/properties/role" },
           "content": { "type": "string", "minLength": 1 }
         },
         "required": ["role", "content"],
@@ -355,21 +329,8 @@
         "description": "A question to Tug, the market data agent.",
         "type": "object",
         "properties": {
-          "prompt": {
-            "type": "string",
-            "minLength": 1,
-            "description": "At most `maxPromptChars` in settings.json."
-          },
-          "model": {
-            "type": "string",
-            "minLength": 1,
-            "description": "The model to use, as named under `tugModels` in settings.json. Left out for the default."
-          },
-          "stream": {
-            "type": "boolean",
-            "default": true,
-            "description": "False gives the whole answer at once, as one JSON object."
-          },
+          "prompt": { "$ref": "./tug-api.v1.json#/components/schemas/Question/properties/prompt" },
+          "model": { "$ref": "./tug-api.v1.json#/components/schemas/Question/properties/model" },
           "answerIds": { "$ref": "#/components/schemas/AnswerIds" }
         },
         "required": ["prompt"],
@@ -378,7 +339,6 @@
           {
             "prompt": "How did Apple do in November?",
             "model": "nova",
-            "stream": true,
             "answerIds": {
               "conversationId": "0b9f6a52-7c1e-4d38-8a44-5e2f9d1c7b10",
               "questionId": "3c6f1a80-5b2d-4e94-8a17-d0f9e6b5c333",

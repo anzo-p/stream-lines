@@ -1,8 +1,8 @@
 mod answer_recorder;
+#[cfg(test)]
+mod api_contract;
 mod app_error;
 mod auth;
-#[cfg(test)]
-mod brook_api;
 mod clients;
 mod config;
 mod conversation;

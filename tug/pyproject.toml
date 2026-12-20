@@ -15,7 +15,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["duckdb==2.0.1", "mypy==2.4.1", "ruff==0.17.6"]
+dev = ["duckdb==2.0.1", "jsonschema==4.26.0", "mypy==2.4.1", "ruff==0.17.6", "types-jsonschema==4.26.0.20261220"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

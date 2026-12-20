@@ -47,7 +47,7 @@ This one assumes that [Tug](../tug/readme.md) is deployed:
 curl -N http://127.0.0.1:8080/v1/market-data/chat \
   -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
-  --data '{"stream":true,"prompt":"Which companies drove the index this month?"}'
+  --data '{"prompt":"Which companies drove the index this month?"}'
 ```
 
 | Path | Body | Streams |
@@ -70,7 +70,7 @@ Every call, with what it takes and returns, is in [brook-api.v1.json](../protoco
 
 The chat's model, the longest prompt, chat question and chat, are in [settings.json](../protocol/conversations/settings.json), which Bridge, Brook and Tug all read. Bridge leaves out a chat's oldest turns to fit.
 
-Both stream by default. `"stream": false` gives one JSON reply instead. Both are described in [reply-events.v1.schema.json](../protocol/conversations/reply-events.v1.schema.json).
+Both answer with server-sent events, described in [reply-events.v1.schema.json](../protocol/conversations/reply-events.v1.schema.json). Brook calls Tug as [tug-api.v1.json](../protocol/conversations/tug-api.v1.json) describes.
 
 ## Ask the deployed Brook
 

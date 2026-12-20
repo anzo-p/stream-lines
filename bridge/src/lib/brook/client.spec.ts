@@ -65,7 +65,7 @@ describe('askChat', () => {
 		const headers = new Headers(init.headers);
 		expect(path).toBe('/v1/chat');
 		expect(headers.get('authorization')).toBe('Bearer token');
-		expect(JSON.parse(init.body as string)).toEqual({ messages: turns, stream: true, answerIds });
+		expect(JSON.parse(init.body as string)).toEqual({ messages: turns, answerIds });
 		expect(headers.get('x-amz-content-sha256')).toBe(
 			createHash('sha256')
 				.update(init.body as string, 'utf8')

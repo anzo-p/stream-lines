@@ -68,14 +68,6 @@ pub(crate) struct Failure {
     pub(crate) message: Cow<'static, str>,
 }
 
-/// The whole reply as one object, for a request with `stream: false`.
-#[derive(Debug, Deserialize, PartialEq, Serialize)]
-pub(crate) struct Reply {
-    pub(crate) text: String,
-    #[serde(flatten)]
-    pub(crate) done: Done,
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -108,14 +100,6 @@ pub(crate) mod tests {
         for example in schema()["examples"].as_array().unwrap() {
             let event: ReplyEvent = serde_json::from_value(example.clone()).unwrap();
             assert_eq!(&serde_json::to_value(&event).unwrap(), example);
-        }
-    }
-
-    #[test]
-    fn reads_and_writes_every_example_reply() {
-        for example in schema()["$defs"]["reply"]["examples"].as_array().unwrap() {
-            let reply: Reply = serde_json::from_value(example.clone()).unwrap();
-            assert_eq!(&serde_json::to_value(&reply).unwrap(), example);
         }
     }
 

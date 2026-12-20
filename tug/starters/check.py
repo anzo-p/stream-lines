@@ -4,7 +4,7 @@ import logging
 import os
 from concurrent.futures import ThreadPoolExecutor
 
-from evaluation.deployed import Summaries, use_deployed_settings
+from evaluation.deployed import Summaries, ask_tug, use_deployed_settings
 from tug.app import create_app
 
 from .pool import Check, measured_level
@@ -23,8 +23,8 @@ def tug_check() -> Check:
     app = create_app()
 
     def measure(text: str) -> str | None:
-        response = app.test_client().post("/invocations", json={"prompt": text})
-        summary = summaries.by_request[response.headers["X-Request-ID"]]
+        reply = ask_tug(app.test_client(), {"prompt": text})
+        summary = summaries.by_request[reply.request_id]
         return measured_level(summary, max_sql, max_turns)
 
     def check(texts: list[str]) -> dict[str, str | None]:

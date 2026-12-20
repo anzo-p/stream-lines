@@ -7,9 +7,8 @@ from unittest.mock import Mock, patch
 
 from botocore.config import Config
 from botocore.exceptions import ClientError, ReadTimeoutError
-from fixtures import published_glue
+from fixtures import published_glue, reply_events
 from flask.testing import FlaskClient
-from werkzeug.test import TestResponse
 
 from tug.app import create_app
 from tug.model_context.catalog import CatalogError, load_catalog
@@ -60,18 +59,18 @@ class PromptScreeningTests(unittest.TestCase):
         ):
             return create_app().test_client()
 
-    def invoke(self, client: FlaskClient) -> tuple[TestResponse, dict[str, Any]]:
+    def invoke(self, client: FlaskClient) -> tuple[list[tuple[str, Any]], dict[str, Any]]:
         with self.assertLogs("tug.invocations", level="INFO") as logs:
-            response = client.post("/invocations", json={"prompt": PROMPT})
+            events = reply_events(client.post("/invocations", json={"prompt": PROMPT}))
         log = logs.records[0].getMessage()
         self.assertNotIn(PROMPT, log)
-        return response, json.loads(log)
+        return events, json.loads(log)
 
     def test_allowed_prompt_is_screened_once_before_the_workflow(self) -> None:
         self.aws.screening.invoke_guardrail_checks.return_value = screening_response(0.6)
-        response, log = self.invoke(self.client(threshold="0.8", TUG_MAX_QUERY_ATTEMPTS="11"))
+        events, log = self.invoke(self.client(threshold="0.8", TUG_MAX_QUERY_ATTEMPTS="11"))
 
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(events[-1][0], "done")
         self.aws.screening.invoke_guardrail_checks.assert_called_once_with(
             messages=[{"role": "user", "content": [{"text": PROMPT}]}],
             checks={"promptAttack": {"categories": [{"category": "PROMPT_INJECTION"}]}},
@@ -102,27 +101,31 @@ class PromptScreeningTests(unittest.TestCase):
         catalog = load_catalog()
         missing = catalog.dataset("index-daily-change-regular-hours").name
         self.aws.glue = published_glue(catalog, **{missing: None})
-        response, log = self.invoke(self.client())
+        events, log = self.invoke(self.client())
 
-        self.assertEqual(response.status_code, 503)
-        self.assertEqual(response.get_json()["code"], "catalog_mismatch")
-        self.assertIn(
-            f"Glue has no table {catalog.database}.{missing}.", response.get_json()["message"]
-        )
+        name, failure = events[-1]
+        self.assertEqual((name, failure["code"]), ("error", "catalog_mismatch"))
+        self.assertIn(f"Glue has no table {catalog.database}.{missing}.", failure["message"])
         self.assertEqual(log["outcome"], "catalog_mismatch")
         self.aws.model.converse.assert_not_called()
 
     def test_score_at_threshold_blocks_before_glue_nova_or_athena(self) -> None:
         self.aws.screening.invoke_guardrail_checks.return_value = screening_response(0.6)
-        response, log = self.invoke(self.client())
+        events, log = self.invoke(self.client())
 
-        self.assertEqual(response.status_code, 200)
         self.assertEqual(
-            response.get_json(),
-            {
-                "text": "I couldn't process that prompt. Try rephrasing it as a market-data question.",
-                "query_ids": [],
-            },
+            events,
+            [
+                ("progress", {"message": "Checking the prompt"}),
+                (
+                    "delta",
+                    {
+                        "text": "I couldn't process that prompt. "
+                        "Try rephrasing it as a market-data question."
+                    },
+                ),
+                ("done", {"query_ids": []}),
+            ],
         )
         self.assertEqual(
             [call[0] for call in self.aws.mock_calls], ["screening.invoke_guardrail_checks"]
@@ -155,9 +158,9 @@ class PromptScreeningTests(unittest.TestCase):
                 self.aws.reset_mock()
                 request.side_effect = result if isinstance(result, Exception) else None
                 request.return_value = result
-                response, log = self.invoke(client)
+                events, log = self.invoke(client)
 
-                self.assertEqual(response.status_code, 503)
+                self.assertEqual(events[-1][1]["code"], "guardrail_unavailable")
                 self.assertEqual(
                     [call[0] for call in self.aws.mock_calls], ["screening.invoke_guardrail_checks"]
                 )
@@ -190,9 +193,8 @@ class PromptScreeningTests(unittest.TestCase):
                 payload = {"prompt": PROMPT}
                 if alias is not None:
                     payload["model"] = alias
-                response = client.post("/invocations", json=payload)
+                reply_events(client.post("/invocations", json=payload))
 
-                self.assertEqual(response.status_code, 200)
                 request = self.aws.model.converse.call_args.kwargs
                 self.assertEqual(request["modelId"], expected_model)
                 self.assertEqual(request["inferenceConfig"], options)
@@ -202,11 +204,13 @@ class PromptScreeningTests(unittest.TestCase):
 
     def test_rejects_an_unapproved_model_before_calling_aws(self) -> None:
         with self.assertLogs("tug.invocations", level="INFO"):
-            response = self.client().post(
-                "/invocations", json={"prompt": PROMPT, "model": "fixture-model"}
+            events = reply_events(
+                self.client().post(
+                    "/invocations", json={"prompt": PROMPT, "model": "fixture-model"}
+                )
             )
-        self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.get_json()["code"], "unsupported_model")
+        self.assertEqual(events, [("error", events[-1][1])])
+        self.assertEqual(events[-1][1]["code"], "unsupported_model")
         self.assertEqual(self.aws.mock_calls, [])
 
     def test_reports_a_model_access_error_without_falling_back(self) -> None:
@@ -215,12 +219,10 @@ class PromptScreeningTests(unittest.TestCase):
             {"Error": {"Code": "AccessDeniedException"}}, "Converse"
         )
         with self.assertLogs("tug.invocations", level="INFO"):
-            response = self.client().post(
-                "/invocations",
-                json={"prompt": PROMPT, "model": "nova"},
+            events = reply_events(
+                self.client().post("/invocations", json={"prompt": PROMPT, "model": "nova"})
             )
-        self.assertEqual(response.status_code, 503)
-        self.assertEqual(response.get_json()["code"], "model_unavailable")
+        self.assertEqual(events[-1][1]["code"], "model_unavailable")
         self.aws.model.converse.assert_called_once()
         self.assertEqual(
             self.aws.model.converse.call_args.kwargs["modelId"], bedrock_models()["nova"].model_id

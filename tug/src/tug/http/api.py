@@ -68,13 +68,11 @@ def register_routes(
         else:
             invocation.model_id = model.model_id
             events = answer_events(partial(answer, model=model), prompt, invocation)
-        if payload.get("stream") is True:
-            return Response(
-                stream(events, invocation),
-                mimetype="text/event-stream",
-                headers={"Cache-Control": "no-store"},
-            )
-        return whole_reply(events)
+        return Response(
+            stream(events, invocation),
+            mimetype="text/event-stream",
+            headers={"Cache-Control": "no-store"},
+        )
 
     def stream(events: Iterator[Event], invocation: Invocation) -> Iterator[str]:
         status = 500
@@ -152,19 +150,3 @@ def answered(reply: dict[str, Any]) -> Iterator[Event]:
 
 def server_sent(name: str, data: dict[str, Any]) -> str:
     return f"event: {name}\ndata: {json.dumps(data)}\n\n"
-
-
-def whole_reply(events: Iterator[Event]) -> tuple[dict[str, Any], int]:
-    """The reply as one JSON object, for a request that does not stream."""
-    texts: list[str] = []
-    reply: tuple[dict[str, Any], int] | None = None
-    for name, data, status in events:
-        if name == "delta":
-            texts.append(data["text"])
-        elif name == "done":
-            reply = {"text": "".join(texts), **data}, status
-        elif name == "error":
-            reply = data, status
-    if reply is None:
-        raise RuntimeError("Tug's answer ended without done or an error.")
-    return reply
