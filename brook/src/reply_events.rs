@@ -52,6 +52,8 @@ pub(crate) struct Done {
     pub(crate) stop_reason: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) usage: Option<Usage>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) conversation_version: Option<u64>,
 }
 
 #[derive(Debug, Deserialize, PartialEq, Serialize)]

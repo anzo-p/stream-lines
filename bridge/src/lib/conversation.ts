@@ -1,6 +1,11 @@
 import conversation from '../../../protocol/json-schema/conversation.json';
 
+export const answerPatienceMs = patienceSeconds('brookLambda') * 1000;
+
+// FIXME this one might be poorly named if it means conversation history
+// limits would be correct word for config values that contain limits
 export const chatLimits = conversation.chat;
+
 export const chatModel = conversation.chatModel;
 export const maxPromptChars = conversation.maxPromptChars;
 export const streamKeepaliveMs = conversation.streamKeepaliveSeconds * 1000;
@@ -11,6 +16,13 @@ export const tugModels = {
 		.filter(([, model]) => model.status === 'inUse')
 		.map(([alias, model]) => ({ alias, name: modelName(model.modelId) }))
 };
+
+function patienceSeconds(name: string): number {
+	const patiences: Record<string, { seconds?: number; after?: string; plusSeconds?: number }> =
+		conversation.patience;
+	const { seconds, after, plusSeconds = 0 } = patiences[name];
+	return seconds ?? (after ? patienceSeconds(after) : 0) + plusSeconds;
+}
 
 export function modelName(modelId: string): string {
 	return (

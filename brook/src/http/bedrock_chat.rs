@@ -7,18 +7,23 @@ use axum::{
 use serde::Deserialize;
 
 use crate::{
+    answer_recorder::AnswerRecorder,
     app_error::AppError,
     auth::AuthenticatedUser,
-    clients::bedrock::{BedrockChat, ChatMessage, ChatRole},
+    clients::{
+        bedrock::{BedrockChat, ChatMessage, ChatRole},
+        dynamodb::ConversationStore,
+    },
     config::CONVERSATION_SETTINGS,
+    conversation::SaveTo,
 };
 
 use super::{error_response::HttpError, replies::Replies};
 
-pub(super) fn router(chat: BedrockChat) -> Router {
+pub(super) fn router(chat: BedrockChat, store: Option<ConversationStore>) -> Router {
     Router::new()
         .route("/v1/chat", post(reply))
-        .with_state(chat)
+        .with_state((chat, store))
 }
 
 #[derive(Deserialize)]
@@ -26,10 +31,12 @@ pub(super) fn router(chat: BedrockChat) -> Router {
 struct ChatRequest {
     messages: Vec<ChatMessage>,
     stream: Option<bool>,
+    #[serde(rename = "saveTo")]
+    save_to: Option<SaveTo>,
 }
 
 async fn reply(
-    State(chat): State<BedrockChat>,
+    State((chat, store)): State<(BedrockChat, Option<ConversationStore>)>,
     Extension(user): Extension<AuthenticatedUser>,
     payload: Result<Json<ChatRequest>, JsonRejection>,
 ) -> Result<Response, HttpError> {
@@ -42,7 +49,12 @@ async fn reply(
         .start_stream(&user, request.messages)
         .await
         .map_err(AppError::from)?;
-    Replies::Chat(stream).respond(stream_response).await
+    let recorder = store
+        .zip(request.save_to)
+        .map(|(store, save_to)| AnswerRecorder::new(store, user, save_to));
+    Replies::Chat(stream)
+        .respond(stream_response, recorder)
+        .await
 }
 
 fn validate_messages(messages: &[ChatMessage]) -> Result<(), AppError> {

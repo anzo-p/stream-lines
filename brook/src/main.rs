@@ -1,3 +1,4 @@
+mod answer_recorder;
 mod app_error;
 mod auth;
 mod clients;

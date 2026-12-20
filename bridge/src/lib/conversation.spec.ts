@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import conversation from '../../../protocol/json-schema/conversation.json';
-import { modelName, tugModels } from './conversation.ts';
+import { answerPatienceMs, modelName, tugModels } from './conversation.ts';
 
 describe('tugModels', () => {
 	it('offers only the models in use, the default among them', () => {
@@ -11,6 +11,16 @@ describe('tugModels', () => {
 		expect(aliases.length).toBeGreaterThan(0);
 		expect(aliases.every((alias) => models[alias].status === 'inUse')).toBe(true);
 		expect(aliases).toContain(tugModels.default);
+	});
+});
+
+describe('answerPatienceMs', () => {
+	it('adds up the chain of patiences, from Tug to the Lambda', () => {
+		const { tug, brook, brookLambda } = conversation.patience;
+
+		expect(answerPatienceMs).toBe(
+			(tug.seconds + brook.plusSeconds + brookLambda.plusSeconds) * 1000
+		);
 	});
 });
 

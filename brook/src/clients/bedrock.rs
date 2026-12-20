@@ -176,6 +176,7 @@ fn completed(stop_reason: &StopReason, usage: Option<Usage>) -> ReplyEvent {
         query_ids: Vec::new(),
         stop_reason: Some(stop_reason.as_str().to_owned()),
         usage,
+        conversation_version: None,
     })
 }
 
