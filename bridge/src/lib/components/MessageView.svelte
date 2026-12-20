@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { maxPromptChars } from '#lib/conversation.ts';
-	import type { Message } from '#lib/conversations.svelte.ts';
+	import type { Message } from '#lib/message-tree.ts';
 	import { renderMarkdown } from '#lib/markdown.ts';
 
 	type Props = {

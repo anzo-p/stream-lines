@@ -7,8 +7,8 @@ const handler = new Function(`${code}\nreturn handler;`)();
 const token = 'Bearer aaa.bbb.ccc';
 const bodyHash = { value: 'a'.repeat(64) };
 
-function call(headers) {
-  return handler({ request: { method: 'POST', uri: '/v1/chat', headers } });
+function call(headers, method = 'POST') {
+  return handler({ request: { method, uri: '/v1/chat', headers } });
 }
 
 test('refuses a call without a well-formed bearer token', () => {
@@ -19,14 +19,24 @@ test('refuses a call without a well-formed bearer token', () => {
   }
 });
 
-test('refuses a POST without the hex SHA-256 of its body, which AWS needs to check the signature', () => {
+test('refuses a POST or PUT without the hex SHA-256 of its body, which AWS needs to check the signature', () => {
   for (const hash of [undefined, 'UNSIGNED-PAYLOAD', 'A'.repeat(64), 'a'.repeat(63)]) {
-    const reply = call({
-      authorization: { value: token },
-      ...(hash ? { 'x-amz-content-sha256': { value: hash } } : {})
-    });
-    assert.equal(reply.statusCode, 400);
-    assert.equal(JSON.parse(reply.body.data).code, 'missing_body_hash');
+    for (const method of ['POST', 'PUT']) {
+      const headers = {
+        authorization: { value: token },
+        ...(hash ? { 'x-amz-content-sha256': { value: hash } } : {})
+      };
+      const reply = call(headers, method);
+      assert.equal(reply.statusCode, 400);
+      assert.equal(JSON.parse(reply.body.data).code, 'missing_body_hash');
+    }
+  }
+});
+
+test('asks for no hash from calls that have no body', () => {
+  for (const method of ['GET', 'DELETE']) {
+    const request = call({ authorization: { value: token } }, method);
+    assert.equal(request.headers.VIEWER_TOKEN_HEADER.value, token);
   }
 });
 

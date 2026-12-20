@@ -2,48 +2,50 @@ import {
 	askBedrockConverseStreamChat,
 	askMarketDataAgent,
 	BrookError,
-	type BrookFailure,
 	type ChatTurn
 } from './brook/client.ts';
+import {
+	deleteConversation,
+	getConversation,
+	listConversations,
+	messagesIn,
+	putConversation,
+	toSent,
+	type ConversationSummary,
+	type SentConversation
+} from './brook/conversations.ts';
 import { chatLimits } from './conversation.ts';
-import { freshAccessToken, refresh } from './session.svelte.ts';
+import {
+	branchesOf,
+	mergeMessages,
+	newestEndAfter,
+	newMessage,
+	pathTo,
+	type Message
+} from './message-tree.ts';
+import { freshAccessToken, refresh, session } from './session.svelte.ts';
 
 export type Mode = 'chat' | 'market-data';
-
-export type Message = {
-	id: string;
-	role: 'user' | 'assistant';
-	text: string;
-	progress: string[];
-	failure: BrookFailure | null;
-	pending: boolean;
-};
-
-type PrecedingAnswerId = string;
-
-export type BranchPoint = {
-	hiddenBranches: Message[][];
-	shownBranchIndex: number;
-};
 
 export type Conversation = {
 	id: string;
 	title: string;
 	mode: Mode;
 	tugModel?: string;
-	shownMessages: Message[];
-	branchPoints: Record<PrecedingAnswerId, BranchPoint>;
+	messages: Message[];
+	shownMessageId: string;
 	updatedAt: number;
+	/** The version that Brook gave this copy. 0 until Brook has it. */
+	version: number;
+	needsLoading: boolean;
+	needsSaving: boolean;
 };
 
-type SavedInAnyVersion = Omit<Conversation, 'shownMessages' | 'branchPoints'> &
-	Partial<Pick<Conversation, 'shownMessages' | 'branchPoints'>> & {
-		messages?: Message[];
-		model?: string;
-	};
-
-const storageKey = 'bridge.conversations.v1';
+const storageKey = 'bridge.conversations.v2';
+const deletedKey = 'bridge.deletedConversations';
+const ownerKey = 'bridge.conversationsOwner';
 const titleLength = 60;
+const saveAttempts = 3;
 
 class Conversations {
 	all = $state<Conversation[]>(load());
@@ -52,7 +54,13 @@ class Conversations {
 	/** For the next new conversation. */
 	newMode = $state<Mode>('market-data');
 	newTugModel = $state<string | undefined>(undefined);
-	#controller: AbortController | null = null;
+	firstSyncDone = $state(false);
+	syncProblem = $state('');
+	#answering: AbortController | null = null;
+	#syncing = new AbortController();
+	#writes = Promise.resolve();
+	#loading = new Set<string>();
+	#tooLong = new Set<string>();
 
 	get active(): Conversation | null {
 		return this.all.find((conversation) => conversation.id === this.activeId) ?? null;
@@ -69,7 +77,7 @@ class Conversations {
 	chooseTugModel(tugModel: string | undefined) {
 		if (this.active) {
 			this.active.tugModel = tugModel;
-			this.#save();
+			this.#changed(this.active);
 		} else {
 			this.newTugModel = tugModel;
 		}
@@ -77,63 +85,82 @@ class Conversations {
 
 	open(id: string | null) {
 		this.activeId = this.all.some((conversation) => conversation.id === id) ? id : null;
+		void this.#loadActive();
 	}
 
 	remove(id: string) {
 		if (this.busy && this.activeId === id) return;
 		this.all = this.all.filter((conversation) => conversation.id !== id);
 		if (this.activeId === id) this.activeId = null;
-		this.#save();
+		storeDeletedIds([...deletedIds(), id]);
+		this.#store();
+		void this.#write((signal) => this.#deleteFromBrook(signal));
 	}
 
 	stop() {
-		this.#controller?.abort();
+		this.#answering?.abort();
 	}
 
 	forgetAll() {
 		this.stop();
-		this.all = [];
-		this.activeId = null;
-		localStorage.removeItem(storageKey);
+		this.#syncing.abort();
+		this.#syncing = new AbortController();
+		this.#writes = Promise.resolve();
+		this.#clear();
+		this.firstSyncDone = false;
+		this.syncProblem = '';
 	}
 
 	/** Reports its failures in the reply, and never rejects. The same goes for edit and retry. */
 	async send(prompt: string) {
 		if (this.busy) return;
 		const conversation = this.active ?? this.#create(prompt);
-		conversation.shownMessages.push(message('user', prompt), message('assistant', '', true));
-		await this.#answer(conversation);
+		await this.#ask(conversation, conversation.shownMessageId || null, prompt);
 	}
 
-	async edit(questionIndex: number, prompt: string) {
+	async edit(question: Message, prompt: string) {
+		if (this.busy || !this.active) return;
+		await this.#ask(this.active, question.parentId, prompt);
+	}
+
+	async retry(answer: Message) {
+		const question = this.active?.messages.find(({ id }) => id === answer.parentId);
+		if (question) await this.edit(question, question.text);
+	}
+
+	showBranch(question: Message, branchIndex: number) {
 		const conversation = this.active;
 		if (this.busy || !conversation) return;
-		branchOff(conversation, questionIndex, [
-			message('user', prompt),
-			message('assistant', '', true)
-		]);
-		await this.#answer(conversation);
+		const branch = branchesOf(conversation.messages, question)[branchIndex];
+		if (!branch) return;
+		conversation.shownMessageId = newestEndAfter(conversation.messages, branch).id;
+		this.#changed(conversation);
 	}
 
-	async retry(answerIndex: number) {
-		const question = this.active?.shownMessages[answerIndex - 1];
-		if (question) await this.edit(answerIndex - 1, question.text);
+	/** Brings this browser and Brook up to date with each other. */
+	sync(): Promise<void> {
+		return this.#write(async (signal) => {
+			try {
+				this.#keepOnlyThisUsers();
+				await this.#deleteFromBrook(signal);
+				this.#compareWith(await listConversations(await accessToken(signal), signal));
+			} finally {
+				if (!signal.aborted) this.firstSyncDone = true;
+			}
+			void this.#loadActive();
+			await this.#saveToBrook(signal);
+		});
 	}
 
-	showBranch(questionIndex: number, branchIndex: number) {
-		const conversation = this.active;
-		if (this.busy || !conversation) return;
-		switchBranch(conversation, questionIndex, branchIndex);
-		this.#save();
-	}
-
-	async #answer(conversation: Conversation) {
-		const messages = conversation.shownMessages;
-		const prompt = messages[messages.length - 2].text;
-		const history = completedTurns(messages.slice(0, -2));
-		const reply = messages[messages.length - 1];
+	async #ask(conversation: Conversation, parentId: string | null, prompt: string) {
+		const asked = newMessage('user', prompt, parentId);
+		const history = completedTurns(pathTo(conversation.messages, parentId));
+		conversation.messages.push(asked, newMessage('assistant', '', asked.id, true));
+		// The copy that $state watches, so that changes show on screen.
+		const reply = conversation.messages[conversation.messages.length - 1];
+		conversation.shownMessageId = reply.id;
 		const controller = new AbortController();
-		this.#controller = controller;
+		this.#answering = controller;
 		this.busy = true;
 		try {
 			const token = await freshAccessToken();
@@ -159,20 +186,154 @@ class Conversations {
 			reply.pending = false;
 			conversation.updatedAt = Date.now();
 			this.busy = false;
-			this.#controller = null;
-			this.#save();
+			this.#answering = null;
+			const signedOutMeanwhile = !this.all.includes(conversation);
+			if (!signedOutMeanwhile) this.#changed(conversation);
 		}
 		if (reply.failure?.code === 'unauthorized') await refresh();
 	}
 
-	#save() {
-		const kept = storeFitting($state.snapshot(this.all), this.activeId, (json) =>
+	#changed(conversation: Conversation) {
+		conversation.needsSaving = true;
+		this.#store();
+		void this.#write((signal) => this.#saveToBrook(signal));
+	}
+
+	/** One at a time, so that a save and a delete reach Brook in the order they were made. */
+	#write(write: (signal: AbortSignal) => Promise<void>): Promise<void> {
+		const { signal } = this.#syncing;
+		this.#writes = this.#writes.then(async () => {
+			if (signal.aborted) return;
+			try {
+				this.syncProblem = '';
+				await write(signal);
+			} catch (error) {
+				this.#report(error, signal);
+			}
+		});
+		return this.#writes;
+	}
+
+	async #deleteFromBrook(signal: AbortSignal) {
+		for (const id of deletedIds()) {
+			await deleteConversation(id, await accessToken(signal), signal);
+			storeDeletedIds(deletedIds().filter((other) => other !== id));
+		}
+	}
+
+	async #saveToBrook(signal: AbortSignal) {
+		for (const conversation of this.all.filter(readyToSave)) {
+			if (this.#tooLong.has(conversation.id)) continue;
+			try {
+				await this.#saveOne(conversation, signal);
+			} catch (error) {
+				conversation.needsSaving = true;
+				this.#report(error, signal, conversation);
+			}
+		}
+		if (!signal.aborted) this.#store();
+	}
+
+	async #saveOne(conversation: Conversation, signal: AbortSignal) {
+		for (let attempt = 1; ; attempt++) {
+			const token = await accessToken(signal);
+			if (!readyToSave(conversation) || !this.all.includes(conversation)) return;
+			const sent = toSent(conversation);
+			conversation.needsSaving = false;
+			try {
+				conversation.version = await putConversation(sent, token, signal);
+				return;
+			} catch (error) {
+				conversation.needsSaving = true;
+				if (attempt === saveAttempts) throw error;
+				if (isFailure(error, 'conversation_outdated')) {
+					await this.#takeNewer(conversation, signal);
+				} else if (isFailure(error, 'conversation_not_found')) {
+					// Deleted elsewhere, but continued here: keep it, as a new one.
+					conversation.version = 0;
+				} else {
+					throw error;
+				}
+			}
+		}
+	}
+
+	async #takeNewer(conversation: Conversation, signal: AbortSignal) {
+		const newer = await getConversation(conversation.id, await accessToken(signal), signal);
+		takeFromBrook(conversation, newer);
+	}
+
+	async #loadActive() {
+		const conversation = this.active;
+		if (!conversation?.needsLoading || this.#loading.has(conversation.id)) return;
+		const { signal } = this.#syncing;
+		this.#loading.add(conversation.id);
+		try {
+			const newer = await getConversation(conversation.id, await accessToken(signal), signal);
+			const savedMeanwhile = newer.version < conversation.version;
+			if (!savedMeanwhile) takeFromBrook(conversation, newer);
+			this.#store();
+		} catch (error) {
+			this.#report(error, signal);
+		} finally {
+			this.#loading.delete(conversation.id);
+		}
+	}
+
+	#compareWith(summaries: ConversationSummary[]) {
+		const deleted = deletedIds();
+		const atBrook = summaries.filter(({ id }) => !deleted.includes(id));
+		const summaryOf = (id: string) => atBrook.find((summary) => summary.id === id);
+		const kept = this.all.filter(
+			(conversation) =>
+				summaryOf(conversation.id) ||
+				conversation.version === 0 ||
+				conversation.needsSaving ||
+				isPending(conversation)
+		);
+		for (const conversation of kept) {
+			const summary = summaryOf(conversation.id);
+			if (!summary || summary.version <= conversation.version) continue;
+			conversation.needsLoading = true;
+			conversation.title = summary.title;
+			conversation.updatedAt = Date.parse(summary.updatedAt);
+		}
+		const newHere = atBrook.filter(
+			({ id }) => !kept.some((conversation) => conversation.id === id)
+		);
+		this.all = [...kept, ...newHere.map(notLoaded)];
+		if (!this.active) this.activeId = null;
+		this.#store();
+	}
+
+	#keepOnlyThisUsers() {
+		const owner = localStorage.getItem(ownerKey);
+		if (owner && owner !== session.userId) this.#clear();
+		localStorage.setItem(ownerKey, session.userId);
+	}
+
+	#clear() {
+		this.all = [];
+		this.activeId = null;
+		for (const key of [storageKey, deletedKey, ownerKey]) {
+			localStorage.removeItem(key);
+		}
+	}
+
+	#report(error: unknown, signal: AbortSignal, conversation?: Conversation) {
+		if (signal.aborted) return;
+		if (conversation && isFailure(error, 'conversation_too_long')) {
+			this.#tooLong.add(conversation.id);
+			this.syncProblem = `“${conversation.title}” is too long to save. Start a new chat`;
+		} else {
+			this.syncProblem = 'Could not sync your conversations. They are still in this browser';
+		}
+	}
+
+	#store() {
+		storeFitting($state.snapshot(this.all), this.activeId, (json) =>
 			localStorage.setItem(storageKey, json)
 		);
-		if (kept.length < this.all.length) {
-			const ids = new Set(kept.map((conversation) => conversation.id));
-			this.all = this.all.filter((conversation) => ids.has(conversation.id));
-		}
 	}
 
 	#create(prompt: string): Conversation {
@@ -182,9 +343,12 @@ class Conversations {
 			title,
 			mode: this.newMode,
 			tugModel: this.newTugModel,
-			shownMessages: [],
-			branchPoints: {},
-			updatedAt: Date.now()
+			messages: [],
+			shownMessageId: '',
+			updatedAt: Date.now(),
+			version: 0,
+			needsLoading: false,
+			needsSaving: true
 		});
 		this.activeId = this.all[0].id;
 		return this.all[0];
@@ -193,54 +357,49 @@ class Conversations {
 
 export const conversations = new Conversations();
 
-type Branched = Pick<Conversation, 'shownMessages' | 'branchPoints'>;
-
-const beforeFirstQuestion = 'beforeFirstQuestion';
-
-export function branchOff(
-	conversation: Branched,
-	questionIndex: number,
-	branchMessages: Message[]
-) {
-	const point = (conversation.branchPoints[branchPointKey(conversation, questionIndex)] ??= {
-		hiddenBranches: [],
-		shownBranchIndex: 0
-	});
-	point.hiddenBranches.splice(
-		point.shownBranchIndex,
-		0,
-		conversation.shownMessages.splice(questionIndex)
-	);
-	point.shownBranchIndex = point.hiddenBranches.length;
-	conversation.shownMessages.push(...branchMessages);
+async function accessToken(signal: AbortSignal): Promise<string> {
+	const token = await freshAccessToken();
+	signal.throwIfAborted();
+	if (!token) throw new BrookError({ code: 'unauthorized', message: 'Sign in again' });
+	return token;
 }
 
-export function switchBranch(conversation: Branched, questionIndex: number, branchIndex: number) {
-	const point = conversation.branchPoints[branchPointKey(conversation, questionIndex)];
-	const exists = branchIndex >= 0 && branchIndex <= (point?.hiddenBranches.length ?? -1);
-	if (!point || !exists || branchIndex === point.shownBranchIndex) return;
-	point.hiddenBranches.splice(
-		point.shownBranchIndex,
-		0,
-		conversation.shownMessages.splice(questionIndex)
-	);
-	const [chosen] = point.hiddenBranches.splice(branchIndex, 1);
-	point.shownBranchIndex = branchIndex;
-	conversation.shownMessages.push(...chosen);
+function isFailure(error: unknown, code: string): boolean {
+	return error instanceof BrookError && error.failure.code === code;
 }
 
-export function branchesAt(
-	conversation: Branched,
-	questionIndex: number
-): { shownBranchIndex: number; branchCount: number } | null {
-	const point = conversation.branchPoints[branchPointKey(conversation, questionIndex)];
-	return point
-		? { shownBranchIndex: point.shownBranchIndex, branchCount: point.hiddenBranches.length + 1 }
-		: null;
+const isPending = (conversation: Conversation) =>
+	conversation.messages.some((message) => message.pending);
+
+const readyToSave = (conversation: Conversation) =>
+	conversation.needsSaving && conversation.messages.length > 0 && !isPending(conversation);
+
+function notLoaded({ id, title, mode, updatedAt }: ConversationSummary): Conversation {
+	return {
+		id,
+		title,
+		mode,
+		messages: [],
+		shownMessageId: '',
+		updatedAt: Date.parse(updatedAt),
+		version: 0,
+		needsLoading: true,
+		needsSaving: false
+	};
 }
 
-function branchPointKey(conversation: Branched, questionIndex: number): PrecedingAnswerId {
-	return conversation.shownMessages[questionIndex - 1]?.id ?? beforeFirstQuestion;
+export function takeFromBrook(conversation: Conversation, newer: SentConversation) {
+	const changedHere = conversation.needsSaving || isPending(conversation);
+	if (changedHere) {
+		conversation.messages = mergeMessages(messagesIn(newer), conversation.messages);
+	} else {
+		conversation.messages = messagesIn(newer);
+		conversation.shownMessageId = newer.shownMessageId;
+		conversation.tugModel = newer.tugModel;
+		conversation.updatedAt = Date.parse(newer.updatedAt);
+	}
+	conversation.version = newer.version;
+	conversation.needsLoading = false;
 }
 
 export function completedTurns(messages: Message[]): ChatTurn[] {
@@ -275,57 +434,72 @@ export function recentTurns(turns: ChatTurn[], question: string): ChatTurn[] {
 const quotaErrors = ['QuotaExceededError', 'NS_ERROR_DOM_QUOTA_REACHED'];
 
 /**
- * Stores the conversations. When the browser's storage is full, the oldest go first,
- * but never the open one. Returns the conversations that were stored.
+ * Stores the conversations. When the browser's storage is full, it leaves out the messages of the
+ * oldest ones that Brook has, and then the oldest altogether, but never the open one.
  */
-export function storeFitting<C extends Pick<Conversation, 'id' | 'updatedAt'>>(
-	conversations: C[],
+export function storeFitting(
+	conversations: Conversation[],
 	openId: string | null,
 	store: (json: string) => void
-): C[] {
+) {
 	let kept = conversations;
 	for (;;) {
 		try {
 			store(JSON.stringify(kept));
-			return kept;
+			return;
 		} catch (error) {
 			if (!(error instanceof DOMException && quotaErrors.includes(error.name))) throw error;
-			const droppable = kept.filter((conversation) => conversation.id !== openId);
-			if (droppable.length === 0) return kept;
-			const oldest = droppable.reduce((a, b) => (b.updatedAt < a.updatedAt ? b : a));
-			kept = kept.filter((conversation) => conversation.id !== oldest.id);
+			const others = kept.filter((conversation) => conversation.id !== openId);
+			const loadable = others.filter(
+				({ messages, needsSaving }) => messages.length > 0 && !needsSaving
+			);
+			const emptied = oldestOf(loadable);
+			const dropped = oldestOf(others);
+			if (emptied) {
+				kept = kept.map((conversation) =>
+					conversation === emptied
+						? { ...conversation, messages: [], shownMessageId: '', needsLoading: true }
+						: conversation
+				);
+			} else if (dropped) {
+				kept = kept.filter((conversation) => conversation !== dropped);
+			} else {
+				return;
+			}
 		}
 	}
 }
 
-function message(role: Message['role'], text: string, pending = false): Message {
-	return { id: crypto.randomUUID(), role, text, progress: [], failure: null, pending };
+function oldestOf(conversations: Conversation[]): Conversation | undefined {
+	return conversations.toSorted((a, b) => a.updatedAt - b.updatedAt)[0];
+}
+
+function deletedIds(): string[] {
+	return storedList<string>(deletedKey) ?? [];
+}
+
+function storeDeletedIds(ids: string[]) {
+	localStorage.setItem(deletedKey, JSON.stringify(ids));
+}
+
+function storedList<T>(key: string): T[] | null {
+	try {
+		const stored: unknown = JSON.parse(localStorage.getItem(key) ?? 'null');
+		return Array.isArray(stored) ? (stored as T[]) : null;
+	} catch {
+		return null;
+	}
 }
 
 function load(): Conversation[] {
 	if (typeof localStorage === 'undefined') return [];
-	try {
-		const stored: unknown = JSON.parse(localStorage.getItem(storageKey) ?? '[]');
-		if (!Array.isArray(stored)) return [];
-		const conversations = (stored as SavedInAnyVersion[]).map(withCurrentNames);
-		// A reply that was streaming when the page closed will not finish.
-		for (const reply of conversations.flatMap((conversation) => conversation.shownMessages)) {
-			if (reply.pending) {
-				reply.pending = false;
-				reply.failure ??= { code: 'interrupted', message: 'The page closed before the reply' };
-			}
+	const stored = storedList<Conversation>(storageKey) ?? [];
+	// A reply that was streaming when the page closed will not finish.
+	for (const reply of stored.flatMap((conversation) => conversation.messages)) {
+		if (reply.pending) {
+			reply.pending = false;
+			reply.failure ??= { code: 'interrupted', message: 'The page closed before the reply' };
 		}
-		return conversations;
-	} catch {
-		return [];
 	}
-}
-
-export function withCurrentNames({ messages, model, ...saved }: SavedInAnyVersion): Conversation {
-	return {
-		...saved,
-		tugModel: saved.tugModel ?? (model || undefined),
-		shownMessages: saved.shownMessages ?? messages ?? [],
-		branchPoints: saved.branchPoints ?? {}
-	};
+	return stored.filter(({ messages, needsLoading }) => messages.length > 0 || needsLoading);
 }

@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stream-lines:conversation:conversation:v1",
+  "title": "Conversation",
+  "description": "One conversation, as Bridge and Brook send it to each other. The messages form a tree: each names the message before it as its parent. An edited question or a retried one is a new message with the same parent as the original, so every version stays. The conversation on screen is the shown message and its parents, up to the first question.",
+  "type": "object",
+  "properties": {
+    "id": { "type": "string", "format": "uuid", "description": "Made by Bridge, and part of the conversation's address." },
+    "version": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Goes up by one at each save. Bridge sends the version it last got from Brook, or 0 for a new conversation, and Brook refuses to save over a newer one."
+    },
+    "title": { "type": "string", "minLength": 1 },
+    "mode": { "enum": ["chat", "market-data"] },
+    "tugModel": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The model chosen for market-data questions, as named in conversation.json. Left out for the default."
+    },
+    "updatedAt": { "type": "string", "format": "date-time" },
+    "shownMessageId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "The last message on screen."
+    },
+    "messages": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/message" },
+      "description": "Every message of every version. A parent comes before its replies. Questions and answers alternate."
+    }
+  },
+  "required": ["id", "version", "title", "mode", "updatedAt", "shownMessageId", "messages"],
+  "additionalProperties": false,
+  "examples": [
+    {
+      "id": "0b9f6a52-7c1e-4d38-8a44-5e2f9d1c7b10",
+      "version": 2,
+      "title": "How did Apple do in October?",
+      "mode": "market-data",
+      "tugModel": "nova",
+      "updatedAt": "2026-12-20T12:30:00Z",
+      "shownMessageId": "4d7e2b91-6a3c-4f05-9b28-c1e8f7a60d44",
+      "messages": [
+        {
+          "id": "1a5c8e30-2f4b-4b96-8d17-a9b3c6d2e011",
+          "parentId": null,
+          "role": "user",
+          "text": "How did Apple do in October?"
+        },
+        {
+          "id": "2b6d9f41-3a5c-4ca7-9e28-bac4d7e3f122",
+          "parentId": "1a5c8e30-2f4b-4b96-8d17-a9b3c6d2e011",
+          "role": "assistant",
+          "text": "",
+          "failure": { "code": "busy", "message": "Tug is busy" }
+        },
+        {
+          "id": "3c6f1a80-5b2d-4e94-8a17-d0f9e6b5c333",
+          "parentId": null,
+          "role": "user",
+          "text": "How did Apple do in November?"
+        },
+        {
+          "id": "4d7e2b91-6a3c-4f05-9b28-c1e8f7a60d44",
+          "parentId": "3c6f1a80-5b2d-4e94-8a17-d0f9e6b5c333",
+          "role": "assistant",
+          "text": "Apple's shares rose **4.2%** in November 2026.",
+          "progress": ["Running query 1"]
+        }
+      ]
+    }
+  ],
+  "$defs": {
+    "list": {
+      "description": "A user's conversations, newest first.",
+      "type": "object",
+      "properties": {
+        "conversations": { "type": "array", "items": { "$ref": "#/$defs/summary" } }
+      },
+      "required": ["conversations"],
+      "additionalProperties": false
+    },
+    "summary": {
+      "description": "A conversation without its messages.",
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/properties/id" },
+        "version": { "$ref": "#/properties/version" },
+        "title": { "$ref": "#/properties/title" },
+        "mode": { "$ref": "#/properties/mode" },
+        "updatedAt": { "$ref": "#/properties/updatedAt" }
+      },
+      "required": ["id", "version", "title", "mode", "updatedAt"],
+      "additionalProperties": false
+    },
+    "saved": {
+      "description": "Brook's reply to a save: the version to send with the next one.",
+      "type": "object",
+      "properties": { "version": { "$ref": "#/properties/version" } },
+      "required": ["version"],
+      "additionalProperties": false
+    },
+    "message": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "parentId": {
+          "type": ["string", "null"],
+          "format": "uuid",
+          "description": "The message before this one. Null for a first question."
+        },
+        "role": { "enum": ["user", "assistant"] },
+        "text": { "type": "string", "description": "The question, or the answer in Markdown. Empty when an answer failed before it began." },
+        "progress": {
+          "description": "The status lines shown while the answer was worked on.",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "failure": { "$ref": "#/$defs/failure" }
+      },
+      "required": ["id", "parentId", "role", "text"],
+      "additionalProperties": false
+    },
+    "failure": {
+      "description": "Why the answer is missing or cut short.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "pattern": "^[a-z]+(_[a-z]+)*$", "description": "What failed, for code to act on." },
+        "message": { "type": "string", "minLength": 1, "description": "What failed, for people to read." }
+      },
+      "required": ["code", "message"],
+      "additionalProperties": false
+    }
+  }
+}

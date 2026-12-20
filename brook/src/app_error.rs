@@ -2,7 +2,7 @@ use std::borrow::Cow;
 
 use crate::{
     auth::AuthError,
-    clients::{bedrock::ChatStreamError, tug::TugError},
+    clients::{bedrock::ChatStreamError, dynamodb::StoreError, tug::TugError},
 };
 
 pub(crate) enum AppError {
@@ -13,6 +13,11 @@ pub(crate) enum AppError {
         max_messages: usize,
         max_chars: usize,
     },
+    InvalidConversation(&'static str),
+    ConversationTooLong(usize),
+    ConversationNotFound,
+    ConversationOutdated,
+    ConversationsNotConfigured,
     Unauthorized,
     InsufficientScope(String),
     Busy(&'static str),
@@ -50,6 +55,25 @@ impl AppError {
                     .into(),
                 );
             }
+            Self::InvalidConversation(message) => ("invalid_conversation", message),
+            Self::ConversationTooLong(max_bytes) => {
+                return (
+                    "conversation_too_long",
+                    format!("A saved conversation can take at most {max_bytes} bytes").into(),
+                );
+            }
+            Self::ConversationNotFound => (
+                "conversation_not_found",
+                "There is no such conversation. It may have been deleted or expired",
+            ),
+            Self::ConversationOutdated => (
+                "conversation_outdated",
+                "The conversation has changed elsewhere. Load it again",
+            ),
+            Self::ConversationsNotConfigured => (
+                "conversations_not_configured",
+                "Conversations are not saved here",
+            ),
             Self::Unauthorized => ("unauthorized", "Missing or invalid bearer token"),
             Self::InsufficientScope(scope) => {
                 return (
@@ -116,6 +140,16 @@ impl From<TugError> for AppError {
             TugError::InvalidReply => {
                 Self::InvalidUpstreamReply("Tug returned an invalid response")
             }
+        }
+    }
+}
+
+impl From<StoreError> for AppError {
+    fn from(error: StoreError) -> Self {
+        match error {
+            StoreError::NotFound => Self::ConversationNotFound,
+            StoreError::Outdated => Self::ConversationOutdated,
+            StoreError::Failed => Self::UpstreamError("Could not reach the saved conversations"),
         }
     }
 }

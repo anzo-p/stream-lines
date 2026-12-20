@@ -42,17 +42,27 @@
 	});
 
 	$effect(() => {
-		const addressed = page.params.id ?? null;
-		untrack(() => conversations.open(addressed));
+		if (session.signedIn) untrack(() => void conversations.sync());
+	});
+
+	const addressed = $derived(page.params.id ?? null);
+	const addressedIsKnown = $derived(conversations.all.some(({ id }) => id === addressed));
+	const brookMayKnowIt = $derived(
+		(session.resuming || session.signedIn) && !conversations.firstSyncDone
+	);
+
+	$effect(() => {
+		const id = addressedIsKnown ? addressed : null;
+		untrack(() => conversations.open(id));
 	});
 
 	$effect(() => {
 		const open = conversations.activeId;
+		const keepAddress = brookMayKnowIt;
 		untrack(() => {
-			const addressed = page.params.id ?? null;
 			if (open === addressed) return;
-			const addressPointsNowhere =
-				addressed !== null && !conversations.all.some(({ id }) => id === addressed);
+			const addressPointsNowhere = addressed !== null && !addressedIsKnown;
+			if (open === null && addressPointsNowhere && keepAddress) return;
 			void goto(open ? resolve('/conversations/[id]', { id: open }) : resolve('/'), {
 				replace: addressPointsNowhere,
 				reset: false

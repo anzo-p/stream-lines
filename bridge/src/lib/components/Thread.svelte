@@ -1,15 +1,17 @@
 <script lang="ts">
-	import { branchesAt, conversations, type Conversation } from '#lib/conversations.svelte.ts';
+	import { conversations, type Conversation } from '#lib/conversations.svelte.ts';
+	import { branchesOf, pathTo, type Message } from '#lib/message-tree.ts';
 	import MessageView from './MessageView.svelte';
 
 	let { conversation }: { conversation: Conversation } = $props();
+	const shownMessages = $derived(pathTo(conversation.messages, conversation.shownMessageId));
 	let scroller: HTMLElement;
 	let followStreamRendering = true;
 	const nearBottomPx = 80;
 
 	$effect(() => {
-		const last = conversation.shownMessages.at(-1);
-		void [conversation.shownMessages.length, last?.text, last?.progress.length];
+		const last = shownMessages.at(-1);
+		void [shownMessages.length, last?.text, last?.progress.length];
 		if (followStreamRendering) scroller.scrollTop = scroller.scrollHeight;
 	});
 
@@ -17,6 +19,16 @@
 		void conversation.id;
 		followStreamRendering = true;
 	});
+
+	function branchesAt(question: Message) {
+		const branches = branchesOf(conversation.messages, question);
+		return branches.length > 1
+			? {
+					shownBranchIndex: branches.findIndex(({ id }) => id === question.id),
+					branchCount: branches.length
+				}
+			: null;
+	}
 </script>
 
 <div
@@ -28,14 +40,15 @@
 	class="flex-1 overflow-y-auto"
 >
 	<div class="mx-auto max-w-3xl space-y-8 px-4 py-8">
-		{#each conversation.shownMessages as message, i (message.id)}
+		{#each shownMessages as message, i (message.id)}
+			{@const question = message.role === 'user' ? message : shownMessages[i - 1]}
 			<MessageView
 				{message}
-				questionBranches={message.role === 'assistant' ? branchesAt(conversation, i - 1) : null}
+				questionBranches={message.role === 'assistant' ? branchesAt(question) : null}
 				busy={conversations.busy}
-				onedit={(prompt: string) => void conversations.edit(i, prompt)}
-				onretry={() => void conversations.retry(i)}
-				onbranch={(branchIndex: number) => conversations.showBranch(i - 1, branchIndex)}
+				onedit={(prompt: string) => void conversations.edit(question, prompt)}
+				onretry={() => void conversations.retry(message)}
+				onbranch={(branchIndex: number) => conversations.showBranch(question, branchIndex)}
 			/>
 		{/each}
 	</div>

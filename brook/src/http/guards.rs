@@ -64,7 +64,7 @@ fn bearer_token<'a>(headers: &'a HeaderMap, name: &HeaderName) -> Option<&'a str
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use aws_sdk_bedrockruntime::config::{BehaviorVersion, Region};
     use axum::{body::Body, http::StatusCode};
     use tower::ServiceExt;
@@ -77,7 +77,7 @@ mod tests {
 
     use super::*;
 
-    fn bedrock() -> BedrockChat {
+    pub(crate) fn bedrock() -> BedrockChat {
         BedrockChat::new(
             aws_sdk_bedrockruntime::Client::from_conf(
                 aws_sdk_bedrockruntime::Config::builder()
@@ -108,6 +108,7 @@ mod tests {
         let app = router(
             bedrock(),
             None,
+            None,
             access_with_token_in("x-viewer-authorization"),
         );
         let bearer = format!("Bearer {TOKEN}");
@@ -132,7 +133,7 @@ mod tests {
 
     #[tokio::test]
     async fn marks_every_reply_as_data() {
-        let app = router(bedrock(), None, access_with_token_in("authorization"));
+        let app = router(bedrock(), None, None, access_with_token_in("authorization"));
         let health = axum::http::Request::get("/healthz").body(Body::empty());
         let unauthorized = ask_market_data().body(Body::from(PROMPT));
         for request in [health.unwrap(), unauthorized.unwrap()] {

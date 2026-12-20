@@ -16,9 +16,8 @@ use tracing_subscriber::EnvFilter;
 
 use crate::{
     auth::Authorizer,
-    clients::{bedrock::BedrockChat, tug::MarketDataChat},
-    config::Config,
-    conversation::CONVERSATION,
+    clients::{bedrock::BedrockChat, dynamodb::ConversationStore, tug::MarketDataChat},
+    config::{CONVERSATION_SETTINGS, Config},
     http::ChatAccess,
 };
 
@@ -48,7 +47,7 @@ async fn main() -> Result<()> {
     };
     let chat = BedrockChat::new(
         aws_sdk_bedrockruntime::Client::new(&aws),
-        CONVERSATION.chat_model.model_id.clone(),
+        CONVERSATION_SETTINGS.chat_model.model_id.clone(),
     );
     let tug = config.tug.map(|tug| {
         // The SDK drops a stream after a few silent seconds, but a model call takes longer.
@@ -63,6 +62,10 @@ async fn main() -> Result<()> {
         )
     });
 
+    let conversations = config
+        .conversations_table
+        .map(|table| ConversationStore::new(&aws, table));
+
     let listener = TcpListener::bind(config.listen_address)
         .await
         .context("bind Brook listener")?;
@@ -70,9 +73,18 @@ async fn main() -> Result<()> {
         address = %listener.local_addr()?,
         region = %config.region,
         tug_configured = tug.is_some(),
+        conversations_configured = conversations.is_some(),
         "Brook listening"
     );
-    http::serve(listener, chat, tug, access, shutdown_signal()).await?;
+    http::serve(
+        listener,
+        chat,
+        tug,
+        conversations,
+        access,
+        shutdown_signal(),
+    )
+    .await?;
     Ok(())
 }
 

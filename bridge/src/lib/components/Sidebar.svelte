@@ -50,6 +50,10 @@
 		{/each}
 	</ul>
 
+	{#if conversations.syncProblem}
+		<p class="px-3 text-xs text-zinc-500" role="status">{conversations.syncProblem}</p>
+	{/if}
+
 	<div class="border-t border-zinc-200 pt-2 dark:border-zinc-800">
 		{@render account()}
 	</div>

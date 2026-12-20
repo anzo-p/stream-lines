@@ -13,7 +13,7 @@ use serde::Serialize;
 use tokio::time::{Instant, sleep, timeout_at};
 use tracing::warn;
 
-use crate::{auth::AuthenticatedUser, conversation::CONVERSATION};
+use crate::{auth::AuthenticatedUser, config::CONVERSATION_SETTINGS};
 
 pub(crate) use self::replies::TugReplies;
 pub use self::runtime::TugRuntime;
@@ -45,7 +45,7 @@ impl MarketDataChat {
         model: Option<&str>,
     ) -> Result<TugReplies, TugError> {
         let started = Instant::now();
-        let deadline = started + CONVERSATION.tug_patience();
+        let deadline = started + CONVERSATION_SETTINGS.tug_patience();
         let prompt = TugPrompt {
             prompt,
             model,

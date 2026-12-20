@@ -14,7 +14,13 @@ const refreshTokenKey = 'bridge.refreshToken';
 const pendingSignInKey = 'bridge.pendingSignIn';
 const refreshBeforeExpiryMs = 60_000;
 
-export const session = $state({ signedIn: false, email: '', problem: '', resuming: true });
+export const session = $state({
+	signedIn: false,
+	userId: '',
+	email: '',
+	problem: '',
+	resuming: true
+});
 
 let accessToken = '';
 let accessTokenExpiresAt = 0;
@@ -117,8 +123,9 @@ async function requestTokens(form: Record<string, string>): Promise<boolean> {
 	accessToken = tokens.accessToken;
 	accessTokenExpiresAt = Date.now() + tokens.expiresInSeconds * 1000;
 	if (tokens.refreshToken) localStorage.setItem(refreshTokenKey, tokens.refreshToken);
-	const email = uncheckedClaimsOf(tokens.idToken)?.email;
-	session.email = typeof email === 'string' ? email : '';
+	const claims = uncheckedClaimsOf(tokens.idToken);
+	session.email = typeof claims?.email === 'string' ? claims.email : '';
+	session.userId = typeof claims?.sub === 'string' ? claims.sub : '';
 	session.signedIn = true;
 	session.problem = '';
 	return true;
@@ -129,6 +136,7 @@ function forget() {
 	accessTokenExpiresAt = 0;
 	localStorage.removeItem(refreshTokenKey);
 	session.signedIn = false;
+	session.userId = '';
 	session.email = '';
 }
 

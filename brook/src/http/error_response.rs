@@ -35,11 +35,16 @@ impl From<AppError> for HttpError {
             | AppError::InvalidMessages(_)
             | AppError::InvalidPrompt(_)
             | AppError::ChatTooLong { .. }
+            | AppError::InvalidConversation(_)
             | AppError::UnsupportedTugModel => StatusCode::BAD_REQUEST,
+            AppError::ConversationTooLong(_) => StatusCode::PAYLOAD_TOO_LARGE,
+            AppError::ConversationNotFound => StatusCode::NOT_FOUND,
+            AppError::ConversationOutdated => StatusCode::CONFLICT,
             AppError::Unauthorized => StatusCode::UNAUTHORIZED,
             AppError::InsufficientScope(_) => StatusCode::FORBIDDEN,
             AppError::Busy(_)
             | AppError::TugNotConfigured
+            | AppError::ConversationsNotConfigured
             | AppError::TugOffline
             | AppError::TugModelUnavailable => StatusCode::SERVICE_UNAVAILABLE,
             AppError::EncodeError => StatusCode::INTERNAL_SERVER_ERROR,

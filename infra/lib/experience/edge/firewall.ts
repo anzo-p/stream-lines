@@ -1,9 +1,11 @@
 import * as wafv2 from 'aws-cdk-lib/aws-wafv2';
 import { Construct } from 'constructs';
 
+const conversationsRoute = '/v1/conversations';
 export const brookPublicRoutes = ['/v1/chat', '/v1/market-data/chat'];
 export const signInRoutes = ['/oauth2/token', '/oauth2/revoke'];
 const requestsPerIpPerFiveMinutes = 30;
+const conversationRequestsPerIpPerFiveMinutes = 300;
 
 const visibility = (metricName: string): wafv2.CfnWebACL.VisibilityConfigProperty => ({
   cloudWatchMetricsEnabled: true,
@@ -27,12 +29,30 @@ const matches = (
 
 const isMethod = (method: string) => matches({ method: {} }, 'EXACTLY', method);
 const toBrook = matches({ uriPath: {} }, 'STARTS_WITH', '/v1/');
+const toConversations = matches({ uriPath: {} }, 'STARTS_WITH', conversationsRoute);
 const toSignIn = matches({ uriPath: {} }, 'STARTS_WITH', '/oauth2/');
 const toBrookOrSignIn: wafv2.CfnWebACL.StatementProperty = { orStatement: { statements: [toBrook, toSignIn] } };
 
 const postTo = (route: string): wafv2.CfnWebACL.StatementProperty => ({
   andStatement: { statements: [isMethod('POST'), matches({ uriPath: {} }, 'EXACTLY', route)] }
 });
+
+const toModelsOrSignIn: wafv2.CfnWebACL.StatementProperty = {
+  andStatement: { statements: [toBrookOrSignIn, { notStatement: { statement: toConversations } }] }
+};
+
+const listOfConversations: wafv2.CfnWebACL.StatementProperty = {
+  andStatement: { statements: [isMethod('GET'), matches({ uriPath: {} }, 'EXACTLY', conversationsRoute)] }
+};
+
+const useOfOneConversation: wafv2.CfnWebACL.StatementProperty = {
+  andStatement: {
+    statements: [
+      { orStatement: { statements: ['GET', 'PUT', 'DELETE'].map(isMethod) } },
+      matches({ uriPath: {} }, 'STARTS_WITH', `${conversationsRoute}/`)
+    ]
+  }
+};
 
 const readsOfBridge = (bridgeDomainName: string): wafv2.CfnWebACL.StatementProperty => ({
   andStatement: {
@@ -67,10 +87,24 @@ export class Firewall extends Construct {
               aggregateKeyType: 'IP',
               evaluationWindowSec: 300,
               limit: requestsPerIpPerFiveMinutes,
-              scopeDownStatement: toBrookOrSignIn
+              scopeDownStatement: toModelsOrSignIn
             }
           },
           visibilityConfig: visibility('brook-requests-per-ip')
+        },
+        {
+          action: { block: { customResponse: { responseCode: 429 } } },
+          name: 'ConversationRequestsPerIp',
+          priority: 2,
+          statement: {
+            rateBasedStatement: {
+              aggregateKeyType: 'IP',
+              evaluationWindowSec: 300,
+              limit: conversationRequestsPerIpPerFiveMinutes,
+              scopeDownStatement: toConversations
+            }
+          },
+          visibilityConfig: visibility('brook-conversation-requests-per-ip')
         },
         {
           action: { block: {} },
@@ -83,6 +117,8 @@ export class Firewall extends Construct {
                   statements: [
                     ...brookPublicRoutes.map(postTo),
                     ...signInRoutes.map(postTo),
+                    listOfConversations,
+                    useOfOneConversation,
                     readsOfBridge(bridgeDomainName)
                   ]
                 }

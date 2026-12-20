@@ -10,7 +10,7 @@ use axum::{
 use crate::{
     app_error::AppError,
     clients::{bedrock::ChatStream, tug::TugReplies},
-    conversation::CONVERSATION,
+    config::CONVERSATION_SETTINGS,
     reply_events::{Reply, ReplyEvent},
 };
 
@@ -61,7 +61,7 @@ impl Replies {
         Sse::new(events)
             .keep_alive(
                 KeepAlive::new()
-                    .interval(CONVERSATION.stream_keepalive())
+                    .interval(CONVERSATION_SETTINGS.stream_keepalive())
                     .text("keepalive"),
             )
             .into_response()

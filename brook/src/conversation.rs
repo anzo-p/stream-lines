@@ -1,146 +1,196 @@
-use std::{collections::HashMap, sync::LazyLock, time::Duration};
+use std::{collections::HashMap, time::Duration};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+use uuid::Uuid;
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+pub(crate) const KEPT_AFTER_LAST_SAVE: Duration = Duration::from_secs(90 * 24 * 60 * 60);
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Conversation {
-    pub(crate) max_prompt_chars: usize,
-    pub(crate) chat: ChatLimits,
-    pub(crate) chat_model: ChatModel,
-    stream_keepalive_seconds: u64,
-    patience: HashMap<String, Patience>,
+    pub(crate) id: Uuid,
+    pub(crate) version: u64,
+    title: String,
+    mode: Mode,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tug_model: Option<String>,
+    updated_at: String,
+    shown_message_id: Uuid,
+    messages: Vec<Message>,
 }
 
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum Patience {
-    Seconds {
-        seconds: u64,
-    },
-    After {
-        after: String,
-        #[serde(rename = "plusSeconds")]
-        plus_seconds: u64,
-    },
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+enum Mode {
+    Chat,
+    MarketData,
 }
 
-/// The history Bridge sends with each question. It leaves out the oldest turns to fit.
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Message {
+    id: Uuid,
+    // Serde would otherwise accept a message that leaves parentId out.
+    #[serde(deserialize_with = "Option::deserialize")]
+    parent_id: Option<Uuid>,
+    role: Role,
+    text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    progress: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    failure: Option<MessageFailure>,
+}
+
+#[derive(Clone, Copy, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum Role {
+    User,
+    Assistant,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct MessageFailure {
+    code: String,
+    message: String,
+}
+
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ChatLimits {
-    pub(crate) max_messages: usize,
-    pub(crate) max_chars: usize,
+pub(crate) struct ConversationSummary {
+    id: Uuid,
+    version: u64,
+    title: String,
+    mode: Mode,
+    updated_at: String,
 }
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct ChatModel {
-    pub(crate) model_id: String,
-    pub(crate) max_tokens: i32,
-}
-
-/// \uXXXX\uXXXX: a character outside the Basic Multilingual Plane, escaped in JSON.
-const MAX_JSON_BYTES_PER_CHAR: usize = 12;
-const JSON_BYTES_PER_MESSAGE: usize = 64;
-const JSON_BYTES_AROUND_MESSAGES: usize = 1024;
 
 impl Conversation {
-    /// The largest request body that a chat within the limits can need.
-    pub(crate) fn max_request_bytes(&self) -> usize {
-        self.chat.max_chars * MAX_JSON_BYTES_PER_CHAR
-            + self.chat.max_messages * JSON_BYTES_PER_MESSAGE
-            + JSON_BYTES_AROUND_MESSAGES
-    }
-
-    pub(crate) fn stream_keepalive(&self) -> Duration {
-        Duration::from_secs(self.stream_keepalive_seconds)
-    }
-
-    pub(crate) fn tug_patience(&self) -> Duration {
-        self.patience("brook")
-    }
-
-    pub(crate) fn chat_start_patience(&self) -> Duration {
-        self.patience("bedrockChatStart")
-    }
-
-    pub(crate) fn chat_pause_patience(&self) -> Duration {
-        self.patience("bedrockChatPause")
-    }
-
-    pub(crate) fn chat_stream_patience(&self) -> Duration {
-        self.patience("bedrockChatStream")
-    }
-
-    fn patience(&self, name: &str) -> Duration {
-        Duration::from_secs(self.patience_seconds(name))
-    }
-
-    fn patience_seconds(&self, name: &str) -> u64 {
-        let (mut name, mut total) = (name, 0);
-        for _ in 0..=self.patience.len() {
-            match &self.patience[name] {
-                Patience::Seconds { seconds } => return total + seconds,
-                Patience::After {
-                    after,
-                    plus_seconds,
-                } => {
-                    assert!(
-                        *plus_seconds > 0,
-                        "the patience of {name} must outlast {after}"
-                    );
-                    total += plus_seconds;
-                    name = after;
-                }
+    /// Checks what serde does not. Says what is wrong, for the caller.
+    pub(crate) fn validate(&self) -> Result<(), &'static str> {
+        if self.title.trim().is_empty() {
+            return Err("The conversation needs a title");
+        }
+        if OffsetDateTime::parse(&self.updated_at, &Rfc3339).is_err() {
+            return Err("updatedAt must be a date and time, such as 2026-12-20T12:30:00Z");
+        }
+        let mut roles = HashMap::new();
+        for message in &self.messages {
+            let parent_role = match message.parent_id {
+                None => None,
+                Some(parent) => Some(
+                    *roles
+                        .get(&parent)
+                        .ok_or("Each message must come after its parent")?,
+                ),
+            };
+            let follows_its_parent = match message.role {
+                Role::User => parent_role != Some(Role::User),
+                Role::Assistant => parent_role == Some(Role::User),
+            };
+            if !follows_its_parent {
+                return Err("Questions and answers must alternate, starting with a question");
+            }
+            if roles.insert(message.id, message.role).is_some() {
+                return Err("Each message needs an ID of its own");
             }
         }
-        panic!("the patience of {name} depends on itself");
+        if !roles.contains_key(&self.shown_message_id) {
+            return Err("shownMessageId must be one of the messages");
+        }
+        Ok(())
+    }
+
+    pub(crate) fn into_summary(self) -> ConversationSummary {
+        ConversationSummary {
+            id: self.id,
+            version: self.version,
+            title: self.title,
+            mode: self.mode,
+            updated_at: self.updated_at,
+        }
     }
 }
 
-/// Built into Brook, so that a build always runs with the values it was tested with.
-pub(crate) static CONVERSATION: LazyLock<Conversation> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../protocol/json-schema/conversation.json"))
-        .expect("protocol/json-schema/conversation.json must hold the conversation limits")
-});
-
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
+    use serde_json::{Value, json};
+
     use super::*;
 
-    #[test]
-    fn reads_the_shared_file() {
-        assert!(CONVERSATION.max_prompt_chars > 0);
-        assert!(CONVERSATION.chat.max_chars >= 2 * CONVERSATION.max_prompt_chars);
-        assert!(CONVERSATION.chat.max_messages >= 3);
-        assert!(!CONVERSATION.chat_model.model_id.trim().is_empty());
-        assert!(CONVERSATION.chat_model.max_tokens > 0);
-        assert!(CONVERSATION.stream_keepalive() > Duration::ZERO);
+    pub(crate) fn schema() -> Value {
+        serde_json::from_str(include_str!(
+            "../../protocol/json-schema/conversation.v1.schema.json"
+        ))
+        .unwrap()
+    }
+
+    pub(crate) fn example() -> Value {
+        schema()["examples"][0].clone()
+    }
+
+    fn check(conversation: Value) -> Result<(), String> {
+        serde_json::from_value::<Conversation>(conversation)
+            .map_err(|error| error.to_string())?
+            .validate()
+            .map_err(str::to_owned)
     }
 
     #[test]
-    fn fits_the_longest_chat_in_one_request() {
-        let limits = &CONVERSATION.chat;
-        let content = "\\ud83d\\ude00".repeat(limits.max_chars / limits.max_messages);
-        let message = format!(r#"{{"role":"assistant","content":"{content}"}}"#);
-        let messages = vec![message; limits.max_messages].join(",");
-        let body = format!(r#"{{"messages":[{messages}],"stream":true}}"#);
-
-        assert!(serde_json::from_str::<serde_json::Value>(&body).is_ok());
-        assert!(body.len() <= CONVERSATION.max_request_bytes());
+    fn keeps_every_field_of_the_protocols_example() {
+        let conversation: Conversation = serde_json::from_value(example()).unwrap();
+        assert_eq!(conversation.validate(), Ok(()));
+        assert_eq!(serde_json::to_value(&conversation).unwrap(), example());
     }
 
     #[test]
-    fn waits_for_tug_longer_than_tug_works() {
-        assert!(CONVERSATION.tug_patience() > CONVERSATION.patience("tug"));
+    fn requires_the_fields_that_the_protocol_requires() {
+        let schema = schema();
+        for field in schema["required"].as_array().unwrap() {
+            let mut conversation = example();
+            let fields = conversation.as_object_mut().unwrap();
+            fields.remove(field.as_str().unwrap()).unwrap();
+            assert!(check(conversation).is_err(), "{field}");
+        }
+        for field in schema["$defs"]["message"]["required"].as_array().unwrap() {
+            let mut conversation = example();
+            let message = conversation["messages"][0].as_object_mut().unwrap();
+            message.remove(field.as_str().unwrap()).unwrap();
+            assert!(check(conversation).is_err(), "{field} of a message");
+        }
     }
 
     #[test]
-    fn lets_a_chat_reply_finish_before_lambda_stops_brook() {
-        let chat = CONVERSATION.chat_start_patience() + CONVERSATION.chat_stream_patience();
-        assert!(CONVERSATION.chat_pause_patience() > Duration::ZERO);
-        assert!(CONVERSATION.chat_pause_patience() < CONVERSATION.chat_stream_patience());
-        assert!(CONVERSATION.patience("brookLambda") > chat);
+    fn summarizes_a_conversation_as_the_protocol_does() {
+        let conversation: Conversation = serde_json::from_value(example()).unwrap();
+        let summary = serde_json::to_value(conversation.into_summary()).unwrap();
+        let mut fields: Vec<_> = summary.as_object().unwrap().keys().cloned().collect();
+        let mut required: Vec<String> =
+            serde_json::from_value(schema()["$defs"]["summary"]["required"].clone()).unwrap();
+        fields.sort();
+        required.sort();
+        assert_eq!(fields, required);
+    }
+
+    #[test]
+    fn refuses_messages_that_do_not_form_a_conversation() {
+        let unknown_id = "9f9f9f9f-0000-4000-8000-000000000000";
+        let first_id = example()["messages"][0]["id"].clone();
+        for (pointer, value) in [
+            ("/messages", json!([])),
+            ("/messages/1/parentId", json!(unknown_id)),
+            ("/messages/1/parentId", json!(null)),
+            ("/messages/2/parentId", first_id.clone()),
+            ("/messages/2/id", first_id),
+            ("/shownMessageId", json!(unknown_id)),
+            ("/title", json!(" ")),
+            ("/updatedAt", json!("yesterday")),
+            ("/mode", json!("other")),
+        ] {
+            let mut conversation = example();
+            *conversation.pointer_mut(pointer).unwrap() = value;
+            assert!(check(conversation).is_err(), "{pointer}");
+        }
     }
 }

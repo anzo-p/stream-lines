@@ -15,7 +15,7 @@ use tracing::{info, warn};
 
 use crate::{
     auth::AuthenticatedUser,
-    conversation::CONVERSATION,
+    config::CONVERSATION_SETTINGS,
     reply_events::{Delta, Done, ReplyEvent, Usage},
 };
 
@@ -48,7 +48,7 @@ impl BedrockChat {
             upstream,
             user: user.subject.clone(),
             started,
-            deadline: Instant::now() + CONVERSATION.chat_stream_patience(),
+            deadline: Instant::now() + CONVERSATION_SETTINGS.chat_stream_patience(),
             stop_reason: None,
             usage: None,
         })
@@ -62,10 +62,10 @@ impl BedrockChat {
             .set_messages(Some(into_bedrock_messages(messages)?))
             .inference_config(
                 InferenceConfiguration::builder()
-                    .max_tokens(CONVERSATION.chat_model.max_tokens)
+                    .max_tokens(CONVERSATION_SETTINGS.chat_model.max_tokens)
                     .build(),
             );
-        timeout(CONVERSATION.chat_start_patience(), request.send())
+        timeout(CONVERSATION_SETTINGS.chat_start_patience(), request.send())
             .await
             .map_err(|_| ChatStreamError::OpenTimeout)?
             .map_err(|error| ChatStreamError::OpenFailed(aws_error_code(&error)))
@@ -138,7 +138,7 @@ impl ChatStream {
         loop {
             let poll_deadline = self
                 .deadline
-                .min(Instant::now() + CONVERSATION.chat_pause_patience());
+                .min(Instant::now() + CONVERSATION_SETTINGS.chat_pause_patience());
             match timeout_at(poll_deadline, self.upstream.stream.recv()).await {
                 Ok(Ok(Some(ConverseStreamOutput::ContentBlockDelta(event)))) => {
                     if let Some(ContentBlockDelta::Text(text)) = event.delta {
