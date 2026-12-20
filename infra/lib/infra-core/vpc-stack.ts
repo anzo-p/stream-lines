@@ -10,7 +10,7 @@ export class VpcStack extends cdk.NestedStack {
 
     this.vpc = new ec2.Vpc(this, 'StreamLinesVpc', {
       availabilityZones: ['eu-north-1a', 'eu-north-1b'],
-      natGateways: 0, // only provision upon need in services stack
+      natGateways: 0, // the Pipeline adds its own NAT instance while it is deployed
       subnetConfiguration: [
         {
           name: 'public',

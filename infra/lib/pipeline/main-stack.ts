@@ -13,7 +13,7 @@ import { GatherTaskStack } from './gather-task-stack';
 import { IngestStack } from './ingest-stack';
 import { KinesisStreamsStack } from './kinesis-stack';
 import { NarwhalStack } from './narwhal-stack';
-import { NatGatewayStack } from './nat-gateway-stack';
+import { NatInstanceStack } from './nat-instance-stack';
 import { RipplesStack } from './ripples-stack';
 import { LakeStack } from '../lake/main-stack';
 import { PipelineSettings } from '../settings';
@@ -79,8 +79,10 @@ export class PipelineStack extends cdk.Stack {
     const narwhalSg = new ec2.SecurityGroup(this, 'NarwhalSecurityGroup', { vpc, allowAllOutbound: false });
     const ripplesSg = new ec2.SecurityGroup(this, 'RipplesSecurityGroup', { vpc, allowAllOutbound: false });
 
+    const internetPort = ec2.Port.tcp(443);
+
     [beaconsSg, currentsSg, flooristSg, gatherSg, ingestSg, narwhalSg, ripplesSg].forEach((sg) => {
-      sg.addEgressRule(ec2.Peer.anyIpv4(), ec2.Port.tcp(443), `${sg.node.id} to internet`);
+      sg.addEgressRule(ec2.Peer.anyIpv4(), internetPort, `${sg.node.id} to internet`);
     });
 
     [currentsSg, flooristSg, gatherSg, narwhalSg, ripplesSg].forEach((sg) => {
@@ -96,7 +98,7 @@ export class PipelineStack extends cdk.Stack {
 
     const appBucket = s3.Bucket.fromBucketName(this, 'AppBucket', settings.appBucketName);
 
-    new NatGatewayStack(this, 'NatGatewayStack', vpc);
+    const natInstance = new NatInstanceStack(this, 'NatInstanceStack', { internetPort, vpc });
 
     const influxOrg = settings.influx.org;
     const influxUrl = settings.influx.url;
@@ -215,5 +217,13 @@ export class PipelineStack extends cdk.Stack {
         targetStackArn: cdk.Stack.of(this).stackId
       });
     }
+
+    startOnceNatInstanceForwards(this, natInstance);
+  }
+}
+
+function startOnceNatInstanceForwards(pipeline: Construct, natInstance: cdk.NestedStack) {
+  for (const child of pipeline.node.children) {
+    if (child instanceof cdk.NestedStack && child !== natInstance) child.addStackDependency(natInstance);
   }
 }
