@@ -10,7 +10,7 @@ use crate::{
     app_error::AppError,
     auth::AuthenticatedUser,
     clients::bedrock::{BedrockChat, ChatMessage, ChatRole},
-    conversation::CONVERSATION,
+    config::CONVERSATION_SETTINGS,
 };
 
 use super::{error_response::HttpError, replies::Replies};
@@ -63,7 +63,7 @@ fn validate_messages(messages: &[ChatMessage]) -> Result<(), AppError> {
             "Provide nonempty messages that alternate between user and assistant, starting and ending with a user message",
         ));
     }
-    let max_question_chars = CONVERSATION.max_prompt_chars;
+    let max_question_chars = CONVERSATION_SETTINGS.max_prompt_chars;
     if messages.iter().any(|message| {
         matches!(message.role, ChatRole::User)
             && message.content.chars().count() > max_question_chars
@@ -74,7 +74,7 @@ fn validate_messages(messages: &[ChatMessage]) -> Result<(), AppError> {
         .iter()
         .map(|message| message.content.chars().count())
         .sum();
-    let limits = &CONVERSATION.chat;
+    let limits = &CONVERSATION_SETTINGS.chat;
     if messages.len() > limits.max_messages || chars > limits.max_chars {
         return Err(AppError::ChatTooLong {
             max_messages: limits.max_messages,
@@ -149,7 +149,10 @@ mod tests {
                 .collect();
             serde_json::from_value(json!({ "messages": messages })).unwrap()
         };
-        let (max_question_chars, limits) = (CONVERSATION.max_prompt_chars, &CONVERSATION.chat);
+        let (max_question_chars, limits) = (
+            CONVERSATION_SETTINGS.max_prompt_chars,
+            &CONVERSATION_SETTINGS.chat,
+        );
         let question = "q".repeat(max_question_chars);
         let answer = "a".repeat(limits.max_chars - 2 * max_question_chars);
 

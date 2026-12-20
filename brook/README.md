@@ -55,6 +55,17 @@ curl -N http://127.0.0.1:8080/v1/market-data/chat \
 | `/v1/chat` | `messages`, each with `role` and `content` | `delta` events, then `done` or `error` |
 | `/v1/market-data/chat` | `prompt`, optional `model` such as `nova` | `progress` and `delta` events, then `done` or `error` |
 
+Users' conversations are saved in DynamoDB, when `BROOK_CONVERSATIONS_TABLE` names the table. Each user reaches only their own, and they expire 90 days after the last save.
+
+| Call | Does |
+|---|---|
+| `GET /v1/conversations` | Lists them, newest first |
+| `GET /v1/conversations/<id>` | Reads one |
+| `PUT /v1/conversations/<id>` | Saves one. 409 `conversation_outdated` if it has changed since you read it |
+| `DELETE /v1/conversations/<id>` | Deletes one |
+
+Their shape is in [conversation.v1.schema.json](../protocol/json-schema/conversation.v1.schema.json).
+
 The chat's model, the longest prompt, chat question and chat, are in [conversation.json](../protocol/json-schema/conversation.json), which Bridge, Brook and Tug all read. Bridge leaves out a chat's oldest turns to fit.
 
 Both stream by default. `"stream": false` gives one JSON reply instead. Both are described in [reply-events.v1.schema.json](../protocol/json-schema/reply-events.v1.schema.json).

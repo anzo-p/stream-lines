@@ -14,6 +14,7 @@ pub(crate) struct Config {
     pub(crate) region: String,
     pub(crate) tokens: TokenSettings,
     pub(crate) tug: Option<TugSettings>,
+    pub(crate) conversations_table: Option<String>,
 }
 
 pub(crate) struct TokenSettings {
@@ -60,6 +61,7 @@ impl Config {
             region,
             tokens,
             tug,
+            conversations_table: optional_env("BROOK_CONVERSATIONS_TABLE")?,
         })
     }
 }
@@ -82,8 +84,6 @@ fn local_jwt_public_key(on_lambda: bool) -> Result<Option<Vec<u8>>> {
     }
 }
 
-/// TUG_RUNTIME_ARN names Tug. TUG_RUNTIME_ARN_PARAMETER names a Parameter Store parameter
-/// holding the ARN, for a Tug that gets a new one on every deploy.
 fn tug_runtime(aws: &SdkConfig) -> Result<Option<TugRuntime>> {
     if let Some(runtime_arn) = optional_env("TUG_RUNTIME_ARN")? {
         return Ok(Some(TugRuntime::Fixed(runtime_arn.into())));
@@ -92,8 +92,6 @@ fn tug_runtime(aws: &SdkConfig) -> Result<Option<TugRuntime>> {
         .map(|name| TugRuntime::from_parameter(aws_sdk_ssm::Client::new(aws), name)))
 }
 
-/// Keys Tug session IDs. Every running Brook needs the same key, or a follow-up question
-/// starts a new Tug session. Off Lambda, without one, Brook makes a key of its own.
 async fn tug_session_key(aws: &SdkConfig, on_lambda: bool) -> Result<hmac::Key> {
     let plain_key = optional_env("BROOK_TUG_SESSION_KEY")?;
     let secret_id = optional_env("BROOK_TUG_SESSION_KEY_SECRET")?;
@@ -115,7 +113,6 @@ async fn tug_session_key(aws: &SdkConfig, on_lambda: bool) -> Result<hmac::Key> 
     Ok(hmac::Key::new(hmac::HMAC_SHA256, &key))
 }
 
-/// Errors name the secret, never its value.
 async fn secret_text(aws: &SdkConfig, secret_id: &str) -> Result<String> {
     aws_sdk_secretsmanager::Client::new(aws)
         .get_secret_value()
@@ -138,7 +135,6 @@ fn required_header_name(name: &str) -> Result<HeaderName> {
         .with_context(|| format!("{name} must be a header name"))
 }
 
-/// A nonempty value, or None when the variable is not set.
 fn optional_env(name: &str) -> Result<Option<String>> {
     match env::var(name) {
         Ok(value) => {

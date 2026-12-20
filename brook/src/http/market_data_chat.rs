@@ -8,7 +8,7 @@ use serde::Deserialize;
 
 use crate::{
     app_error::AppError, auth::AuthenticatedUser, clients::tug::MarketDataChat,
-    conversation::CONVERSATION,
+    config::CONVERSATION_SETTINGS,
 };
 
 use super::{error_response::HttpError, replies::Replies};
@@ -36,7 +36,7 @@ async fn reply(
     let Json(request) = payload.map_err(|error| {
         HttpError::invalid_request(error, "Expected a JSON body containing a prompt")
     })?;
-    let max_chars = CONVERSATION.max_prompt_chars;
+    let max_chars = CONVERSATION_SETTINGS.max_prompt_chars;
     if request.prompt.trim().is_empty() || request.prompt.chars().count() > max_chars {
         return Err(AppError::InvalidPrompt(max_chars).into());
     }
@@ -219,7 +219,7 @@ mod tests {
             authorizer: fixed_key(),
             token_header: header::AUTHORIZATION,
         };
-        let app = router(bedrock, Some(tug), access);
+        let app = router(bedrock, Some(tug), None, access);
         let send = |token: Option<&str>, body: &'static str| {
             let mut request = axum::http::Request::post("/v1/market-data/chat")
                 .header(header::CONTENT_TYPE, "application/json");

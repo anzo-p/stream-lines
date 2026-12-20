@@ -6,6 +6,7 @@ on:
     paths:
       - "brook/**"
       - "protocol/json-schema/conversation.json"
+      - "protocol/json-schema/conversation.v1.schema.json"
       - "protocol/json-schema/reply-events.v1.schema.json"
       - "!**/*.md"
       - "!**/docs/**"
@@ -15,6 +16,7 @@ on:
     paths:
       - "brook/**"
       - "protocol/json-schema/conversation.json"
+      - "protocol/json-schema/conversation.v1.schema.json"
       - "protocol/json-schema/reply-events.v1.schema.json"
       - ".github/workflows/ci-brook.yaml"
       - ".github/workflows/service.yaml"

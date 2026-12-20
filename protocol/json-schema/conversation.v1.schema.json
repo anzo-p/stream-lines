@@ -28,7 +28,7 @@
       "type": "array",
       "minItems": 1,
       "items": { "$ref": "#/$defs/message" },
-      "description": "Every message of every version. A parent comes before its replies."
+      "description": "Every message of every version. A parent comes before its replies. Questions and answers alternate."
     }
   },
   "required": ["id", "version", "title", "mode", "updatedAt", "shownMessageId", "messages"],
@@ -73,6 +73,35 @@
     }
   ],
   "$defs": {
+    "list": {
+      "description": "A user's conversations, newest first.",
+      "type": "object",
+      "properties": {
+        "conversations": { "type": "array", "items": { "$ref": "#/$defs/summary" } }
+      },
+      "required": ["conversations"],
+      "additionalProperties": false
+    },
+    "summary": {
+      "description": "A conversation without its messages.",
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/properties/id" },
+        "version": { "$ref": "#/properties/version" },
+        "title": { "$ref": "#/properties/title" },
+        "mode": { "$ref": "#/properties/mode" },
+        "updatedAt": { "$ref": "#/properties/updatedAt" }
+      },
+      "required": ["id", "version", "title", "mode", "updatedAt"],
+      "additionalProperties": false
+    },
+    "saved": {
+      "description": "Brook's reply to a save: the version to send with the next one.",
+      "type": "object",
+      "properties": { "version": { "$ref": "#/properties/version" } },
+      "required": ["version"],
+      "additionalProperties": false
+    },
     "message": {
       "type": "object",
       "properties": {

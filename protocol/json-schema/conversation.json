@@ -10,6 +10,7 @@
     "name": "Amazon Nova 2 Lite",
     "awsDescription": "fast and cost-effective for everyday workloads"
   },
+  "savedConversation": { "maxBytes": 400000 },
   "streamKeepaliveSeconds": 15,
   "patience": {
     "tug": { "seconds": 600, "description": "How long Tug works on one answer." },
