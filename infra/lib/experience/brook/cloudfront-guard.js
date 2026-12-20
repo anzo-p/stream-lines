@@ -6,7 +6,8 @@ function handler(event) {
     return refuse(401, 'Unauthorized', 'unauthorized', 'Missing or invalid bearer token');
   }
   var bodyHash = request.headers['x-amz-content-sha256'];
-  if (request.method === 'POST' && !(bodyHash && /^[0-9a-f]{64}$/.test(bodyHash.value))) {
+  var sendsBody = request.method === 'POST' || request.method === 'PUT';
+  if (sendsBody && !(bodyHash && /^[0-9a-f]{64}$/.test(bodyHash.value))) {
     return refuse(
       400,
       'Bad Request',
