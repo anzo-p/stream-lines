@@ -55,28 +55,41 @@ async function* reply(
 }
 
 async function* post(path: string, body: unknown, token: string, signal: AbortSignal) {
-	const json = JSON.stringify(body);
-	const response = await fetch(path, {
-		method: 'POST',
-		headers: {
-			accept: 'text/event-stream',
-			authorization: `Bearer ${token}`,
-			'content-type': 'application/json',
-			'x-amz-content-sha256': await sha256Hex(json)
-		},
-		body: json,
-		cache: 'no-store',
-		credentials: 'omit',
-		referrerPolicy: 'no-referrer',
-		signal
-	});
-	if (!response.ok || !response.body) throw new BrookError(await failureOf(response));
+	const response = await request('POST', path, token, signal, body, 'text/event-stream');
+	if (!response.body) throw incomplete();
 	try {
 		yield* readServerEvents(response.body, keepAliveDeadlineMs);
 	} catch (error) {
 		if (error instanceof StreamSilent) throw silent();
 		throw error;
 	}
+}
+
+export async function request(
+	method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+	path: string,
+	token: string,
+	signal: AbortSignal,
+	body?: unknown,
+	accept = 'application/json'
+): Promise<Response> {
+	const headers: Record<string, string> = { accept, authorization: `Bearer ${token}` };
+	const json = body === undefined ? undefined : JSON.stringify(body);
+	if (json !== undefined) {
+		headers['content-type'] = 'application/json';
+		headers['x-amz-content-sha256'] = await sha256Hex(json);
+	}
+	const response = await fetch(path, {
+		method,
+		headers,
+		body: json,
+		cache: 'no-store',
+		credentials: 'omit',
+		referrerPolicy: 'no-referrer',
+		signal
+	});
+	if (!response.ok) throw new BrookError(await failureOf(response));
+	return response;
 }
 
 async function sha256Hex(text: string): Promise<string> {
