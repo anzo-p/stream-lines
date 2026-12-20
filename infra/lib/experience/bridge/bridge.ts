@@ -5,18 +5,18 @@ import * as cloudfront from 'aws-cdk-lib/aws-cloudfront';
 import * as origins from 'aws-cdk-lib/aws-cloudfront-origins';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as s3deploy from 'aws-cdk-lib/aws-s3-deployment';
-import { BrookSettings } from '../settings';
-import { SignIn } from './auth';
-import { EdgeStack } from './edge-stack';
+import { BrookSettings } from '../../settings';
+import { SignIn } from '../auth';
+import { EdgeStack } from '../edge-stack';
 
-const bridgeBuild = join(__dirname, '../../../bridge/build');
-const bridgeRoutesFile = join(__dirname, 'bridge-routes.js');
+const bridgeBuild = join(__dirname, '../../../../bridge/build');
+const cloudfrontRoutesFile = join(__dirname, 'cloudfront-routes.js');
 const bridgeFallbackPage = '200.html';
 
-function bridgeRoutesCode(): string {
-  const code = readFileSync(bridgeRoutesFile, 'utf8');
+function cloudfrontRoutesCode(): string {
+  const code = readFileSync(cloudfrontRoutesFile, 'utf8');
   if (!code.includes(`'/${bridgeFallbackPage}'`))
-    throw new Error(`${bridgeRoutesFile} must serve /${bridgeFallbackPage}, the page Bridge builds for its routes`);
+    throw new Error(`${cloudfrontRoutesFile} must serve /${bridgeFallbackPage}, the page Bridge builds for its routes`);
   return code;
 }
 
@@ -67,7 +67,7 @@ export function addBridge(
         {
           eventType: cloudfront.FunctionEventType.VIEWER_REQUEST,
           function: new cloudfront.Function(stack, 'BridgeRoutes', {
-            code: cloudfront.FunctionCode.fromInline(bridgeRoutesCode()),
+            code: cloudfront.FunctionCode.fromInline(cloudfrontRoutesCode()),
             comment: "Serves Bridge's page for its own routes, like /conversations/<id>",
             runtime: cloudfront.FunctionRuntime.JS_2_0
           })

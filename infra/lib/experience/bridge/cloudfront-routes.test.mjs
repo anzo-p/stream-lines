@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-const code = readFileSync(new URL('./bridge-routes.js', import.meta.url), 'utf8');
+const code = readFileSync(new URL('./cloudfront-routes.js', import.meta.url), 'utf8');
 const handler = new Function(`${code}\nreturn handler;`)();
 const servedFor = (uri) => handler({ request: { method: 'GET', uri, headers: {} } }).uri;
 
