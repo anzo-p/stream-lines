@@ -4,26 +4,26 @@
 
 	let { conversation }: { conversation: Conversation } = $props();
 	let scroller: HTMLElement;
-	// Follows the reply while it streams, unless you scrolled up to read.
-	let following = true;
+	let followStreamRendering = true;
 	const nearBottomPx = 80;
 
 	$effect(() => {
 		const last = conversation.shownMessages.at(-1);
 		void [conversation.shownMessages.length, last?.text, last?.progress.length];
-		if (following) scroller.scrollTop = scroller.scrollHeight;
+		if (followStreamRendering) scroller.scrollTop = scroller.scrollHeight;
 	});
 
 	$effect(() => {
 		void conversation.id;
-		following = true;
+		followStreamRendering = true;
 	});
 </script>
 
 <div
 	bind:this={scroller}
 	onscroll={() => {
-		following = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < nearBottomPx;
+		followStreamRendering =
+			scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < nearBottomPx;
 	}}
 	class="flex-1 overflow-y-auto"
 >

@@ -40,8 +40,6 @@
 		box.setSelectionRange(box.value.length, box.value.length);
 	}
 
-	// A streamed answer grows many times a second, and rendering all of it costs more the longer
-	// it is. So while it streams, it is rendered at most this often.
 	const renderIntervalMs = 100;
 	let html = $state('');
 	let renderedAt = 0;

@@ -1,6 +1,5 @@
 import conversation from '../../../protocol/json-schema/conversation.json';
 
-// The history Brook takes with each chat question. Bridge leaves out the oldest turns to fit
 export const chatLimits = conversation.chat;
 export const chatModel = conversation.chatModel;
 export const maxPromptChars = conversation.maxPromptChars;
