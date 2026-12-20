@@ -7,3 +7,6 @@ bun.lockb
 
 # Miscellaneous
 /static/
+
+# Written by npm run api-types
+/src/lib/brook/brook-api.ts

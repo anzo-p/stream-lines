@@ -50,25 +50,7 @@
       "description": "The answer failed, and ends here.",
       "properties": {
         "event": { "const": "error" },
-        "data": {
-          "$anchor": "error",
-          "description": "What went wrong. Brook and Tug also reply with it when they refuse a call, and Bridge keeps it with an answer that failed.",
-          "type": "object",
-          "properties": {
-            "code": {
-              "type": "string",
-              "pattern": "^[a-z]+(_[a-z]+)*$",
-              "description": "What failed, for code to act on."
-            },
-            "message": {
-              "type": "string",
-              "minLength": 1,
-              "description": "What failed, for people to read."
-            }
-          },
-          "required": ["code", "message"],
-          "additionalProperties": false
-        }
+        "data": { "$ref": "#/$defs/error" }
       }
     }
   ],
@@ -81,5 +63,25 @@
     { "event": "done", "data": {} },
     { "event": "done", "data": { "conversationVersion": 3 } },
     { "event": "error", "data": { "code": "busy", "message": "Tug is busy" } }
-  ]
+  ],
+  "$defs": {
+    "error": {
+      "description": "What went wrong. Brook and Tug also reply with it when they refuse a call, and Bridge keeps it with an answer that failed.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "^[a-z]+(_[a-z]+)*$",
+          "description": "What failed, for code to act on."
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What failed, for people to read."
+        }
+      },
+      "required": ["code", "message"],
+      "additionalProperties": false
+    }
+  }
 }
