@@ -2,6 +2,7 @@ import {
 	askBedrockConverseStreamChat,
 	askMarketDataAgent,
 	BrookError,
+	type BrookFailure,
 	type ChatTurn
 } from './brook/client.ts';
 import {
@@ -11,16 +12,19 @@ import {
 	messagesIn,
 	putConversation,
 	toSent,
+	withoutPending,
 	type ConversationSummary,
 	type SentConversation
 } from './brook/conversations.ts';
-import { chatLimits } from './conversation.ts';
+import { answerPatienceMs, chatLimits } from './conversation.ts';
 import {
 	branchesOf,
 	mergeMessages,
 	newestEndAfter,
 	newMessage,
 	pathTo,
+	stoppedByUser,
+	unansweredQuestion,
 	type Message
 } from './message-tree.ts';
 import { freshAccessToken, refresh, session } from './session.svelte.ts';
@@ -46,17 +50,20 @@ const deletedKey = 'bridge.deletedConversations';
 const ownerKey = 'bridge.conversationsOwner';
 const titleLength = 60;
 const saveAttempts = 3;
+const checkForAnswerEveryMs = 5000;
 
 class Conversations {
 	all = $state<Conversation[]>(load());
 	activeId = $state<string | null>(null);
-	busy = $state(false);
+	#isAnswering = $state(false);
+	#waitingForId = $state<string | null>(null);
 	/** For the next new conversation. */
 	newMode = $state<Mode>('market-data');
 	newTugModel = $state<string | undefined>(undefined);
 	firstSyncDone = $state(false);
 	syncProblem = $state('');
 	#answering: AbortController | null = null;
+	#waiting: AbortController | null = null;
 	#syncing = new AbortController();
 	#writes = Promise.resolve();
 	#loading = new Set<string>();
@@ -64,6 +71,15 @@ class Conversations {
 
 	get active(): Conversation | null {
 		return this.all.find((conversation) => conversation.id === this.activeId) ?? null;
+	}
+
+	/** Whether the open conversation waits for an answer that Brook will save. */
+	get waiting(): boolean {
+		return this.#waitingForId !== null && this.#waitingForId === this.activeId;
+	}
+
+	get busy(): boolean {
+		return this.#isAnswering || this.waiting;
 	}
 
 	get mode(): Mode {
@@ -85,11 +101,11 @@ class Conversations {
 
 	open(id: string | null) {
 		this.activeId = this.all.some((conversation) => conversation.id === id) ? id : null;
-		void this.#loadActive();
+		void this.#loadActive().then(() => this.#waitForAnswer());
 	}
 
 	remove(id: string) {
-		if (this.busy && this.activeId === id) return;
+		if (this.#isAnswering && this.activeId === id) return;
 		this.all = this.all.filter((conversation) => conversation.id !== id);
 		if (this.activeId === id) this.activeId = null;
 		storeDeletedIds([...deletedIds(), id]);
@@ -99,10 +115,15 @@ class Conversations {
 
 	stop() {
 		this.#answering?.abort();
+		if (this.waiting && this.active) {
+			this.#stopWaiting();
+			this.#endWithFailure(this.active, { code: stoppedByUser, message: 'Stopped' });
+		}
 	}
 
 	forgetAll() {
-		this.stop();
+		this.#answering?.abort();
+		this.#stopWaiting();
 		this.#syncing.abort();
 		this.#syncing = new AbortController();
 		this.#writes = Promise.resolve();
@@ -115,6 +136,7 @@ class Conversations {
 	async send(prompt: string) {
 		if (this.busy) return;
 		const conversation = this.active ?? this.#create(prompt);
+		this.#endWithFailure(conversation, noAnswer);
 		await this.#ask(conversation, conversation.shownMessageId || null, prompt);
 	}
 
@@ -135,6 +157,7 @@ class Conversations {
 		if (!branch) return;
 		conversation.shownMessageId = newestEndAfter(conversation.messages, branch).id;
 		this.#changed(conversation);
+		void this.#waitForAnswer();
 	}
 
 	/** Brings this browser and Brook up to date with each other. */
@@ -147,7 +170,7 @@ class Conversations {
 			} finally {
 				if (!signal.aborted) this.firstSyncDone = true;
 			}
-			void this.#loadActive();
+			void this.#loadActive().then(() => this.#waitForAnswer());
 			await this.#saveToBrook(signal);
 		});
 	}
@@ -161,36 +184,106 @@ class Conversations {
 		conversation.shownMessageId = reply.id;
 		const controller = new AbortController();
 		this.#answering = controller;
-		this.busy = true;
+		this.#isAnswering = true;
+		conversation.updatedAt = Date.now();
+		this.#changed(conversation);
+		const saveTo = {
+			conversationId: conversation.id,
+			questionId: asked.id,
+			answerId: reply.id
+		};
+		let savedVersion: number | null = null;
+		let replyBegan = false;
+		let lostMidReply = false;
 		try {
 			const token = await freshAccessToken();
 			const updates =
 				conversation.mode === 'chat'
 					? askBedrockConverseStreamChat(
 							[...recentTurns(history, prompt), { role: 'user', content: prompt }],
+							saveTo,
 							token,
 							controller.signal
 						)
-					: askMarketDataAgent(prompt, conversation.tugModel, token, controller.signal);
+					: askMarketDataAgent(prompt, conversation.tugModel, saveTo, token, controller.signal);
 			for await (const update of updates) {
+				replyBegan = true;
 				if (update.kind === 'progress') reply.progress.push(update.message);
-				else reply.text += update.text;
+				else if (update.kind === 'text') reply.text += update.text;
+				else savedVersion = update.conversationVersion;
 			}
 		} catch (error) {
+			lostMidReply =
+				!controller.signal.aborted &&
+				(error instanceof BrookError
+					? ['incomplete', 'silent'].includes(error.failure.code)
+					: replyBegan);
 			reply.failure = controller.signal.aborted
-				? { code: 'stopped', message: 'Stopped' }
+				? { code: stoppedByUser, message: 'Stopped' }
 				: error instanceof BrookError
 					? error.failure
 					: { code: 'network', message: 'Could not reach Brook' };
 		} finally {
-			reply.pending = false;
-			conversation.updatedAt = Date.now();
-			this.busy = false;
+			this.#isAnswering = false;
 			this.#answering = null;
 			const signedOutMeanwhile = !this.all.includes(conversation);
-			if (!signedOutMeanwhile) this.#changed(conversation);
+			const questionIsSaved = conversation.version > 0 && !conversation.needsSaving;
+			const nothingElseSaved = savedVersion === conversation.version + 1;
+			if (signedOutMeanwhile) {
+				reply.pending = false;
+			} else if (lostMidReply && questionIsSaved) {
+				Object.assign(conversation, withoutPending(conversation));
+				this.#store();
+				void this.#waitForAnswer();
+			} else {
+				reply.pending = false;
+				conversation.updatedAt = Date.now();
+				if (savedVersion !== null && questionIsSaved && nothingElseSaved) {
+					conversation.version = savedVersion;
+					this.#store();
+				} else {
+					this.#changed(conversation);
+				}
+			}
 		}
 		if (reply.failure?.code === 'unauthorized') await refresh();
+	}
+
+	async #waitForAnswer() {
+		const conversation = this.active;
+		if (!conversation || !session.signedIn || this.#isAnswering || this.waiting) return;
+		if (!unansweredIn(conversation)) return;
+		this.#waiting?.abort();
+		const waiting = new AbortController();
+		this.#waiting = waiting;
+		this.#waitingForId = conversation.id;
+		const stillWaits = () => !waiting.signal.aborted && this.active === conversation;
+		while (stillWaits()) {
+			conversation.needsLoading = true;
+			await this.#loadActive();
+			if (!stillWaits() || !unansweredIn(conversation)) break;
+			const brookReplied = !conversation.needsLoading;
+			if (brookReplied && Date.now() > conversation.updatedAt + answerPatienceMs) {
+				this.#endWithFailure(conversation, noAnswer);
+				break;
+			}
+			await new Promise((resolve) => setTimeout(resolve, checkForAnswerEveryMs));
+		}
+		if (this.#waiting === waiting) this.#waitingForId = null;
+	}
+
+	#stopWaiting() {
+		this.#waiting?.abort();
+		this.#waitingForId = null;
+	}
+
+	#endWithFailure(conversation: Conversation, failure: BrookFailure) {
+		const question = unansweredIn(conversation);
+		if (!question) return;
+		const answer = { ...newMessage('assistant', '', question.id), failure };
+		conversation.messages.push(answer);
+		conversation.shownMessageId = answer.id;
+		this.#changed(conversation);
 	}
 
 	#changed(conversation: Conversation) {
@@ -368,11 +461,16 @@ function isFailure(error: unknown, code: string): boolean {
 	return error instanceof BrookError && error.failure.code === code;
 }
 
+const noAnswer: BrookFailure = { code: 'no_answer', message: 'The answer never came' };
+
+const unansweredIn = ({ messages, shownMessageId }: Conversation) =>
+	unansweredQuestion(messages, shownMessageId);
+
 const isPending = (conversation: Conversation) =>
 	conversation.messages.some((message) => message.pending);
 
 const readyToSave = (conversation: Conversation) =>
-	conversation.needsSaving && conversation.messages.length > 0 && !isPending(conversation);
+	conversation.needsSaving && withoutPending(conversation).messages.length > 0;
 
 function notLoaded({ id, title, mode, updatedAt }: ConversationSummary): Conversation {
 	return {
@@ -392,6 +490,10 @@ export function takeFromBrook(conversation: Conversation, newer: SentConversatio
 	const changedHere = conversation.needsSaving || isPending(conversation);
 	if (changedHere) {
 		conversation.messages = mergeMessages(messagesIn(newer), conversation.messages);
+		const answered = unansweredIn(conversation);
+		if (answered) {
+			conversation.shownMessageId = newestEndAfter(conversation.messages, answered).id;
+		}
 	} else {
 		conversation.messages = messagesIn(newer);
 		conversation.shownMessageId = newer.shownMessageId;
@@ -494,12 +596,7 @@ function storedList<T>(key: string): T[] | null {
 function load(): Conversation[] {
 	if (typeof localStorage === 'undefined') return [];
 	const stored = storedList<Conversation>(storageKey) ?? [];
-	// A reply that was streaming when the page closed will not finish.
-	for (const reply of stored.flatMap((conversation) => conversation.messages)) {
-		if (reply.pending) {
-			reply.pending = false;
-			reply.failure ??= { code: 'interrupted', message: 'The page closed before the reply' };
-		}
-	}
-	return stored.filter(({ messages, needsLoading }) => messages.length > 0 || needsLoading);
+	return stored
+		.map((conversation) => ({ ...conversation, ...withoutPending(conversation) }))
+		.filter(({ messages, needsLoading }) => messages.length > 0 || needsLoading);
 }

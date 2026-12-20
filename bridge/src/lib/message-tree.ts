@@ -1,5 +1,7 @@
 import type { BrookFailure } from './brook/client.ts';
 
+export const stoppedByUser = 'stopped';
+
 export type Message = {
 	id: string;
 	parentId: string | null;
@@ -48,12 +50,22 @@ export function newestEndAfter(messages: Message[], start: Message): Message {
 	}
 }
 
-/** Every message of both. Finished messages never change, so either copy will do. */
+/** The question on screen, if it has no answer yet. */
+export function unansweredQuestion(messages: Message[], shownId: string): Message | undefined {
+	return messages.find(({ id, role }) => id === shownId && role === 'user');
+}
+
+/** Every message of both. Only a failed answer changes: Brook can still finish it. */
 export function mergeMessages(theirs: Message[], ours: Message[]): Message[] {
 	const ourById = new Map(ours.map((message) => [message.id, message]));
 	const theirIds = new Set(theirs.map((message) => message.id));
 	return [
-		...theirs.map((message) => ourById.get(message.id) ?? message),
+		...theirs.map((message) => {
+			const our = ourById.get(message.id);
+			const finishedByBrook =
+				our?.failure && our.failure.code !== stoppedByUser && !message.failure;
+			return our && !finishedByBrook ? our : message;
+		}),
 		...ours.filter((message) => !theirIds.has(message.id))
 	];
 }

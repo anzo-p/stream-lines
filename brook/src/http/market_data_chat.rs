@@ -7,16 +7,20 @@ use axum::{
 use serde::Deserialize;
 
 use crate::{
-    app_error::AppError, auth::AuthenticatedUser, clients::tug::MarketDataChat,
+    answer_recorder::AnswerRecorder,
+    app_error::AppError,
+    auth::AuthenticatedUser,
+    clients::{dynamodb::ConversationStore, tug::MarketDataChat},
     config::CONVERSATION_SETTINGS,
+    conversation::SaveTo,
 };
 
 use super::{error_response::HttpError, replies::Replies};
 
-pub(super) fn router(tug: Option<MarketDataChat>) -> Router {
+pub(super) fn router(tug: Option<MarketDataChat>, store: Option<ConversationStore>) -> Router {
     Router::new()
         .route("/v1/market-data/chat", post(reply))
-        .with_state(tug)
+        .with_state((tug, store))
 }
 
 #[derive(Deserialize)]
@@ -25,10 +29,12 @@ struct MarketDataRequest {
     prompt: String,
     model: Option<String>,
     stream: Option<bool>,
+    #[serde(rename = "saveTo")]
+    save_to: Option<SaveTo>,
 }
 
 async fn reply(
-    State(tug): State<Option<MarketDataChat>>,
+    State((tug, store)): State<(Option<MarketDataChat>, Option<ConversationStore>)>,
     Extension(user): Extension<AuthenticatedUser>,
     payload: Result<Json<MarketDataRequest>, JsonRejection>,
 ) -> Result<Response, HttpError> {
@@ -53,8 +59,11 @@ async fn reply(
         .start(&user, &request.prompt, request.model.as_deref())
         .await
         .map_err(AppError::from)?;
+    let recorder = store
+        .zip(request.save_to)
+        .map(|(store, save_to)| AnswerRecorder::new(store, user, save_to));
     Replies::Tug(replies)
-        .respond(request.stream.unwrap_or(true))
+        .respond(request.stream.unwrap_or(true), recorder)
         .await
 }
 
@@ -75,12 +84,13 @@ mod tests {
         body::Body,
         http::{StatusCode, header},
     };
-    use serde_json::Value;
+    use serde_json::{Value, json};
     use tower::ServiceExt;
 
     use crate::{
         auth::tests::{OTHER_USER_TOKEN, REFRESHED_TOKEN, TOKEN, fixed_key},
-        clients::{bedrock::BedrockChat, tug::TugRuntime},
+        clients::{bedrock::BedrockChat, dynamodb::tests::DynamoDbFixture, tug::TugRuntime},
+        conversation::tests as conversation,
         http::{ChatAccess, router},
         reply_events::tests::example,
     };
@@ -174,9 +184,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn reuses_tug_sessions_for_refreshed_tokens_and_isolates_users() {
-        let fixture = AgentCoreFixture::default();
+    fn brook_with(fixture: &AgentCoreFixture, store: Option<ConversationStore>) -> Router {
         let connector = fixture.clone();
         let client = aws_sdk_bedrockagentcore::Client::from_conf(
             Config::builder()
@@ -219,7 +227,13 @@ mod tests {
             authorizer: fixed_key(),
             token_header: header::AUTHORIZATION,
         };
-        let app = router(bedrock, Some(tug), None, access);
+        router(bedrock, Some(tug), store, access)
+    }
+
+    #[tokio::test]
+    async fn reuses_tug_sessions_for_refreshed_tokens_and_isolates_users() {
+        let fixture = AgentCoreFixture::default();
+        let app = brook_with(&fixture, None);
         let send = |token: Option<&str>, body: &'static str| {
             let mut request = axum::http::Request::post("/v1/market-data/chat")
                 .header(header::CONTENT_TYPE, "application/json");
@@ -335,5 +349,124 @@ mod tests {
         );
         assert_eq!(sessions[0], sessions[2], "token refresh keeps the session");
         assert_ne!(sessions[0], sessions[3], "users have separate sessions");
+    }
+
+    struct SavingBrook(Router);
+
+    impl SavingBrook {
+        async fn with_saved_question() -> Self {
+            let store = DynamoDbFixture::default().store();
+            let brook = Self(brook_with(&AgentCoreFixture::default(), Some(store)));
+            let mut conversation = conversation::example();
+            conversation["version"] = json!(0);
+            let messages = conversation["messages"].as_array_mut().unwrap();
+            messages.pop();
+            conversation["shownMessageId"] = messages.last().unwrap()["id"].clone();
+            let saved = brook
+                .call(TOKEN, "PUT", &saved_at(), &conversation)
+                .await
+                .status();
+            assert_eq!(saved, StatusCode::OK);
+            brook
+        }
+
+        async fn call(&self, token: &str, method: &str, path: &str, body: &Value) -> Response {
+            let request = axum::http::Request::builder()
+                .method(method)
+                .uri(path)
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .body(Body::from(body.to_string()))
+                .unwrap();
+            self.0.clone().oneshot(request).await.unwrap()
+        }
+
+        async fn ask(&self, token: &str, model: &str) -> Response {
+            let body = json!({"prompt": "Test question", "model": model, "saveTo": save_to()});
+            let response = self
+                .call(token, "POST", "/v1/market-data/chat", &body)
+                .await;
+            assert_eq!(response.status(), StatusCode::OK);
+            response
+        }
+
+        async fn conversation(&self) -> Value {
+            let response = self.call(TOKEN, "GET", &saved_at(), &Value::Null).await;
+            serde_json::from_str(&text(response).await).unwrap()
+        }
+    }
+
+    fn save_to() -> Value {
+        conversation::schema()["$defs"]["saveTo"]["examples"][0].clone()
+    }
+
+    fn saved_at() -> String {
+        let id = save_to()["conversationId"].as_str().unwrap().to_owned();
+        format!("/v1/conversations/{id}")
+    }
+
+    async fn text(response: Response) -> String {
+        let body = axum::body::to_bytes(response.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        String::from_utf8(body.to_vec()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn saves_the_answer_before_it_says_done() {
+        let brook = SavingBrook::with_saved_question().await;
+
+        let reply = text(brook.ask(TOKEN, "sonnet").await).await;
+
+        assert!(reply.contains("\"conversation_version\":2"), "{reply}");
+        let saved = brook.conversation().await;
+        assert_eq!(saved["version"], 2);
+        assert_eq!(saved["shownMessageId"], save_to()["answerId"]);
+        assert_eq!(
+            saved["messages"][3],
+            json!({
+                "id": save_to()["answerId"],
+                "parentId": save_to()["questionId"],
+                "role": "assistant",
+                "text": example("delta", &["text"])["data"]["text"],
+                "progress": [example("progress", &["message"])["data"]["message"]],
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn saves_the_answer_when_the_caller_leaves() {
+        let brook = SavingBrook::with_saved_question().await;
+
+        drop(brook.ask(TOKEN, "sonnet").await);
+
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while brook.conversation().await["version"] != 2 {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("Brook saves the answer");
+    }
+
+    #[tokio::test]
+    async fn saves_why_an_answer_failed() {
+        let brook = SavingBrook::with_saved_question().await;
+
+        text(brook.ask(TOKEN, "opus").await).await;
+
+        let saved = brook.conversation().await;
+        assert_eq!(saved["messages"][3]["failure"]["code"], "model_unavailable");
+    }
+
+    #[tokio::test]
+    async fn never_saves_an_answer_to_another_users_conversation() {
+        let brook = SavingBrook::with_saved_question().await;
+
+        let reply = text(brook.ask(OTHER_USER_TOKEN, "sonnet").await).await;
+
+        assert!(reply.contains("event: done"), "{reply}");
+        assert!(!reply.contains("conversation_version"), "{reply}");
+        assert_eq!(brook.conversation().await["version"], 1);
     }
 }

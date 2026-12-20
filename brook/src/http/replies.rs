@@ -7,10 +7,14 @@ use axum::{
     },
 };
 
+use tokio::sync::mpsc;
+
 use crate::{
+    answer_recorder::AnswerRecorder,
     app_error::AppError,
     clients::{bedrock::ChatStream, tug::TugReplies},
     config::CONVERSATION_SETTINGS,
+    conversation::MessageFailure,
     reply_events::{Reply, ReplyEvent},
 };
 
@@ -22,11 +26,16 @@ pub(super) enum Replies {
 }
 
 impl Replies {
-    pub(super) async fn respond(self, stream: bool) -> Result<Response, HttpError> {
+    pub(super) async fn respond(
+        self,
+        stream: bool,
+        recorder: Option<AnswerRecorder>,
+    ) -> Result<Response, HttpError> {
+        let events = self.run(recorder);
         let mut response = if stream {
-            self.server_sent()
+            server_sent(events)
         } else {
-            self.collected().await?
+            collected(events).await?
         };
         response
             .headers_mut()
@@ -41,40 +50,72 @@ impl Replies {
         })
     }
 
-    fn server_sent(mut self) -> Response {
-        let events = async_stream::stream! {
+    /// Reads the reply in a task of its own, so that a recorder gets all of it even when the
+    /// caller leaves. Ends with done or an error.
+    fn run(mut self, mut recorder: Option<AnswerRecorder>) -> Events {
+        let (sender, events) = mpsc::unbounded_channel();
+        tokio::spawn(async move {
             loop {
-                let event = match self.next_event().await {
-                    Ok(ReplyEvent::Unknown) => continue,
-                    Ok(event) => event,
-                    Err(error) => ReplyEvent::Error(HttpError::from(error).into_payload()),
-                };
-                let last = matches!(event, ReplyEvent::Done(_) | ReplyEvent::Error(_));
-                yield event
-                    .name_and_data()
-                    .map(|(name, data)| Event::default().event(name).data(data));
-                if last {
+                let mut event = self.next_event().await;
+                if let Some(recorder) = &mut recorder {
+                    match &mut event {
+                        Ok(ReplyEvent::Done(done)) => {
+                            done.conversation_version = recorder.save(None).await;
+                        }
+                        Ok(event) => recorder.note(event),
+                        Err(error) => {
+                            let (code, message) = error.clone().details();
+                            let failure = MessageFailure {
+                                code: code.into(),
+                                message: message.into(),
+                            };
+                            recorder.save(Some(failure)).await;
+                        }
+                    }
+                }
+                let last = matches!(event, Ok(ReplyEvent::Done(_)) | Err(_));
+                let caller_left = sender.send(event).is_err();
+                if last || (caller_left && recorder.is_none()) {
                     break;
                 }
             }
-        };
-        Sse::new(events)
-            .keep_alive(
-                KeepAlive::new()
-                    .interval(CONVERSATION_SETTINGS.stream_keepalive())
-                    .text("keepalive"),
-            )
-            .into_response()
+        });
+        events
     }
+}
 
-    async fn collected(mut self) -> Result<Response, HttpError> {
-        let mut text = String::new();
-        loop {
-            match self.next_event().await? {
-                ReplyEvent::Delta(delta) => text.push_str(&delta.text),
-                ReplyEvent::Done(done) => return Ok(Json(Reply { text, done }).into_response()),
-                ReplyEvent::Progress(_) | ReplyEvent::Error(_) | ReplyEvent::Unknown => {}
-            }
+type Events = mpsc::UnboundedReceiver<Result<ReplyEvent, AppError>>;
+
+fn server_sent(mut replies: Events) -> Response {
+    let events = async_stream::stream! {
+        while let Some(event) = replies.recv().await {
+            let event = match event {
+                Ok(ReplyEvent::Unknown) => continue,
+                Ok(event) => event,
+                Err(error) => ReplyEvent::Error(HttpError::from(error).into_payload()),
+            };
+            yield event
+                .name_and_data()
+                .map(|(name, data)| Event::default().event(name).data(data));
+        }
+    };
+    Sse::new(events)
+        .keep_alive(
+            KeepAlive::new()
+                .interval(CONVERSATION_SETTINGS.stream_keepalive())
+                .text("keepalive"),
+        )
+        .into_response()
+}
+
+async fn collected(mut replies: Events) -> Result<Response, HttpError> {
+    let mut text = String::new();
+    while let Some(event) = replies.recv().await {
+        match event? {
+            ReplyEvent::Delta(delta) => text.push_str(&delta.text),
+            ReplyEvent::Done(done) => return Ok(Json(Reply { text, done }).into_response()),
+            ReplyEvent::Progress(_) | ReplyEvent::Error(_) | ReplyEvent::Unknown => {}
         }
     }
+    Err(AppError::UpstreamIncomplete.into())
 }

@@ -2,7 +2,6 @@ import type { Conversation } from '../conversations.svelte.ts';
 import type { Message } from '../message-tree.ts';
 import { request, type BrookFailure } from './client.ts';
 
-/** As protocol/json-schema/conversation.v1.schema.json defines it. */
 export type SentConversation = ConversationSummary & {
 	tugModel?: string;
 	shownMessageId: string;
@@ -52,7 +51,8 @@ export async function deleteConversation(id: string, token: string, signal: Abor
 }
 
 export function toSent(conversation: Conversation): SentConversation {
-	const { id, version, title, mode, tugModel, shownMessageId } = conversation;
+	const { id, version, title, mode, tugModel } = conversation;
+	const { messages, shownMessageId } = withoutPending(conversation);
 	return {
 		id,
 		version,
@@ -61,7 +61,7 @@ export function toSent(conversation: Conversation): SentConversation {
 		...(tugModel ? { tugModel } : {}),
 		updatedAt: new Date(conversation.updatedAt).toISOString(),
 		shownMessageId,
-		messages: conversation.messages.map(({ id, parentId, role, text, progress, failure }) => ({
+		messages: messages.map(({ id, parentId, role, text, progress, failure }) => ({
 			id,
 			parentId,
 			role,
@@ -69,6 +69,18 @@ export function toSent(conversation: Conversation): SentConversation {
 			...(progress.length > 0 ? { progress } : {}),
 			...(failure ? { failure } : {})
 		}))
+	};
+}
+
+export function withoutPending({
+	messages,
+	shownMessageId
+}: Pick<Conversation, 'messages' | 'shownMessageId'>) {
+	const pending = messages.find((message) => message.pending);
+	return {
+		messages: messages.filter((message) => !message.pending),
+		shownMessageId:
+			pending?.id === shownMessageId ? (pending.parentId ?? shownMessageId) : shownMessageId
 	};
 }
 

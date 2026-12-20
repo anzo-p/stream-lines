@@ -49,6 +49,10 @@
         "usage": { "input_tokens": 412, "output_tokens": 96 }
       }
     },
+    {
+      "event": "done",
+      "data": { "query_ids": [], "conversation_version": 3 }
+    },
     { "event": "error", "data": { "code": "busy", "message": "Tug is busy" } }
   ],
   "$defs": {
@@ -72,7 +76,8 @@
       "properties": {
         "query_ids": { "$ref": "#/$defs/queryIds" },
         "stop_reason": { "$ref": "#/$defs/stopReason" },
-        "usage": { "$ref": "#/$defs/usage" }
+        "usage": { "$ref": "#/$defs/usage" },
+        "conversation_version": { "$ref": "#/$defs/conversationVersion" }
       },
       "required": ["query_ids"],
       "additionalProperties": false
@@ -102,7 +107,8 @@
         "text": { "type": "string" },
         "query_ids": { "$ref": "#/$defs/queryIds" },
         "stop_reason": { "$ref": "#/$defs/stopReason" },
-        "usage": { "$ref": "#/$defs/usage" }
+        "usage": { "$ref": "#/$defs/usage" },
+        "conversation_version": { "$ref": "#/$defs/conversationVersion" }
       },
       "required": ["text", "query_ids"],
       "additionalProperties": false,
@@ -128,6 +134,11 @@
       "description": "Why the model stopped, as Bedrock names it, such as end_turn or max_tokens.",
       "type": "string",
       "pattern": "^[a-z]+(_[a-z]+)*$"
+    },
+    "conversationVersion": {
+      "description": "Only from Brook: the conversation's new version, now that Brook has saved the answer to it. Left out when Brook did not save it.",
+      "type": "integer",
+      "minimum": 1
     },
     "usage": {
       "description": "The tokens the model read and wrote for this answer.",

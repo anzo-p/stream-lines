@@ -5,6 +5,7 @@ use crate::{
     clients::{bedrock::ChatStreamError, dynamodb::StoreError, tug::TugError},
 };
 
+#[derive(Clone)]
 pub(crate) enum AppError {
     InvalidRequest(&'static str),
     InvalidMessages(&'static str),

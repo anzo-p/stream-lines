@@ -102,6 +102,24 @@
       "required": ["version"],
       "additionalProperties": false
     },
+    "saveTo": {
+      "description": "Sent with a question, as `saveTo`: where Brook saves the answer once it has all of it, even if Bridge has left. Bridge saves the question itself. Brook leaves a question alone that already has an answer, or one with the failure `stopped`.",
+      "type": "object",
+      "properties": {
+        "conversationId": { "$ref": "#/properties/id" },
+        "questionId": { "type": "string", "format": "uuid" },
+        "answerId": { "type": "string", "format": "uuid", "description": "Made by Bridge, for the answer's message." }
+      },
+      "required": ["conversationId", "questionId", "answerId"],
+      "additionalProperties": false,
+      "examples": [
+        {
+          "conversationId": "0b9f6a52-7c1e-4d38-8a44-5e2f9d1c7b10",
+          "questionId": "3c6f1a80-5b2d-4e94-8a17-d0f9e6b5c333",
+          "answerId": "4d7e2b91-6a3c-4f05-9b28-c1e8f7a60d44"
+        }
+      ]
+    },
     "message": {
       "type": "object",
       "properties": {

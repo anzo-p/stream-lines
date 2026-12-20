@@ -51,5 +51,11 @@
 				onbranch={(branchIndex: number) => conversations.showBranch(question, branchIndex)}
 			/>
 		{/each}
+		{#if conversations.waiting}
+			<p class="flex items-center gap-2 text-sm text-zinc-500" role="status">
+				<span class="size-2 animate-pulse rounded-full bg-zinc-400"></span>
+				Waiting for the answer
+			</p>
+		{/if}
 	</div>
 </div>

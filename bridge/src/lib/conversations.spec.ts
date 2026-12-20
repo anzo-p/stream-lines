@@ -1,13 +1,23 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import schema from '../../../protocol/json-schema/conversation.v1.schema.json';
-import { askBedrockConverseStreamChat, type ChatTurn } from './brook/client.ts';
-import { messagesIn, toSent, type SentConversation } from './brook/conversations.ts';
-import { chatLimits } from './conversation.ts';
+import {
+	askBedrockConverseStreamChat,
+	type ChatTurn,
+	type ReplyUpdate,
+	type SaveTo
+} from './brook/client.ts';
+import {
+	messagesIn,
+	putConversation,
+	toSent,
+	type SentConversation
+} from './brook/conversations.ts';
+import { answerPatienceMs, chatLimits } from './conversation.ts';
 import type { Conversation } from './conversations.svelte.ts';
 import { completedTurns, recentTurns, storeFitting } from './conversations.svelte.ts';
 import { branchesOf, pathTo, type Message } from './message-tree.ts';
 
-const session = vi.hoisted(() => ({ userId: 'user' }));
+const session = vi.hoisted(() => ({ userId: 'user', signedIn: true }));
 vi.mock('./session.svelte.ts', () => ({
 	freshAccessToken: () => Promise.resolve('token'),
 	refresh: vi.fn(),
@@ -244,6 +254,148 @@ describe('asking', () => {
 		expect(conversations.active).toBeNull();
 		conversations.open(id);
 		expect(conversations.active?.id).toBe(id);
+	});
+});
+
+/** Adds an answer as Brook does, and returns the conversation's new version. */
+function brookAnswers({ conversationId, questionId, answerId }: SaveTo): number {
+	const saved = kept.get(conversationId)!;
+	saved.messages.push({
+		id: answerId,
+		parentId: questionId,
+		role: 'assistant',
+		text: 'answer by Brook'
+	});
+	if (saved.shownMessageId === questionId) saved.shownMessageId = answerId;
+	return ++saved.version;
+}
+
+/** The next answer waits for what the test does with it. */
+function heldAnswer() {
+	let saveTo: SaveTo | undefined;
+	let go: (then: 'finish' | 'lose connection') => void;
+	const decided = new Promise<'finish' | 'lose connection'>((resolve) => (go = resolve));
+	vi.mocked(askBedrockConverseStreamChat).mockImplementationOnce(
+		async function* (_turns, to): AsyncGenerator<ReplyUpdate> {
+			saveTo = to;
+			yield { kind: 'text', text: 'answer' };
+			if ((await decided) === 'lose connection') throw new TypeError('network error');
+			yield { kind: 'text', text: ' by Brook' };
+			yield { kind: 'saved', conversationVersion: brookAnswers(to) };
+		}
+	);
+	return {
+		asked: () => vi.waitFor(() => expect(kept.get(saveTo!.conversationId)?.version).toBe(1)),
+		saveTo: () => saveTo!,
+		go: (then: 'finish' | 'lose connection') => go(then)
+	};
+}
+
+describe('answers that Brook saves', () => {
+	afterEach(() => void vi.useRealTimers());
+
+	it('saves the question while the answer is on its way, and the answer only once', async () => {
+		const { conversations, sync } = await browser().open();
+		const held = heldAnswer();
+		const sending = conversations.send('one');
+		await held.asked();
+		expect(shown(kept.get(held.saveTo().conversationId))).toEqual(['one']);
+		vi.mocked(putConversation).mockClear();
+
+		held.go('finish');
+		await sending;
+		await sync();
+
+		expect(shown(conversations.active)).toEqual(['one', 'answer by Brook']);
+		expect(conversations.active).toMatchObject({ version: 2, needsSaving: false });
+		expect(putConversation).not.toHaveBeenCalled();
+	});
+
+	it('shows an answer that Brook finished after the page was reloaded', async () => {
+		const a = browser();
+		const first = await a.open();
+		const held = heldAnswer();
+		void first.conversations.send('one');
+		await held.asked();
+
+		const again = await a.open();
+		await again.sync();
+		vi.useFakeTimers();
+		again.conversations.open(held.saveTo().conversationId);
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(again.conversations.waiting).toBe(true);
+		expect(again.conversations.busy).toBe(true);
+		expect(shown(again.conversations.active)).toEqual(['one']);
+
+		brookAnswers(held.saveTo());
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(again.conversations.waiting).toBe(false);
+		expect(shown(again.conversations.active)).toEqual(['one', 'answer by Brook']);
+	});
+
+	it('waits for the answer when the connection breaks in the middle of it', async () => {
+		const { conversations } = await browser().open();
+		const held = heldAnswer();
+		const sending = conversations.send('one');
+		await held.asked();
+		await vi.waitFor(() => expect(conversations.active?.version).toBe(1));
+		brookAnswers(held.saveTo());
+
+		held.go('lose connection');
+		await sending;
+
+		await vi.waitFor(() => expect(shown(conversations.active)).toEqual(['one', 'answer by Brook']));
+		expect(conversations.active?.messages[1].failure).toBeNull();
+	});
+
+	it('does not give up on an answer while Brook cannot be reached', async () => {
+		const a = browser();
+		const first = await a.open();
+		const held = heldAnswer();
+		void first.conversations.send('one');
+		await held.asked();
+		const again = await a.open();
+		await again.sync();
+		brookAnswers(held.saveTo());
+		brook.failWith = 'network';
+		vi.useFakeTimers({ now: Date.now() + 2 * answerPatienceMs });
+		again.conversations.open(held.saveTo().conversationId);
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(shown(again.conversations.active)).toEqual(['one']);
+
+		brook.failWith = null;
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(shown(again.conversations.active)).toEqual(['one', 'answer by Brook']);
+	});
+
+	it('stops waiting when the user says so, or when the answer is too late', async () => {
+		for (const [endWaiting, code] of [
+			['stop', 'stopped'],
+			['too late', 'no_answer']
+		]) {
+			kept.clear();
+			const a = browser();
+			const first = await a.open();
+			const held = heldAnswer();
+			void first.conversations.send('one');
+			await held.asked();
+			const id = held.saveTo().conversationId;
+			if (endWaiting === 'too late') {
+				kept.get(id)!.updatedAt = new Date(Date.now() - answerPatienceMs - 1000).toISOString();
+			}
+
+			const again = await browser().open();
+			await again.sync();
+			again.conversations.open(id);
+			if (endWaiting === 'stop') {
+				await vi.waitFor(() => expect(again.conversations.waiting).toBe(true));
+				await vi.waitFor(() => expect(again.conversations.active?.messages).toHaveLength(1));
+				again.conversations.stop();
+			}
+
+			await vi.waitFor(() => expect(kept.get(id)?.messages.at(-1)?.failure?.code).toBe(code));
+			expect(again.conversations.busy).toBe(false);
+		}
 	});
 });
 

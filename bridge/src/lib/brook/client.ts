@@ -5,7 +5,12 @@ const keepAliveDeadlineMs = 3 * streamKeepaliveMs;
 
 export type ChatTurn = { role: 'user' | 'assistant'; content: string };
 export type BrookFailure = { code: string; message: string };
-export type ReplyUpdate = { kind: 'progress'; message: string } | { kind: 'text'; text: string };
+export type ReplyUpdate =
+	| { kind: 'progress'; message: string }
+	| { kind: 'text'; text: string }
+	| { kind: 'saved'; conversationVersion: number };
+
+export type SaveTo = { conversationId: string; questionId: string; answerId: string };
 
 export class BrookError extends Error {
 	constructor(readonly failure: BrookFailure) {
@@ -15,19 +20,21 @@ export class BrookError extends Error {
 
 export function askBedrockConverseStreamChat(
 	turns: ChatTurn[],
+	saveTo: SaveTo,
 	token: string,
 	signal: AbortSignal
 ): AsyncGenerator<ReplyUpdate> {
-	return reply('/v1/chat', { messages: turns, stream: true }, token, signal);
+	return reply('/v1/chat', { messages: turns, stream: true, saveTo }, token, signal);
 }
 
 export function askMarketDataAgent(
 	prompt: string,
 	model: string | undefined,
+	saveTo: SaveTo,
 	token: string,
 	signal: AbortSignal
 ): AsyncGenerator<ReplyUpdate> {
-	const body = { prompt, stream: true, ...(model ? { model } : {}) };
+	const body = { prompt, stream: true, saveTo, ...(model ? { model } : {}) };
 	return reply('/v1/market-data/chat', body, token, signal);
 }
 
@@ -45,8 +52,11 @@ async function* reply(
 			case 'delta':
 				yield { kind: 'text', text: text(parse(data), 'text') };
 				break;
-			case 'done':
+			case 'done': {
+				const version = parse(data).conversation_version;
+				if (typeof version === 'number') yield { kind: 'saved', conversationVersion: version };
 				return;
+			}
 			case 'error':
 				throw new BrookError(failureIn(parse(data)));
 		}

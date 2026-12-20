@@ -36,8 +36,8 @@ fn router(
     conversations: Option<ConversationStore>,
     access: ChatAccess,
 ) -> Router {
-    let api = bedrock_chat::router(chat)
-        .merge(market_data_chat::router(tug))
+    let api = bedrock_chat::router(chat, conversations.clone())
+        .merge(market_data_chat::router(tug, conversations.clone()))
         .merge(conversations::router(conversations))
         .route_layer(middleware::from_fn_with_state(
             Arc::new(access),

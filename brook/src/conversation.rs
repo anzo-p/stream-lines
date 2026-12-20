@@ -4,7 +4,10 @@ use serde::{Deserialize, Serialize};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use uuid::Uuid;
 
+use crate::config::CONVERSATION_SETTINGS;
+
 pub(crate) const KEPT_AFTER_LAST_SAVE: Duration = Duration::from_secs(90 * 24 * 60 * 60);
+const STOPPED_BY_USER: &str = "stopped";
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -49,11 +52,47 @@ enum Role {
     Assistant,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct MessageFailure {
-    code: String,
-    message: String,
+pub(crate) struct MessageFailure {
+    pub(crate) code: String,
+    pub(crate) message: String,
+}
+
+/// Where Brook saves the answer to a question.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct SaveTo {
+    pub(crate) conversation_id: Uuid,
+    pub(crate) question_id: Uuid,
+    pub(crate) answer_id: Uuid,
+}
+
+#[derive(Clone)]
+pub(crate) struct Answer {
+    id: Uuid,
+    pub(crate) text: String,
+    pub(crate) progress: Vec<String>,
+    pub(crate) failure: Option<MessageFailure>,
+}
+
+impl Answer {
+    pub(crate) fn new(id: Uuid) -> Self {
+        Self {
+            id,
+            text: String::new(),
+            progress: Vec::new(),
+            failure: None,
+        }
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub(crate) enum AddedAnswer {
+    Added,
+    AlreadyAnswered,
+    NoQuestion,
+    TooLong,
 }
 
 #[derive(Serialize)]
@@ -100,6 +139,49 @@ impl Conversation {
             return Err("shownMessageId must be one of the messages");
         }
         Ok(())
+    }
+
+    pub(crate) fn add_answer(&mut self, question_id: Uuid, answer: Answer) -> AddedAnswer {
+        let is_question =
+            |message: &Message| message.id == question_id && matches!(message.role, Role::User);
+        if !self.messages.iter().any(is_question) {
+            return AddedAnswer::NoQuestion;
+        }
+        let already_answered = self.messages.iter().any(|message| {
+            message.parent_id == Some(question_id)
+                && message
+                    .failure
+                    .as_ref()
+                    .is_none_or(|failure| failure.code == STOPPED_BY_USER)
+        });
+        if already_answered {
+            return AddedAnswer::AlreadyAnswered;
+        }
+        if self.shown_message_id == question_id {
+            self.shown_message_id = answer.id;
+        }
+        self.updated_at = OffsetDateTime::now_utc()
+            .replace_nanosecond(0)
+            .expect("zero nanoseconds are valid")
+            .format(&Rfc3339)
+            .expect("the current time has an RFC 3339 form");
+        let message = Message {
+            id: answer.id,
+            parent_id: Some(question_id),
+            role: Role::Assistant,
+            text: answer.text,
+            progress: answer.progress,
+            failure: answer.failure,
+        };
+        match self.messages.iter_mut().find(|old| old.id == message.id) {
+            Some(failed_answer) => *failed_answer = message,
+            None => self.messages.push(message),
+        }
+        let bytes = serde_json::to_vec(self).map_or(usize::MAX, |json| json.len());
+        if bytes > CONVERSATION_SETTINGS.saved_conversation.max_bytes {
+            return AddedAnswer::TooLong;
+        }
+        AddedAnswer::Added
     }
 
     pub(crate) fn into_summary(self) -> ConversationSummary {
@@ -192,5 +274,52 @@ pub(crate) mod tests {
             *conversation.pointer_mut(pointer).unwrap() = value;
             assert!(check(conversation).is_err(), "{pointer}");
         }
+    }
+
+    #[test]
+    fn adds_an_answer_only_where_one_is_missing_or_failed() {
+        let save_to: SaveTo =
+            serde_json::from_value(schema()["$defs"]["saveTo"]["examples"][0].clone()).unwrap();
+        let answered_with = |answer: Option<Value>| -> Conversation {
+            let mut conversation = example();
+            let messages = conversation["messages"].as_array_mut().unwrap();
+            let mut old = messages.pop().unwrap();
+            if let Some(failure) = answer {
+                old["failure"] = failure;
+                messages.push(old);
+            } else {
+                conversation["shownMessageId"] = messages.last().unwrap()["id"].clone();
+            }
+            serde_json::from_value(conversation).unwrap()
+        };
+        let failure = |code: &str| json!({"code": code, "message": "detail"});
+        let mut answer = Answer::new(save_to.answer_id);
+        answer.text = "Saved by Brook".into();
+
+        for old in [None, Some(failure("network"))] {
+            let mut conversation = answered_with(old);
+            let added = conversation.add_answer(save_to.question_id, answer.clone());
+            assert_eq!(added, AddedAnswer::Added);
+            assert_eq!(conversation.validate(), Ok(()));
+            assert_eq!(conversation.messages.len(), 4);
+            assert_eq!(conversation.messages[3].text, "Saved by Brook");
+            assert_eq!(conversation.shown_message_id, save_to.answer_id);
+        }
+
+        let mut stopped = answered_with(Some(failure(STOPPED_BY_USER)));
+        assert_eq!(
+            stopped.add_answer(save_to.question_id, answer.clone()),
+            AddedAnswer::AlreadyAnswered
+        );
+        let mut other = answered_with(None);
+        assert_eq!(
+            other.add_answer(save_to.conversation_id, answer.clone()),
+            AddedAnswer::NoQuestion
+        );
+        answer.text = "x".repeat(CONVERSATION_SETTINGS.saved_conversation.max_bytes);
+        assert_eq!(
+            other.add_answer(save_to.question_id, answer),
+            AddedAnswer::TooLong
+        );
     }
 }
