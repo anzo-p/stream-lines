@@ -1,0 +1,53 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Tug API",
+    "version": "1",
+    "description": "The call that Brook makes to Tug, through AgentCore."
+  },
+  "paths": {
+    "/invocations": {
+      "post": {
+        "summary": "Ask Tug about market data",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Question" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "The answer, as server-sent events. A failure after this point is an `error` event.",
+            "content": { "text/event-stream": { "schema": { "$ref": "./reply-events.v1.schema.json" } } }
+          },
+          "400": {
+            "description": "`invalid_prompt`: Tug could not read the prompt, so no answer starts.",
+            "content": {
+              "application/json": { "schema": { "$ref": "./reply-events.v1.schema.json#error" } }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Question": {
+        "type": "object",
+        "properties": {
+          "prompt": {
+            "type": "string",
+            "minLength": 1,
+            "description": "At most `maxPromptChars` in settings.json."
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The model to use, as named under `tugModels` in settings.json. Left out for the default."
+          }
+        },
+        "required": ["prompt"],
+        "additionalProperties": false,
+        "examples": [{ "prompt": "How did Apple do in November?", "model": "nova" }]
+      }
+    }
+  }
+}

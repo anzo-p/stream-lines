@@ -30,7 +30,6 @@ pub(super) fn router(chat: BedrockChat, store: Option<ConversationStore>) -> Rou
 #[serde(deny_unknown_fields)]
 struct ChatRequest {
     messages: Vec<ChatMessage>,
-    stream: Option<bool>,
     #[serde(rename = "answerIds")]
     answer_ids: Option<AnswerIds>,
 }
@@ -43,7 +42,6 @@ async fn reply(
     let Json(request) = payload.map_err(|error| {
         HttpError::invalid_request(error, "Expected a JSON body containing messages")
     })?;
-    let stream_response = request.stream.unwrap_or(true);
     validate_messages(&request.messages)?;
     let stream = chat
         .start_stream(&user, request.messages)
@@ -52,9 +50,7 @@ async fn reply(
     let recorder = store
         .zip(request.answer_ids)
         .map(|(store, answer_ids)| AnswerRecorder::new(store, user, answer_ids));
-    Replies::Chat(stream)
-        .respond(stream_response, recorder)
-        .await
+    Ok(Replies::Chat(stream).respond(recorder))
 }
 
 fn validate_messages(messages: &[ChatMessage]) -> Result<(), AppError> {
@@ -104,7 +100,7 @@ mod tests {
     #[test]
     fn reads_the_question_of_the_protocol() {
         let question: ChatRequest =
-            serde_json::from_value(crate::brook_api::example("ChatQuestion")).unwrap();
+            serde_json::from_value(crate::api_contract::example("ChatQuestion")).unwrap();
         assert!(validate_messages(&question.messages).is_ok());
         assert!(question.answer_ids.is_some());
     }

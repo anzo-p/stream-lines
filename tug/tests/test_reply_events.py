@@ -1,10 +1,9 @@
-import json
 import unittest
 from collections.abc import Callable
 from typing import Any
 
 from botocore.exceptions import ClientError
-from fixtures import server_sent_events
+from fixtures import check_fits, protocol_file, reply_events
 from flask import Flask
 from werkzeug.test import TestResponse
 
@@ -13,45 +12,47 @@ from tug.aws.guardrails import GuardrailUnavailable
 from tug.deadline import AnswerWorkers
 from tug.http.api import register_routes
 from tug.invocation import Invocation
-from tug.model_context.catalog import protocol_directory
 from tug.model_context.publication import CatalogMismatch
 
-SCHEMA = json.loads(
-    (protocol_directory() / "conversations" / "reply-events.v1.schema.json").read_text(
-        encoding="utf-8"
-    )
-)
-ERROR = SCHEMA["$defs"]["error"]
+REPLY_EVENTS = protocol_file("reply-events.v1.schema.json")
+TUG_API = protocol_file("tug-api.v1.json")
+(PATH,) = TUG_API["paths"]
+QUESTION = TUG_API["components"]["schemas"]["Question"]["examples"][0]
+REFUSAL = f"tug-api.v1.json#/paths/{PATH.replace('/', '~1')}/post/responses/400/content/application~1json/schema"
 
 
-def example(event: str, fields: set[str]) -> dict[str, Any]:
+def example(event: str, fields: set[str]) -> tuple[str, Any]:
     """The protocol's example of this event with exactly these fields."""
-    return next(e for e in SCHEMA["examples"] if e["event"] == event and set(e["data"]) == fields)
+    return next(
+        (e["event"], e["data"])
+        for e in REPLY_EVENTS["examples"]
+        if e["event"] == event and set(e["data"]) == fields
+    )
 
 
 PROGRESS = example("progress", {"message"})
 DELTA = example("delta", {"text"})
 DONE = example("done", {"query_ids"})
-REPLY = next(r for r in SCHEMA["$defs"]["reply"]["examples"] if set(r) == {"text", "query_ids"})
 
 
-def post(answer: Callable[..., Any], **payload: Any) -> TestResponse:
+def post(answer: Callable[..., Any], **question: Any) -> TestResponse:
     app = Flask("test-tug-reply-events")
     app.logger.disabled = True
+    model = BedrockModel("fixture")
     register_routes(
         app,
         answer=answer,
         answer_workers=AnswerWorkers(max_workers=1),
-        models={"default": BedrockModel("fixture")},
+        models={"default": model, QUESTION["model"]: model},
     )
-    return app.test_client().post("/invocations", json={"prompt": "Question", **payload})
+    return app.test_client().post(PATH, json={"prompt": "Question", **question})
 
 
 def answer_like_the_examples(
     prompt: str, deadline: float, invocation: Invocation, *, model: object
 ) -> Any:
-    invocation.report_progress(PROGRESS["data"]["message"])
-    return "answered", {"answer": DELTA["data"]["text"], "query_ids": DONE["data"]["query_ids"]}
+    invocation.report_progress(PROGRESS[1]["message"])
+    return "answered", {"answer": DELTA[1]["text"], "query_ids": DONE[1]["query_ids"]}
 
 
 def failing_with(failure: Exception) -> Callable[..., Any]:
@@ -62,50 +63,35 @@ def failing_with(failure: Exception) -> Callable[..., Any]:
 
 
 class ReplyEventTests(unittest.TestCase):
-    def test_streams_the_examples(self) -> None:
+    def test_answers_the_example_question_with_the_example_events(self) -> None:
         with self.assertLogs("tug.invocations", level="INFO"):
-            body = post(answer_like_the_examples, stream=True).get_data(as_text=True)
-        self.assertEqual(
-            [{"event": name, "data": data} for name, data in server_sent_events(body)],
-            [PROGRESS, DELTA, DONE],
-        )
+            events = reply_events(post(answer_like_the_examples, **QUESTION))
+        self.assertEqual(events, [PROGRESS, DELTA, DONE])
 
-    def test_replies_with_the_example_when_not_streaming(self) -> None:
-        with self.assertLogs("tug.invocations", level="INFO"):
-            response = post(answer_like_the_examples)
-        self.assertEqual(response.get_json(), REPLY)
-
-    def test_every_error_is_an_error_of_the_protocol(self) -> None:
-        failures: tuple[Exception, ...] = (
-            ModelUnavailable("AccessDeniedException"),
-            GuardrailUnavailable("ThrottlingException"),
-            CatalogMismatch("Glue has no table markets.bars."),
-            ClientError({"Error": {"Code": "ThrottlingException"}}, "StartQueryExecution"),
-        )
-        with self.assertLogs("tug.invocations", level="INFO"):
-            bodies = [
-                post(answer_like_the_examples, prompt=" ").get_json(),
-                post(answer_like_the_examples, model="unknown").get_json(),
-                *(post(failing_with(failure)).get_json() for failure in failures),
-            ]
-            streamed = [
-                server_sent_events(post(answer, stream=True).get_data(as_text=True))[-1]
-                for answer in (*map(failing_with, failures), failing_with(RuntimeError("crash")))
-            ]
-            streamed.append(
-                server_sent_events(
-                    post(answer_like_the_examples, model="unknown", stream=True).get_data(
-                        as_text=True
-                    )
-                )[-1]
+    def test_every_failure_ends_the_answer_with_an_error_of_the_protocol(self) -> None:
+        answers = [
+            *map(
+                failing_with,
+                (
+                    ModelUnavailable("AccessDeniedException"),
+                    GuardrailUnavailable("ThrottlingException"),
+                    CatalogMismatch("Glue has no table markets.bars."),
+                    ClientError({"Error": {"Code": "ThrottlingException"}}, "StartQueryExecution"),
+                    RuntimeError("crash"),
+                ),
             )
+        ]
+        with self.assertLogs("tug.invocations", level="INFO"):
+            last_events = [reply_events(post(answer))[-1] for answer in answers]
+            last_events.append(reply_events(post(answer_like_the_examples, model="unknown"))[-1])
+        self.assertEqual([name for name, _ in last_events], ["error"] * len(last_events))
 
-        self.assertEqual([name for name, _ in streamed], ["error"] * len(streamed))
-        for body in bodies + [data for _, data in streamed]:
-            with self.subTest(body=body):
-                self.assertEqual(set(body), set(ERROR["properties"]))
-                self.assertRegex(body["code"], ERROR["properties"]["code"]["pattern"])
-                self.assertTrue(body["message"])
+    def test_refuses_an_unreadable_prompt_as_the_api_describes(self) -> None:
+        with self.assertLogs("tug.invocations", level="INFO"):
+            response = post(answer_like_the_examples, prompt=" ")
+        self.assertEqual(response.status_code, 400)
+        check_fits(REFUSAL, response.get_json())
+        self.assertEqual(response.get_json()["code"], "invalid_prompt")
 
 
 if __name__ == "__main__":

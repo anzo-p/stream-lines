@@ -199,12 +199,12 @@ impl Conversation {
 pub(crate) mod tests {
     use serde_json::{Value, json};
 
-    use crate::brook_api;
+    use crate::api_contract;
 
     use super::*;
 
     pub(crate) fn example() -> Value {
-        brook_api::example("Conversation")
+        api_contract::example("Conversation")
     }
 
     fn check(conversation: Value) -> Result<(), String> {
@@ -223,7 +223,7 @@ pub(crate) mod tests {
 
     #[test]
     fn requires_the_fields_that_the_protocol_requires() {
-        for field in brook_api::schema("Conversation")["required"]
+        for field in api_contract::schema("Conversation")["required"]
             .as_array()
             .unwrap()
         {
@@ -232,7 +232,10 @@ pub(crate) mod tests {
             fields.remove(field.as_str().unwrap()).unwrap();
             assert!(check(conversation).is_err(), "{field}");
         }
-        for field in brook_api::schema("Message")["required"].as_array().unwrap() {
+        for field in api_contract::schema("Message")["required"]
+            .as_array()
+            .unwrap()
+        {
             let mut conversation = example();
             let message = conversation["messages"][0].as_object_mut().unwrap();
             message.remove(field.as_str().unwrap()).unwrap();
@@ -246,7 +249,7 @@ pub(crate) mod tests {
         let summary = serde_json::to_value(conversation.into_summary()).unwrap();
         let mut fields: Vec<_> = summary.as_object().unwrap().keys().cloned().collect();
         let mut required: Vec<String> =
-            serde_json::from_value(brook_api::schema("ConversationSummary")["required"].take())
+            serde_json::from_value(api_contract::schema("ConversationSummary")["required"].take())
                 .unwrap();
         fields.sort();
         required.sort();
@@ -277,7 +280,7 @@ pub(crate) mod tests {
     #[test]
     fn adds_an_answer_only_where_one_is_missing_or_failed() {
         let answer_ids: AnswerIds =
-            serde_json::from_value(brook_api::example("AnswerIds")).unwrap();
+            serde_json::from_value(api_contract::example("AnswerIds")).unwrap();
         let answered_with = |answer: Option<Value>| -> Conversation {
             let mut conversation = example();
             let messages = conversation["messages"].as_array_mut().unwrap();

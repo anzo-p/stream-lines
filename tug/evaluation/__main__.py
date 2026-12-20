@@ -16,7 +16,7 @@ from tug.app import create_app
 from tug.model_context.catalog import load_catalog
 from tug.models import bedrock_models
 
-from .deployed import Summaries, use_deployed_settings
+from .deployed import Summaries, ask_tug, use_deployed_settings
 from .grading import problems
 from .questions import QUESTIONS, Question
 from .reference import known_answers
@@ -58,16 +58,11 @@ def main() -> None:
     athena = boto3.client("athena")
 
     def ask(model: str, question: Question) -> dict[str, Any]:
-        response = app.test_client().post(
-            "/invocations", json={"model": model, "prompt": question.prompt}
-        )
-        reply = response.get_json()
-        summary = summaries.by_request[response.headers["X-Request-ID"]]
-        answer = reply.get("answer")
+        reply = ask_tug(app.test_client(), {"model": model, "prompt": question.prompt})
+        summary = summaries.by_request[reply.request_id]
+        answer = reply.text
         wrong = (
-            problems(answer, expected[question.id])
-            if answer is not None
-            else [str(reply.get("code") or reply.get("error"))]
+            problems(answer, expected[question.id]) if answer is not None else [str(reply.failure)]
         )
         return {
             "model": model,

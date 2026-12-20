@@ -24,7 +24,7 @@ export function askBedrockConverseStreamChat(
 	token: string,
 	signal: AbortSignal
 ): AsyncGenerator<ReplyUpdate> {
-	return reply('/v1/chat', { messages: turns, stream: true, answerIds }, token, signal);
+	return reply('/v1/chat', { messages: turns, answerIds }, token, signal);
 }
 
 export function askMarketDataAgent(
@@ -34,7 +34,7 @@ export function askMarketDataAgent(
 	token: string,
 	signal: AbortSignal
 ): AsyncGenerator<ReplyUpdate> {
-	const body = { prompt, stream: true, answerIds, ...(model ? { model } : {}) };
+	const body = { prompt, answerIds, ...(model ? { model } : {}) };
 	return reply('/v1/market-data/chat', body, token, signal);
 }
 

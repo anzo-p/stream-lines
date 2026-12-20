@@ -28,7 +28,6 @@ pub(super) fn router(tug: Option<MarketDataChat>, store: Option<ConversationStor
 struct MarketDataRequest {
     prompt: String,
     model: Option<String>,
-    stream: Option<bool>,
     #[serde(rename = "answerIds")]
     answer_ids: Option<AnswerIds>,
 }
@@ -62,9 +61,7 @@ async fn reply(
     let recorder = store
         .zip(request.answer_ids)
         .map(|(store, answer_ids)| AnswerRecorder::new(store, user, answer_ids));
-    Replies::Tug(replies)
-        .respond(request.stream.unwrap_or(true), recorder)
-        .await
+    Ok(Replies::Tug(replies).respond(recorder))
 }
 
 #[cfg(test)]
@@ -88,8 +85,8 @@ mod tests {
     use tower::ServiceExt;
 
     use crate::{
+        api_contract::{self, check_reply, check_tug_question},
         auth::tests::{OTHER_USER_TOKEN, REFRESHED_TOKEN, TOKEN, fixed_key},
-        brook_api,
         clients::{bedrock::BedrockChat, dynamodb::tests::DynamoDbFixture, tug::TugRuntime},
         conversation::tests as conversation,
         http::{ChatAccess, router},
@@ -150,7 +147,7 @@ mod tests {
                     request.body().bytes().expect("Brook sends a JSON request"),
                 )
                 .unwrap();
-                assert_eq!(prompt["stream"], true, "Brook always asks Tug to stream");
+                check_tug_question(&prompt);
                 content_type = "text/event-stream; charset=utf-8";
                 let progress = "event: progress\ndata: {\"message\": \"Asking the model\"}\n\n";
                 let failure = |code: &str| {
@@ -264,84 +261,73 @@ mod tests {
         );
         let response = send(
             Some(REFRESHED_TOKEN),
-            r#"{"prompt":"Test question","model":"sonnet","stream":false}"#,
+            r#"{"prompt":"Test question","model":"sonnet"}"#,
         )
         .await
         .unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
-        let body = axum::body::to_bytes(response.into_body(), 1024)
-            .await
-            .unwrap();
-        let reply: Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(reply["text"], example("delta", &["text"])["data"]["text"]);
-        assert_eq!(
-            reply["query_ids"],
-            example("done", &["query_ids"])["data"]["query_ids"]
-        );
+        assert_eq!(text(response).await, server_sent(&example_events()));
         assert_eq!(
             send(Some(OTHER_USER_TOKEN), prompt).await.unwrap().status(),
             StatusCode::OK
         );
 
-        for (request, status) in [
+        for (request, status, code) in [
             (
-                r#"{"prompt":"Test question","model":"unknown","stream":false}"#,
-                StatusCode::BAD_REQUEST,
+                r#"{"prompt":"Test question","model":"unknown"}"#,
+                StatusCode::OK,
+                "unsupported_model",
             ),
             (
-                r#"{"prompt":"Test question","model":"opus","stream":false}"#,
-                StatusCode::SERVICE_UNAVAILABLE,
+                r#"{"prompt":"Test question","model":"opus"}"#,
+                StatusCode::OK,
+                "model_unavailable",
             ),
             (
                 r#"{"prompt":"Test question","model":"global.openai.gpt-6.2-sol"}"#,
                 StatusCode::BAD_REQUEST,
+                "unsupported_model",
             ),
         ] {
-            assert_eq!(send(Some(TOKEN), request).await.unwrap().status(), status);
+            let response = send(Some(TOKEN), request).await.unwrap();
+            assert_eq!(response.status(), status);
+            let reply = text_with_status(response).await;
+            assert!(reply.contains(&format!("\"code\":\"{code}\"")), "{reply}");
         }
 
         let streamed_examples = server_sent(&example_events());
         let asking_the_model = "event: progress\ndata: {\"message\":\"Asking the model\"}\n\n";
         for (request, events) in [
             (
-                r#"{"prompt":"Test question","model":"sonnet","stream":true}"#,
+                r#"{"prompt":"Test question","model":"sonnet"}"#,
                 streamed_examples.clone(),
             ),
             (
-                r#"{"prompt":"Test question","model":"opus","stream":true}"#,
+                r#"{"prompt":"Test question","model":"opus"}"#,
                 asking_the_model.to_owned()
                     + "event: error\ndata: {\"code\":\"model_unavailable\",\"message\":\"The selected model is unavailable. Choose another model\"}\n\n",
             ),
             (
-                r#"{"prompt":"Test question","model":"broken","stream":true}"#,
+                r#"{"prompt":"Test question","model":"broken"}"#,
                 "event: error\ndata: {\"code\":\"upstream_error\",\"message\":\"Could not invoke Tug\"}\n\n".to_owned(),
             ),
             (
-                r#"{"prompt":"Test question","model":"cut-off","stream":true}"#,
+                r#"{"prompt":"Test question","model":"cut-off"}"#,
                 asking_the_model.to_owned()
                     + "event: error\ndata: {\"code\":\"upstream_error\",\"message\":\"Tug response was interrupted\"}\n\n",
             ),
             (
                 // Skips an event it does not know.
-                r#"{"prompt":"Test question","model":"chart","stream":true}"#,
+                r#"{"prompt":"Test question","model":"chart"}"#,
                 streamed_examples.clone(),
-            ),
-            (
-                // Streams unless asked not to.
-                r#"{"prompt":"Test question","model":"sonnet"}"#,
-                streamed_examples,
             ),
         ] {
             let response = send(Some(TOKEN), request).await.unwrap();
             assert_eq!(response.status(), StatusCode::OK);
-            let body = axum::body::to_bytes(response.into_body(), 4096)
-                .await
-                .unwrap();
-            assert_eq!(std::str::from_utf8(&body).unwrap(), events);
+            assert_eq!(text(response).await, events);
         }
 
         let sessions = fixture.0.lock().unwrap();
-        assert_eq!(sessions.len(), 12);
+        assert_eq!(sessions.len(), 11);
         assert_eq!(sessions[0].len(), 64);
         assert!(sessions[0].bytes().all(|byte| byte.is_ascii_hexdigit()));
         assert_eq!(
@@ -355,7 +341,7 @@ mod tests {
     #[test]
     fn reads_the_question_of_the_protocol() {
         let question: MarketDataRequest =
-            serde_json::from_value(brook_api::example("MarketDataQuestion")).unwrap();
+            serde_json::from_value(api_contract::example("MarketDataQuestion")).unwrap();
         assert!(question.answer_ids.is_some());
     }
 
@@ -401,12 +387,15 @@ mod tests {
 
         async fn conversation(&self) -> Value {
             let response = self.call(TOKEN, "GET", &saved_at(), &Value::Null).await;
-            serde_json::from_str(&text(response).await).unwrap()
+            let body = axum::body::to_bytes(response.into_body(), 1 << 20)
+                .await
+                .unwrap();
+            serde_json::from_slice(&body).unwrap()
         }
     }
 
     fn answer_ids() -> Value {
-        brook_api::example("AnswerIds")
+        api_contract::example("AnswerIds")
     }
 
     fn saved_at() -> String {
@@ -414,11 +403,20 @@ mod tests {
         format!("/v1/conversations/{id}")
     }
 
+    /// The body of a successful answer, checked against Brook's API.
     async fn text(response: Response) -> String {
+        assert_eq!(response.status(), StatusCode::OK);
+        text_with_status(response).await
+    }
+
+    async fn text_with_status(response: Response) -> String {
+        let status = response.status().as_u16();
         let body = axum::body::to_bytes(response.into_body(), 1 << 20)
             .await
             .unwrap();
-        String::from_utf8(body.to_vec()).unwrap()
+        let body = String::from_utf8(body.to_vec()).unwrap();
+        check_reply("POST", "/v1/market-data/chat", status, &body);
+        body
     }
 
     #[tokio::test]

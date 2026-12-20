@@ -126,8 +126,8 @@ mod tests {
     use tower::ServiceExt;
 
     use crate::{
+        api_contract::{brook_api, check_reply},
         auth::tests::{OTHER_USER_TOKEN, REFRESHED_TOKEN, TOKEN, fixed_key},
-        brook_api::{brook_api, check_reply},
         clients::dynamodb::tests::DynamoDbFixture,
         conversation::tests::example,
         http::{ChatAccess, guards::tests::bedrock, router},
@@ -180,9 +180,9 @@ mod tests {
             let body = axum::body::to_bytes(response.into_body(), 1 << 20)
                 .await
                 .unwrap();
-            let body = serde_json::from_slice(&body).unwrap_or(Value::Null);
-            check_reply(method.as_str(), path, status, &body);
-            (status, body)
+            let body = std::str::from_utf8(&body).unwrap();
+            check_reply(method.as_str(), path, status, body);
+            (status, serde_json::from_str(body).unwrap_or(Value::Null))
         }
 
         async fn get(&self, token: &str, path: &str) -> (u16, Value) {

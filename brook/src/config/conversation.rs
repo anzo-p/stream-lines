@@ -134,7 +134,8 @@ mod tests {
         let content = "\\ud83d\\ude00".repeat(limits.max_chars / limits.max_messages);
         let message = format!(r#"{{"role":"assistant","content":"{content}"}}"#);
         let messages = vec![message; limits.max_messages].join(",");
-        let body = format!(r#"{{"messages":[{messages}],"stream":true}}"#);
+        let answer_ids = crate::api_contract::example("AnswerIds");
+        let body = format!(r#"{{"messages":[{messages}],"answerIds":{answer_ids}}}"#);
 
         assert!(serde_json::from_str::<serde_json::Value>(&body).is_ok());
         assert!(body.len() <= CONVERSATION_SETTINGS.max_request_bytes());

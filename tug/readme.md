@@ -28,10 +28,10 @@ flask --app tug.app run --port 8081
 ```bash
 curl -N http://127.0.0.1:8081/invocations \
   -H 'Content-Type: application/json' \
-  --data '{"stream":true,"prompt":"Which companies drove the index this month?"}'
+  --data '{"prompt":"Which companies drove the index this month?"}'
 ```
 
-`"stream": true` shows each step as it happens. Without it you get one JSON reply at the end. Both are described in [reply-events.v1.schema.json](../protocol/conversations/reply-events.v1.schema.json).
+Tug answers with events as it works: updates on each step, then the answer. The call is described in [tug-api.v1.json](../protocol/conversations/tug-api.v1.json), and the events in [reply-events.v1.schema.json](../protocol/conversations/reply-events.v1.schema.json).
 
 ## Call it on AWS
 
@@ -62,7 +62,7 @@ TOKEN="$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/brook/dev-auth/access-token")"
 curl -N http://127.0.0.1:8080/v1/market-data/chat \
   -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
-  --data '{"stream":true,"prompt":"Which companies drove the index this month?"}'
+  --data '{"prompt":"Which companies drove the index this month?"}'
 ```
 
 ## The schema decides

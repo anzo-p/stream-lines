@@ -46,11 +46,7 @@ impl MarketDataChat {
     ) -> Result<TugReplies, TugError> {
         let started = Instant::now();
         let deadline = started + CONVERSATION_SETTINGS.tug_patience();
-        let prompt = TugPrompt {
-            prompt,
-            model,
-            stream: true,
-        };
+        let prompt = TugPrompt { prompt, model };
         let output = timeout_at(deadline, self.invoke_runtime(user, prompt))
             .await
             .unwrap_or(Err(TugError::Timeout))
@@ -159,13 +155,11 @@ impl TugError {
     }
 }
 
-/// Brook always asks Tug to stream, and collects the events itself for a reply that does not.
 #[derive(Serialize)]
 struct TugPrompt<'a> {
     prompt: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     model: Option<&'a str>,
-    stream: bool,
 }
 
 #[cfg(test)]
