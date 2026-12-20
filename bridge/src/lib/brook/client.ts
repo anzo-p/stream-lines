@@ -10,7 +10,7 @@ export type ReplyUpdate =
 	| { kind: 'text'; text: string }
 	| { kind: 'saved'; conversationVersion: number };
 
-export type SaveTo = { conversationId: string; questionId: string; answerId: string };
+export type AnswerIds = { conversationId: string; questionId: string; answerId: string };
 
 export class BrookError extends Error {
 	constructor(readonly failure: BrookFailure) {
@@ -20,21 +20,21 @@ export class BrookError extends Error {
 
 export function askBedrockConverseStreamChat(
 	turns: ChatTurn[],
-	saveTo: SaveTo,
+	answerIds: AnswerIds,
 	token: string,
 	signal: AbortSignal
 ): AsyncGenerator<ReplyUpdate> {
-	return reply('/v1/chat', { messages: turns, stream: true, saveTo }, token, signal);
+	return reply('/v1/chat', { messages: turns, stream: true, answerIds }, token, signal);
 }
 
 export function askMarketDataAgent(
 	prompt: string,
 	model: string | undefined,
-	saveTo: SaveTo,
+	answerIds: AnswerIds,
 	token: string,
 	signal: AbortSignal
 ): AsyncGenerator<ReplyUpdate> {
-	const body = { prompt, stream: true, saveTo, ...(model ? { model } : {}) };
+	const body = { prompt, stream: true, answerIds, ...(model ? { model } : {}) };
 	return reply('/v1/market-data/chat', body, token, signal);
 }
 

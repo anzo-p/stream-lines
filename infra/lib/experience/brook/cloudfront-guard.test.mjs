@@ -6,22 +6,44 @@ const code = readFileSync(new URL('./cloudfront-guard.js', import.meta.url), 'ut
 const handler = new Function(`${code}\nreturn handler;`)();
 const token = 'Bearer aaa.bbb.ccc';
 const bodyHash = { value: 'a'.repeat(64) };
+const brookApi = JSON.parse(
+  readFileSync(new URL('../../../../protocol/conversations/brook-api.v1.json', import.meta.url), 'utf8')
+);
+const describedCalls = Object.values(brookApi.paths).flatMap((operations) =>
+  Object.entries(operations).filter(([method]) => method !== 'parameters')
+);
+const methodsOf = (calls) => [...new Set(calls.map(([method]) => method.toUpperCase()))];
+const needsBodyHash = ([, operation]) =>
+  (operation.parameters ?? []).some(({ $ref }) => $ref === '#/components/parameters/BodyHash');
+const methodsWithBodyHash = methodsOf(describedCalls.filter(needsBodyHash));
+const methodsWithoutBodyHash = methodsOf(describedCalls.filter((call) => !needsBodyHash(call)));
 
 function call(headers, method = 'POST') {
   return handler({ request: { method, uri: '/v1/chat', headers } });
 }
 
-test('refuses a call without a well-formed bearer token', () => {
-  for (const authorization of [undefined, 'Bearer not-a-jwt', 'Basic aaa.bbb.ccc']) {
-    const reply = call(authorization ? { authorization: { value: authorization } } : {});
-    assert.equal(reply.statusCode, 401);
-    assert.deepEqual(JSON.parse(reply.body.data), { code: 'unauthorized', message: 'Missing or invalid bearer token' });
+test('the API names the methods with a body hash, and only those', () => {
+  assert.deepEqual(methodsWithBodyHash.sort(), ['POST', 'PUT']);
+  assert.ok(methodsWithoutBodyHash.every((method) => !methodsWithBodyHash.includes(method)));
+});
+
+test('refuses any call of the API without a well-formed bearer token, as the API says', () => {
+  assert.deepEqual(brookApi.security, [{ accessToken: [] }]);
+  for (const method of methodsOf(describedCalls)) {
+    for (const authorization of [undefined, 'Bearer not-a-jwt', 'Basic aaa.bbb.ccc']) {
+      const reply = call(authorization ? { authorization: { value: authorization } } : {}, method);
+      assert.equal(reply.statusCode, 401);
+      assert.deepEqual(JSON.parse(reply.body.data), {
+        code: 'unauthorized',
+        message: 'Missing or invalid bearer token'
+      });
+    }
   }
 });
 
 test('refuses a POST or PUT without the hex SHA-256 of its body, which AWS needs to check the signature', () => {
   for (const hash of [undefined, 'UNSIGNED-PAYLOAD', 'A'.repeat(64), 'a'.repeat(63)]) {
-    for (const method of ['POST', 'PUT']) {
+    for (const method of methodsWithBodyHash) {
       const headers = {
         authorization: { value: token },
         ...(hash ? { 'x-amz-content-sha256': { value: hash } } : {})
@@ -34,7 +56,7 @@ test('refuses a POST or PUT without the hex SHA-256 of its body, which AWS needs
 });
 
 test('asks for no hash from calls that have no body', () => {
-  for (const method of ['GET', 'DELETE']) {
+  for (const method of methodsWithoutBodyHash) {
     const request = call({ authorization: { value: token } }, method);
     assert.equal(request.headers.VIEWER_TOKEN_HEADER.value, token);
   }

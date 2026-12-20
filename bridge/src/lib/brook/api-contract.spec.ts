@@ -1,0 +1,85 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import brookApi from '../../../../protocol/conversations/brook-api.v1.json';
+import replyEvents from '../../../../protocol/conversations/reply-events.v1.schema.json';
+import {
+	describedCallOf,
+	describedCalls,
+	expectCallAsDescribed,
+	expectToFit
+} from './api-contract.ts';
+import { askBedrockConverseStreamChat, askMarketDataAgent, BrookError } from './client.ts';
+import {
+	deleteConversation,
+	getConversation,
+	listConversations,
+	putConversation,
+	type SentConversation
+} from './conversations.ts';
+import { streamOf } from './test-fixtures.ts';
+
+const schemas = brookApi.components.schemas;
+const conversation = schemas.Conversation.examples[0] as SentConversation;
+const [answerIds] = schemas.AnswerIds.examples;
+const signal = new AbortController().signal;
+
+const done = replyEvents.examples.find(({ event }) => event === 'done')!;
+const answered = () => streamOf(`event: done\ndata: ${JSON.stringify(done.data)}\n\n`);
+
+/** Brook as the API describes it: it checks each call and replies with the API's own example. */
+function describedBrook() {
+	const replies: Record<string, () => Response> = {
+		'POST /v1/chat': () => new Response(answered()),
+		'POST /v1/market-data/chat': () => new Response(answered()),
+		'GET /v1/conversations': () => Response.json(schemas.ConversationList.examples[0]),
+		'GET /v1/conversations/{id}': () => Response.json(conversation),
+		'PUT /v1/conversations/{id}': () => Response.json(schemas.SavedVersion.examples[0]),
+		'DELETE /v1/conversations/{id}': () => new Response(null, { status: 204 })
+	};
+	const made: string[] = [];
+	vi.stubGlobal(
+		'fetch',
+		vi.fn((path: string, init: RequestInit) => {
+			expectCallAsDescribed(path, init);
+			const call = describedCallOf(init.method!, path);
+			made.push(call);
+			return Promise.resolve(replies[call]());
+		})
+	);
+	return made;
+}
+
+async function finish(updates: AsyncGenerator<unknown>) {
+	while (!(await updates.next()).done);
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('Brook API', () => {
+	it('is called by Bridge for each call it describes, as it describes it', async () => {
+		const made = describedBrook();
+		const question = [{ role: 'user' as const, content: 'What is a stock index?' }];
+		await finish(askBedrockConverseStreamChat(question, answerIds, 'token', signal));
+		await finish(askMarketDataAgent('How did Apple do?', 'nova', answerIds, 'token', signal));
+		expect(await listConversations('token', signal)).toEqual(
+			schemas.ConversationList.examples[0].conversations
+		);
+		expect(await getConversation(conversation.id, 'token', signal)).toEqual(conversation);
+		expect(await putConversation(conversation, 'token', signal)).toBe(
+			schemas.SavedVersion.examples[0].version
+		);
+		await deleteConversation(conversation.id, 'token', signal);
+
+		expect(made.sort()).toEqual([...describedCalls].sort());
+	});
+
+	it('gives the reason of a refusal that the API describes', async () => {
+		const failure = { code: 'conversation_outdated', message: 'Saved elsewhere since' };
+		expectToFit('#/components/schemas/Failure', failure);
+		vi.stubGlobal('fetch', () => Promise.resolve(Response.json(failure, { status: 409 })));
+		const refusal: unknown = await putConversation(conversation, 'token', signal).catch(
+			(error: unknown) => error
+		);
+		expect(refusal).toBeInstanceOf(BrookError);
+		expect((refusal as BrookError).failure).toEqual(failure);
+	});
+});

@@ -8,7 +8,7 @@ use tracing::{info, warn};
 use crate::{
     auth::AuthenticatedUser,
     clients::dynamodb::{ConversationStore, StoreError},
-    conversation::{AddedAnswer, Answer, MessageFailure, SaveTo},
+    conversation::{AddedAnswer, Answer, AnswerIds, MessageFailure},
     reply_events::ReplyEvent,
 };
 
@@ -18,17 +18,21 @@ const PAUSE_BETWEEN_ATTEMPTS: Duration = Duration::from_millis(300);
 pub(crate) struct AnswerRecorder {
     store: ConversationStore,
     user: AuthenticatedUser,
-    save_to: SaveTo,
+    answer_ids: AnswerIds,
     answer: Answer,
 }
 
 impl AnswerRecorder {
-    pub(crate) fn new(store: ConversationStore, user: AuthenticatedUser, save_to: SaveTo) -> Self {
-        let answer = Answer::new(save_to.answer_id);
+    pub(crate) fn new(
+        store: ConversationStore,
+        user: AuthenticatedUser,
+        answer_ids: AnswerIds,
+    ) -> Self {
+        let answer = Answer::new(answer_ids.answer_id);
         Self {
             store,
             user,
-            save_to,
+            answer_ids,
             answer,
         }
     }
@@ -67,9 +71,9 @@ impl AnswerRecorder {
     async fn try_to_save(&self) -> Result<Option<u64>, StoreError> {
         let mut conversation = self
             .store
-            .get(&self.user, self.save_to.conversation_id)
+            .get(&self.user, self.answer_ids.conversation_id)
             .await?;
-        match conversation.add_answer(self.save_to.question_id, self.answer.clone()) {
+        match conversation.add_answer(self.answer_ids.question_id, self.answer.clone()) {
             AddedAnswer::Added => self.store.save(&self.user, conversation).await.map(Some),
             AddedAnswer::NoQuestion => Err(StoreError::NotFound),
             AddedAnswer::AlreadyAnswered => Ok(None),

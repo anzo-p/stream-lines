@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import schema from '../../../protocol/conversations/conversation.v1.schema.json';
+import brookApi from '../../../protocol/conversations/brook-api.v1.json';
 import {
 	askBedrockConverseStreamChat,
 	type ChatTurn,
 	type ReplyUpdate,
-	type SaveTo
+	type AnswerIds
 } from './brook/client.ts';
 import {
 	messagesIn,
@@ -37,6 +37,7 @@ const brook = vi.hoisted(() => ({
 const kept = brook.kept as Map<string, SentConversation>;
 vi.mock('./brook/conversations.ts', async (original) => {
 	const { BrookError } = await import('./brook/client.ts');
+	const { expectToFit } = await import('./brook/api-contract.ts');
 	const fail = (code: string) => Promise.reject(new BrookError({ code, message: code }));
 	const saved = brook.kept as Map<string, SentConversation>;
 	const reach = <T>(reply: () => T | Promise<T>) =>
@@ -51,6 +52,7 @@ vi.mock('./brook/conversations.ts', async (original) => {
 		),
 		putConversation: vi.fn((sent: SentConversation) =>
 			reach(() => {
+				expectToFit('#/components/schemas/Conversation', sent);
 				const version = saved.get(sent.id)?.version;
 				if (version === undefined && sent.version > 0) return fail('conversation_not_found');
 				if ((version ?? 0) !== sent.version) return fail('conversation_outdated');
@@ -258,7 +260,7 @@ describe('asking', () => {
 });
 
 /** Adds an answer as Brook does, and returns the conversation's new version. */
-function brookAnswers({ conversationId, questionId, answerId }: SaveTo): number {
+function brookAnswers({ conversationId, questionId, answerId }: AnswerIds): number {
 	const saved = kept.get(conversationId)!;
 	saved.messages.push({
 		id: answerId,
@@ -272,12 +274,12 @@ function brookAnswers({ conversationId, questionId, answerId }: SaveTo): number 
 
 /** The next answer waits for what the test does with it. */
 function heldAnswer() {
-	let saveTo: SaveTo | undefined;
+	let answerIds: AnswerIds | undefined;
 	let go: (then: 'finish' | 'lose connection') => void;
 	const decided = new Promise<'finish' | 'lose connection'>((resolve) => (go = resolve));
 	vi.mocked(askBedrockConverseStreamChat).mockImplementationOnce(
 		async function* (_turns, to): AsyncGenerator<ReplyUpdate> {
-			saveTo = to;
+			answerIds = to;
 			yield { kind: 'text', text: 'answer' };
 			if ((await decided) === 'lose connection') throw new TypeError('network error');
 			yield { kind: 'text', text: ' by Brook' };
@@ -285,8 +287,8 @@ function heldAnswer() {
 		}
 	);
 	return {
-		asked: () => vi.waitFor(() => expect(kept.get(saveTo!.conversationId)?.version).toBe(1)),
-		saveTo: () => saveTo!,
+		asked: () => vi.waitFor(() => expect(kept.get(answerIds!.conversationId)?.version).toBe(1)),
+		answerIds: () => answerIds!,
 		go: (then: 'finish' | 'lose connection') => go(then)
 	};
 }
@@ -299,7 +301,7 @@ describe('answers that Brook saves', () => {
 		const held = heldAnswer();
 		const sending = conversations.send('one');
 		await held.asked();
-		expect(shown(kept.get(held.saveTo().conversationId))).toEqual(['one']);
+		expect(shown(kept.get(held.answerIds().conversationId))).toEqual(['one']);
 		vi.mocked(putConversation).mockClear();
 
 		held.go('finish');
@@ -321,13 +323,13 @@ describe('answers that Brook saves', () => {
 		const again = await a.open();
 		await again.sync();
 		vi.useFakeTimers();
-		again.conversations.open(held.saveTo().conversationId);
+		again.conversations.open(held.answerIds().conversationId);
 		await vi.advanceTimersByTimeAsync(1000);
 		expect(again.conversations.waiting).toBe(true);
 		expect(again.conversations.busy).toBe(true);
 		expect(shown(again.conversations.active)).toEqual(['one']);
 
-		brookAnswers(held.saveTo());
+		brookAnswers(held.answerIds());
 		await vi.advanceTimersByTimeAsync(5000);
 		expect(again.conversations.waiting).toBe(false);
 		expect(shown(again.conversations.active)).toEqual(['one', 'answer by Brook']);
@@ -339,7 +341,7 @@ describe('answers that Brook saves', () => {
 		const sending = conversations.send('one');
 		await held.asked();
 		await vi.waitFor(() => expect(conversations.active?.version).toBe(1));
-		brookAnswers(held.saveTo());
+		brookAnswers(held.answerIds());
 
 		held.go('lose connection');
 		await sending;
@@ -356,10 +358,10 @@ describe('answers that Brook saves', () => {
 		await held.asked();
 		const again = await a.open();
 		await again.sync();
-		brookAnswers(held.saveTo());
+		brookAnswers(held.answerIds());
 		brook.failWith = 'network';
 		vi.useFakeTimers({ now: Date.now() + 2 * answerPatienceMs });
-		again.conversations.open(held.saveTo().conversationId);
+		again.conversations.open(held.answerIds().conversationId);
 		await vi.advanceTimersByTimeAsync(1000);
 		expect(shown(again.conversations.active)).toEqual(['one']);
 
@@ -379,7 +381,7 @@ describe('answers that Brook saves', () => {
 			const held = heldAnswer();
 			void first.conversations.send('one');
 			await held.asked();
-			const id = held.saveTo().conversationId;
+			const id = held.answerIds().conversationId;
 			if (endWaiting === 'too late') {
 				kept.get(id)!.updatedAt = new Date(Date.now() - answerPatienceMs - 1000).toISOString();
 			}
@@ -401,7 +403,7 @@ describe('answers that Brook saves', () => {
 
 describe('syncing', () => {
 	it('sends and reads the example of the protocol unchanged', () => {
-		const example = schema.examples[0] as SentConversation;
+		const example = brookApi.components.schemas.Conversation.examples[0] as SentConversation;
 		const { updatedAt, ...rest } = example;
 
 		const sent = toSent({

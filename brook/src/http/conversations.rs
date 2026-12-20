@@ -127,6 +127,7 @@ mod tests {
 
     use crate::{
         auth::tests::{OTHER_USER_TOKEN, REFRESHED_TOKEN, TOKEN, fixed_key},
+        brook_api::{brook_api, check_reply},
         clients::dynamodb::tests::DynamoDbFixture,
         conversation::tests::example,
         http::{ChatAccess, guards::tests::bedrock, router},
@@ -155,18 +156,33 @@ mod tests {
             body: impl Into<Body>,
         ) -> (u16, Value) {
             let request = Request::builder()
-                .method(method)
+                .method(&method)
                 .uri(path)
                 .header(header::AUTHORIZATION, format!("Bearer {token}"))
                 .header(header::CONTENT_TYPE, "application/json")
                 .body(body.into())
                 .unwrap();
+            self.reply(method, path, request).await
+        }
+
+        async fn call_without_token(&self, method: Method, path: &str) -> (u16, Value) {
+            let request = Request::builder()
+                .method(&method)
+                .uri(path)
+                .body(Body::empty())
+                .unwrap();
+            self.reply(method, path, request).await
+        }
+
+        async fn reply(&self, method: Method, path: &str, request: Request<Body>) -> (u16, Value) {
             let response = self.0.clone().oneshot(request).await.unwrap();
             let status = response.status().as_u16();
             let body = axum::body::to_bytes(response.into_body(), 1 << 20)
                 .await
                 .unwrap();
-            (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
+            let body = serde_json::from_slice(&body).unwrap_or(Value::Null);
+            check_reply(method.as_str(), path, status, &body);
+            (status, body)
         }
 
         async fn get(&self, token: &str, path: &str) -> (u16, Value) {
@@ -341,5 +357,29 @@ mod tests {
             (503, &json!("conversations_not_configured"))
         );
         assert_eq!(without_table.get("not-a-token", LIST).await.0, 401);
+    }
+
+    #[tokio::test]
+    async fn serves_every_call_that_the_protocol_describes_and_only_with_a_token() {
+        let brook = Brook::with(Some(DynamoDbFixture::default().store()));
+        let api = brook_api();
+        let mut calls = 0;
+        for (path, operations) in api["paths"].as_object().unwrap() {
+            let path = path.replace("{id}", example()["id"].as_str().unwrap());
+            for name in operations.as_object().unwrap().keys() {
+                if name == "parameters" {
+                    continue;
+                }
+                let method = Method::from_bytes(name.to_uppercase().as_bytes()).unwrap();
+                let (status, reply) = brook.call(TOKEN, method.clone(), &path, "{}").await;
+                // Without a route, axum refuses with an empty reply.
+                let answered_by_brook = status < 300 || reply["code"].is_string();
+                assert!(answered_by_brook, "{name} {path}: {status}");
+                let (status, _) = brook.call_without_token(method, &path).await;
+                assert_eq!(status, 401, "{name} {path}");
+                calls += 1;
+            }
+        }
+        assert_eq!(calls, 6);
     }
 }

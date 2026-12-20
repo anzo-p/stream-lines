@@ -12,7 +12,7 @@ use crate::{
     auth::AuthenticatedUser,
     clients::{dynamodb::ConversationStore, tug::MarketDataChat},
     config::CONVERSATION_SETTINGS,
-    conversation::SaveTo,
+    conversation::AnswerIds,
 };
 
 use super::{error_response::HttpError, replies::Replies};
@@ -29,8 +29,8 @@ struct MarketDataRequest {
     prompt: String,
     model: Option<String>,
     stream: Option<bool>,
-    #[serde(rename = "saveTo")]
-    save_to: Option<SaveTo>,
+    #[serde(rename = "answerIds")]
+    answer_ids: Option<AnswerIds>,
 }
 
 async fn reply(
@@ -60,8 +60,8 @@ async fn reply(
         .await
         .map_err(AppError::from)?;
     let recorder = store
-        .zip(request.save_to)
-        .map(|(store, save_to)| AnswerRecorder::new(store, user, save_to));
+        .zip(request.answer_ids)
+        .map(|(store, answer_ids)| AnswerRecorder::new(store, user, answer_ids));
     Replies::Tug(replies)
         .respond(request.stream.unwrap_or(true), recorder)
         .await
@@ -89,6 +89,7 @@ mod tests {
 
     use crate::{
         auth::tests::{OTHER_USER_TOKEN, REFRESHED_TOKEN, TOKEN, fixed_key},
+        brook_api,
         clients::{bedrock::BedrockChat, dynamodb::tests::DynamoDbFixture, tug::TugRuntime},
         conversation::tests as conversation,
         http::{ChatAccess, router},
@@ -351,6 +352,13 @@ mod tests {
         assert_ne!(sessions[0], sessions[3], "users have separate sessions");
     }
 
+    #[test]
+    fn reads_the_question_of_the_protocol() {
+        let question: MarketDataRequest =
+            serde_json::from_value(brook_api::example("MarketDataQuestion")).unwrap();
+        assert!(question.answer_ids.is_some());
+    }
+
     struct SavingBrook(Router);
 
     impl SavingBrook {
@@ -382,7 +390,8 @@ mod tests {
         }
 
         async fn ask(&self, token: &str, model: &str) -> Response {
-            let body = json!({"prompt": "Test question", "model": model, "saveTo": save_to()});
+            let body =
+                json!({"prompt": "Test question", "model": model, "answerIds": answer_ids()});
             let response = self
                 .call(token, "POST", "/v1/market-data/chat", &body)
                 .await;
@@ -396,12 +405,12 @@ mod tests {
         }
     }
 
-    fn save_to() -> Value {
-        conversation::schema()["$defs"]["saveTo"]["examples"][0].clone()
+    fn answer_ids() -> Value {
+        brook_api::example("AnswerIds")
     }
 
     fn saved_at() -> String {
-        let id = save_to()["conversationId"].as_str().unwrap().to_owned();
+        let id = answer_ids()["conversationId"].as_str().unwrap().to_owned();
         format!("/v1/conversations/{id}")
     }
 
@@ -421,12 +430,12 @@ mod tests {
         assert!(reply.contains("\"conversation_version\":2"), "{reply}");
         let saved = brook.conversation().await;
         assert_eq!(saved["version"], 2);
-        assert_eq!(saved["shownMessageId"], save_to()["answerId"]);
+        assert_eq!(saved["shownMessageId"], answer_ids()["answerId"]);
         assert_eq!(
             saved["messages"][3],
             json!({
-                "id": save_to()["answerId"],
-                "parentId": save_to()["questionId"],
+                "id": answer_ids()["answerId"],
+                "parentId": answer_ids()["questionId"],
                 "role": "assistant",
                 "text": example("delta", &["text"])["data"]["text"],
                 "progress": [example("progress", &["message"])["data"]["message"]],
