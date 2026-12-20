@@ -42,11 +42,10 @@ impl TugReplies {
             .await
             .unwrap_or(Err(TugError::Timeout));
         match &result {
-            Ok(ReplyEvent::Done(done)) => info!(
+            Ok(ReplyEvent::Done(_)) => info!(
                 user = self.user.as_str(),
                 elapsed_ms = self.started.elapsed().as_millis(),
                 response_headers_ms = self.response_headers_ms,
-                query_ids = ?done.query_ids,
                 "Tug invocation completed"
             ),
             Ok(_) => {}

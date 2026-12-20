@@ -53,8 +53,7 @@ describe('askChat', () => {
 		const fetch = brookReplies(
 			200,
 			'event: delta\ndata: {"text":"Hel"}\n\n',
-			'event: delta\ndata: {"text":"lo"}\n\n' +
-				serverSent(example('done', 'query_ids', 'stop_reason', 'usage'))
+			'event: delta\ndata: {"text":"lo"}\n\n' + serverSent(example('done'))
 		);
 		const turns = [{ role: 'user' as const, content: 'Hyvää päivää 🙂' }];
 		expect(await collect(askBedrockConverseStreamChat(turns, answerIds, 'token', signal))).toEqual([
@@ -102,7 +101,7 @@ describe('askMarketData', () => {
 		const progress = example('progress', 'message');
 		const delta = example('delta', 'text');
 		const chart = { event: 'chart', data: { rows: [[1, 2]] } };
-		brookReplies(200, serverSent(progress, chart, delta, example('done', 'query_ids')));
+		brookReplies(200, serverSent(progress, chart, delta, example('done')));
 		expect(await collect(askMarketDataAgent('Why?', undefined, answerIds, 't', signal))).toEqual([
 			{ kind: 'progress', message: progress.data.message },
 			{ kind: 'text', text: delta.data.text }
@@ -110,10 +109,10 @@ describe('askMarketData', () => {
 	});
 
 	it('passes on the version of the conversation that Brook saved the answer to', async () => {
-		const done = example('done', 'query_ids', 'conversation_version');
+		const done = example('done', 'conversationVersion');
 		brookReplies(200, serverSent(done));
 		expect(await collect(askMarketDataAgent('Why?', undefined, answerIds, 't', signal))).toEqual([
-			{ kind: 'saved', conversationVersion: done.data.conversation_version }
+			{ kind: 'saved', conversationVersion: done.data.conversationVersion }
 		]);
 	});
 

@@ -32,7 +32,7 @@ def example(event: str, fields: set[str]) -> tuple[str, Any]:
 
 PROGRESS = example("progress", {"message"})
 DELTA = example("delta", {"text"})
-DONE = example("done", {"query_ids"})
+DONE = example("done", set())
 
 
 def post(answer: Callable[..., Any], **question: Any) -> TestResponse:
@@ -52,7 +52,7 @@ def answer_like_the_examples(
     prompt: str, deadline: float, invocation: Invocation, *, model: object
 ) -> Any:
     invocation.report_progress(PROGRESS[1]["message"])
-    return "answered", {"answer": DELTA[1]["text"], "query_ids": DONE[1]["query_ids"]}
+    return "answered", {"answer": DELTA[1]["text"], "query_ids": []}
 
 
 def failing_with(failure: Exception) -> Callable[..., Any]:

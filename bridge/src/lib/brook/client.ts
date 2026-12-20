@@ -53,7 +53,7 @@ async function* reply(
 				yield { kind: 'text', text: text(parse(data), 'text') };
 				break;
 			case 'done': {
-				const version = parse(data).conversation_version;
+				const version = parse(data).conversationVersion;
 				if (typeof version === 'number') yield { kind: 'saved', conversationVersion: version };
 				return;
 			}

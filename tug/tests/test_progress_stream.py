@@ -17,7 +17,7 @@ from tug.http.api import register_routes
 from tug.invocation import Invocation
 
 REPLY = {"answer": "40 bars.", "query_ids": ["query-1"]}
-ANSWERED = [("delta", {"text": "40 bars."}), ("done", {"query_ids": ["query-1"]})]
+ANSWERED = [("delta", {"text": "40 bars."}), ("done", {})]
 
 
 class ProgressStreamTests(unittest.TestCase):
@@ -141,7 +141,7 @@ class ProgressStreamTests(unittest.TestCase):
         release.set()
 
         self.assertIn("timed out", received[-2][1]["text"])
-        self.assertEqual(received[-1], ("done", {"query_ids": []}))
+        self.assertEqual(received[-1], ("done", {}))
         self.assertEqual(json.loads(logs.records[0].getMessage())["outcome"], "timeout")
         self.assertTrue(stopped_by_the_deadline.wait(timeout=5))
 

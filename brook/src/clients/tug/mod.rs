@@ -215,7 +215,7 @@ mod tests {
                     200.try_into().unwrap(),
                     SdkBody::from(concat!(
                         "event: delta\ndata: {\"text\": \"From the new Tug\"}\n\n",
-                        "event: done\ndata: {\"query_ids\": []}\n\n",
+                        "event: done\ndata: {}\n\n",
                     )),
                 )
             } else {
