@@ -1,16 +1,19 @@
 import { streamKeepaliveMs } from '../conversation.ts';
+import type { components } from './brook-api.ts';
 import { readServerEvents, StreamSilent } from './sse.ts';
+
+type Shapes = components['schemas'];
 
 const keepAliveDeadlineMs = 3 * streamKeepaliveMs;
 
-export type ChatTurn = { role: 'user' | 'assistant'; content: string };
-export type BrookFailure = { code: string; message: string };
+export type ChatTurn = Shapes['ChatTurn'];
+export type BrookFailure = Shapes['Failure'];
 export type ReplyUpdate =
 	| { kind: 'progress'; message: string }
 	| { kind: 'text'; text: string }
 	| { kind: 'saved'; conversationVersion: number };
 
-export type AnswerIds = { conversationId: string; questionId: string; answerId: string };
+export type AnswerIds = Shapes['AnswerIds'];
 
 export class BrookError extends Error {
 	constructor(readonly failure: BrookFailure) {
@@ -24,7 +27,8 @@ export function askBedrockConverseStreamChat(
 	token: string,
 	signal: AbortSignal
 ): AsyncGenerator<ReplyUpdate> {
-	return reply('/v1/chat', { messages: turns, answerIds }, token, signal);
+	const question: Shapes['ChatQuestion'] = { messages: turns, answerIds };
+	return reply('/v1/chat', question, token, signal);
 }
 
 export function askMarketDataAgent(
@@ -34,8 +38,8 @@ export function askMarketDataAgent(
 	token: string,
 	signal: AbortSignal
 ): AsyncGenerator<ReplyUpdate> {
-	const body = { prompt, answerIds, ...(model ? { model } : {}) };
-	return reply('/v1/market-data/chat', body, token, signal);
+	const question: Shapes['MarketDataQuestion'] = { prompt, answerIds, ...(model ? { model } : {}) };
+	return reply('/v1/market-data/chat', question, token, signal);
 }
 
 async function* reply(

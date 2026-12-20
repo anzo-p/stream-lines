@@ -21,7 +21,7 @@
           "400": {
             "description": "`invalid_prompt`: Tug could not read the prompt, so no answer starts.",
             "content": {
-              "application/json": { "schema": { "$ref": "./reply-events.v1.schema.json#error" } }
+              "application/json": { "schema": { "$ref": "./reply-events.v1.schema.json#/$defs/error" } }
             }
           }
         }

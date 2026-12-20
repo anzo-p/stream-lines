@@ -1,21 +1,12 @@
 import type { Conversation } from '../conversations.svelte.ts';
 import type { Message } from '../message-tree.ts';
-import { request, type BrookFailure } from './client.ts';
+import type { components } from './brook-api.ts';
+import { request } from './client.ts';
 
-export type SentConversation = ConversationSummary & {
-	tugModel?: string;
-	shownMessageId: string;
-	messages: SentMessage[];
-};
+type Shapes = components['schemas'];
 
-export type ConversationSummary = Pick<Conversation, 'id' | 'version' | 'title' | 'mode'> & {
-	updatedAt: string;
-};
-
-type SentMessage = Pick<Message, 'id' | 'parentId' | 'role' | 'text'> & {
-	progress?: string[];
-	failure?: BrookFailure;
-};
+export type SentConversation = Shapes['Conversation'];
+export type ConversationSummary = Shapes['ConversationSummary'];
 
 const path = '/v1/conversations';
 
@@ -24,7 +15,7 @@ export async function listConversations(
 	signal: AbortSignal
 ): Promise<ConversationSummary[]> {
 	const response = await request('GET', path, token, signal);
-	return ((await response.json()) as { conversations: ConversationSummary[] }).conversations;
+	return ((await response.json()) as Shapes['ConversationList']).conversations;
 }
 
 export async function getConversation(
@@ -43,7 +34,7 @@ export async function putConversation(
 	signal: AbortSignal
 ): Promise<number> {
 	const response = await request('PUT', `${path}/${conversation.id}`, token, signal, conversation);
-	return ((await response.json()) as { version: number }).version;
+	return ((await response.json()) as Shapes['SavedVersion']).version;
 }
 
 export async function deleteConversation(id: string, token: string, signal: AbortSignal) {
