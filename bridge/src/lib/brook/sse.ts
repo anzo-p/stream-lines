@@ -1,10 +1,7 @@
-/** One server-sent event. Comments, such as Brook's keepalives, carry no event. */
 export type ServerEvent = { event: string; data: string };
 
-/** The stream sent nothing for longer than it should have. */
 export class StreamSilent extends Error {}
 
-/** Reads the events of a text/event-stream body as they arrive, for as long as it keeps sending. */
 export async function* readServerEvents(
 	body: ReadableStream<Uint8Array>,
 	longestSilenceMs: number

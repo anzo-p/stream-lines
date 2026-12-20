@@ -3,7 +3,6 @@
 	import { conversations } from '#lib/conversations.svelte.ts';
 	import { resolve } from '$app/paths';
 
-	/** account: the bottom of the sidebar, for the token now and the user's account later. */
 	let { onpick, account }: { onpick: () => void; account: Snippet } = $props();
 	const newest = $derived([...conversations.all].sort((a, b) => b.updatedAt - a.updatedAt));
 </script>

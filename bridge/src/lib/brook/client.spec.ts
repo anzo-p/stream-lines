@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import replyEvents from '../../../../protocol/json-schema/reply-events.v1.schema.json';
 import { streamKeepaliveMs } from '../conversation.ts';
 import { askBedrockConverseStreamChat, askMarketDataAgent, BrookError } from './client.ts';
-import { streamOf } from './stream-of.ts';
+import { streamOf } from './test-fixtures.ts';
 
 type ReplyEvent = { event: string; data: Record<string, unknown> };
 

@@ -1,17 +1,15 @@
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 
-// What formatting needs. Everything else, such as images, SVG, forms and scripts, is dropped.
 const ALLOWED_TAGS = [
 	...['p', 'br', 'hr', 'strong', 'em', 'del', 'code', 'pre', 'blockquote', 'a'],
 	...['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li'],
 	...['table', 'thead', 'tbody', 'tr', 'th', 'td']
 ];
-const ALLOWED_ATTR = ['href', 'align'];
+const ALLOWED_ATTRS = ['href', 'align'];
 
-// Characters that cannot be seen, or that reverse the order of text, can make it read otherwise
-// than it is. Zero-width joiners stay, because emoji need them.
-const HIDDEN_CHARACTERS =
+const INVISIBLE_OR_REORDERING_CHARACTERS_TO_FILTER_OUT =
+	// u200D, the zero-width joiner for emojis allowed
 	/[\u00AD\u200B\u200C\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF\u{E0000}-\u{E007F}]/gu;
 
 // Links open only on https, in a new tab, and show where they lead when their text does not.
@@ -36,9 +34,8 @@ function httpsHost(href: string): string | null {
 	}
 }
 
-/** The HTML of an answer in Markdown, with only the tags that its formatting needs. */
 export function renderMarkdown(text: string): string {
-	const visible = text.replace(HIDDEN_CHARACTERS, '');
+	const visible = text.replace(INVISIBLE_OR_REORDERING_CHARACTERS_TO_FILTER_OUT, '');
 	const html = marked.parse(visible, { async: false, gfm: true, breaks: true });
-	return DOMPurify.sanitize(html, { ALLOWED_TAGS, ALLOWED_ATTR });
+	return DOMPurify.sanitize(html, { ALLOWED_TAGS, ALLOWED_ATTR: ALLOWED_ATTRS });
 }

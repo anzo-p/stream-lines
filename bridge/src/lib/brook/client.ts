@@ -21,7 +21,6 @@ export function askBedrockConverseStreamChat(
 	return reply('/v1/chat', { messages: turns, stream: true }, token, signal);
 }
 
-// MarketData Agent Tug streams its progress and then responds a full answer
 export function askMarketDataAgent(
 	prompt: string,
 	model: string | undefined,
@@ -39,10 +38,18 @@ async function* reply(
 	signal: AbortSignal
 ): AsyncGenerator<ReplyUpdate> {
 	for await (const { event, data } of post(path, body, token, signal)) {
-		if (event === 'progress') yield { kind: 'progress', message: text(parse(data), 'message') };
-		else if (event === 'delta') yield { kind: 'text', text: text(parse(data), 'text') };
-		else if (event === 'done') return;
-		else if (event === 'error') throw new BrookError(failureIn(parse(data)));
+		switch (event) {
+			case 'progress':
+				yield { kind: 'progress', message: text(parse(data), 'message') };
+				break;
+			case 'delta':
+				yield { kind: 'text', text: text(parse(data), 'text') };
+				break;
+			case 'done':
+				return;
+			case 'error':
+				throw new BrookError(failureIn(parse(data)));
+		}
 	}
 	throw incomplete();
 }
@@ -72,7 +79,6 @@ async function* post(path: string, body: unknown, token: string, signal: AbortSi
 	}
 }
 
-// CloudFront signs each call to Brook, but leaves hashing the body to the caller
 async function sha256Hex(text: string): Promise<string> {
 	const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
 	return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readServerEvents, StreamSilent } from './sse.ts';
-import { streamOf } from './stream-of.ts';
+import { streamOf } from './test-fixtures.ts';
 
 async function eventsOf(...chunks: string[]) {
 	const events = [];

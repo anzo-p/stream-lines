@@ -4,7 +4,6 @@ type Level = { wanted: number; starters: string[] };
 type Section = { simple: Level; deep: Level };
 export type Sections = Record<'market' | 'financials' | 'joined', Section>;
 
-/** One random starter from each list. Leaves out the ones shown before, while others are left. */
 export function pickStarters(
 	shown: string[] = [],
 	random = Math.random,
