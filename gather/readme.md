@@ -58,7 +58,7 @@ This run mode does not serve out the `GET /market-data/total-trading-volumes`.
 
 ## The schema decides
 
-[protocol/json-schema](../protocol/json-schema) decides what Gather stores in InfluxDB:
+[protocol/datasets](../protocol/datasets) decides what Gather stores in InfluxDB:
 
 - `datasets.json` names the measurements, and maps each value to a tag or a field.
 - `price-aggregate.v1.schema.json` gives the shape of `BarData`, the fetched bars.

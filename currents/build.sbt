@@ -45,4 +45,4 @@ libraryDependencies ++= Seq(
 )
 
 // the shared contract, for DatasetContractSpec
-Test / unmanagedResourceDirectories += baseDirectory.value.getParentFile / "protocol" / "json-schema"
+Test / unmanagedResourceDirectories += baseDirectory.value.getParentFile / "protocol" / "datasets"

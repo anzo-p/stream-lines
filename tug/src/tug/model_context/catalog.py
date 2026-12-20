@@ -1,4 +1,4 @@
-"""The Athena tables Tug can query and what their rows mean, read from protocol/json-schema.
+"""The Athena tables Tug can query and what their rows mean, read from protocol/datasets.
 
 Tug refuses to start unless every dataset with an athena section is fully described there.
 """
@@ -19,7 +19,7 @@ TIME_TYPES = ("timestamp", "date")
 
 
 class CatalogError(ValueError):
-    """protocol/json-schema does not fully describe a table Tug would query."""
+    """protocol/datasets does not fully describe a table Tug would query."""
 
 
 @dataclass(frozen=True)
@@ -80,11 +80,11 @@ def protocol_directory() -> Path:
     if configured:
         return Path(configured)
     # A source checkout: stream-lines/tug/src/tug/model_context/catalog.py
-    return Path(__file__).resolve().parents[4] / "protocol" / "json-schema"
+    return Path(__file__).resolve().parents[4] / "protocol"
 
 
 def load_catalog(directory: Path | None = None) -> Catalog:
-    directory = directory or protocol_directory()
+    directory = directory or protocol_directory() / "datasets"
 
     def read(name: str) -> Any:
         path = directory / name

@@ -5,8 +5,8 @@ set -euo pipefail
 
 # The same paths as the push trigger in .github/workflows/ci-<service>.yaml
 case "${1:-}" in
-  tug) paths=(tug protocol/json-schema) ;;
-  brook) paths=(brook protocol/json-schema/conversation.json protocol/json-schema/conversation.v1.schema.json protocol/json-schema/reply-events.v1.schema.json) ;;
+  tug) paths=(tug protocol/conversations protocol/datasets) ;;
+  brook) paths=(brook protocol/conversations) ;;
   *) echo "Usage: $0 tug|brook" >&2; exit 2 ;;
 esac
 

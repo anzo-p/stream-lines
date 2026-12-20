@@ -5,9 +5,7 @@ on:
     branches: [main]
     paths:
       - "brook/**"
-      - "protocol/json-schema/conversation.json"
-      - "protocol/json-schema/conversation.v1.schema.json"
-      - "protocol/json-schema/reply-events.v1.schema.json"
+      - "protocol/conversations/**"
       - "!**/*.md"
       - "!**/docs/**"
       - "!**/doc/**"
@@ -15,9 +13,7 @@ on:
     branches: [main]
     paths:
       - "brook/**"
-      - "protocol/json-schema/conversation.json"
-      - "protocol/json-schema/conversation.v1.schema.json"
-      - "protocol/json-schema/reply-events.v1.schema.json"
+      - "protocol/conversations/**"
       - ".github/workflows/ci-brook.yaml"
       - ".github/workflows/service.yaml"
       - "!**/*.md"

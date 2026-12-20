@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const sharedConversationFile = join(__dirname, '../../protocol/json-schema/conversation.json');
+const sharedConversationFile = join(__dirname, '../../protocol/conversations/settings.json');
 
 type ChatModel = { modelId: string };
 type Patience = { seconds: number } | { after: string; plusSeconds: number };

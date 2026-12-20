@@ -1,4 +1,4 @@
-//! A reply's events, as protocol/json-schema/reply-events.v1.schema.json defines them.
+//! A reply's events, as protocol/conversations/reply-events.v1.schema.json defines them.
 
 use std::borrow::Cow;
 
@@ -82,7 +82,7 @@ pub(crate) mod tests {
 
     fn schema() -> Value {
         serde_json::from_str(include_str!(
-            "../../protocol/json-schema/reply-events.v1.schema.json"
+            "../../protocol/conversations/reply-events.v1.schema.json"
         ))
         .expect("the reply events schema is JSON")
     }

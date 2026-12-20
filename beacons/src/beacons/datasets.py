@@ -1,4 +1,4 @@
-"""The datasets Beacons writes, as protocol/json-schema describes them."""
+"""The datasets Beacons writes, as protocol/datasets describes them."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 # A source checkout: stream-lines/beacons/src/beacons/datasets.py
-JSON_SCHEMA_DIRECTORY = Path(__file__).resolve().parents[3] / "protocol" / "json-schema"
+DATASETS_DIRECTORY = Path(__file__).resolve().parents[3] / "protocol" / "datasets"
 
 ATHENA_SECTION = "athena"
 OWNER = "beacons"
@@ -45,7 +45,7 @@ MATCHING_TYPES = {
 
 
 class DatasetError(ValueError):
-    """Raised when protocol/json-schema does not describe a dataset as Beacons needs it."""
+    """Raised when protocol/datasets does not describe a dataset as Beacons needs it."""
 
 
 @dataclass(frozen=True)
@@ -75,7 +75,7 @@ class Dataset:
     partition_property: str
 
 
-def load_dataset(dataset_id: str, directory: Path = JSON_SCHEMA_DIRECTORY) -> Dataset:
+def load_dataset(dataset_id: str, directory: Path = DATASETS_DIRECTORY) -> Dataset:
     """Load a dataset. Fails unless its schema and its Athena columns agree."""
 
     try:

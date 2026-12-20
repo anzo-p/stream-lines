@@ -4,7 +4,7 @@ from typing import Any
 from .model_context.catalog import protocol_directory
 
 CONVERSATION: dict[str, Any] = json.loads(
-    (protocol_directory() / "conversation.json").read_text(encoding="utf-8")
+    (protocol_directory() / "conversations" / "settings.json").read_text(encoding="utf-8")
 )
 MAX_PROMPT_CHARS: int = CONVERSATION["maxPromptChars"]
 

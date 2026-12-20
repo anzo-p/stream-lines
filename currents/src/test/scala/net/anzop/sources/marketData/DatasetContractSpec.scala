@@ -6,7 +6,7 @@ import org.scalatest.matchers.should.Matchers
 
 import scala.jdk.CollectionConverters._
 
-// Checks currents' Influx queries against protocol/json-schema/datasets.json.
+// Checks currents' Influx queries against protocol/datasets/datasets.json.
 // Its own outputs (trends, drawdowns) are not in the protocol yet, so only reads are checked.
 class DatasetContractSpec extends AnyFlatSpec with Matchers {
 

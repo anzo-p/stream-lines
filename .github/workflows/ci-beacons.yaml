@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths:
       - "beacons/**"
-      - "protocol/json-schema/**"
+      - "protocol/datasets/**"
       - "protocol/companies.yaml"
       - "!**/*.md"
       - "!**/docs/**"
@@ -14,7 +14,7 @@ on:
     branches: [main]
     paths:
       - "beacons/**"
-      - "protocol/json-schema/**"
+      - "protocol/datasets/**"
       - "protocol/companies.yaml"
       - ".github/workflows/ci-beacons.yaml"
       - ".github/workflows/service.yaml"

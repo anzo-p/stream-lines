@@ -1,5 +1,3 @@
-"""Tug's replies follow protocol/json-schema/reply-events.v1.schema.json."""
-
 import json
 import unittest
 from collections.abc import Callable
@@ -19,7 +17,9 @@ from tug.model_context.catalog import protocol_directory
 from tug.model_context.publication import CatalogMismatch
 
 SCHEMA = json.loads(
-    (protocol_directory() / "reply-events.v1.schema.json").read_text(encoding="utf-8")
+    (protocol_directory() / "conversations" / "reply-events.v1.schema.json").read_text(
+        encoding="utf-8"
+    )
 )
 ERROR = SCHEMA["$defs"]["error"]
 

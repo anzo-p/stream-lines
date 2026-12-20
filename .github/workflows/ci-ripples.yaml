@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths:
       - "ripples/**"
-      - "protocol/protobuf/**"
+      - "protocol/market-feed/**"
       - "!**/*.md"
       - "!**/docs/**"
       - "!**/doc/**"
@@ -13,7 +13,7 @@ on:
     branches: [main]
     paths:
       - "ripples/**"
-      - "protocol/protobuf/**"
+      - "protocol/market-feed/**"
       - ".github/workflows/ci-ripples.yaml"
       - ".github/workflows/service.yaml"
       - "!**/*.md"

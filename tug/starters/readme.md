@@ -1,6 +1,6 @@
 # Starters
 
-The conversation starters Bridge shows, kept in [protocol/starters.json](../../protocol/starters.json). Each section, `market`, `financials` and `joined`, has a `simple` and a `deep` list, and each list has the number of starters `wanted`. The newest are last.
+The conversation starters Bridge shows, kept in [protocol/conversations/starters.json](../../protocol/conversations/starters.json). Each section, `market`, `financials` and `joined`, has a `simple` and a `deep` list, and each list has the number of starters `wanted`. The newest are last.
 
 ## Set up
 
@@ -37,4 +37,4 @@ To keep only starters that Tug answers with the work of their level. Each costs 
 python -m starters fill --check
 ```
 
-Check the changes with `git diff ../protocol/starters.json`, commit them, and deploy Bridge.
+Check the changes with `git diff ../protocol/conversations/starters.json`, commit them, and deploy Bridge.

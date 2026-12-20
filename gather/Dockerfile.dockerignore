@@ -10,5 +10,5 @@
 !gather/src/**
 !protocol/
 !protocol/companies.yaml
-!protocol/json-schema/
-!protocol/json-schema/*.json
+!protocol/datasets/
+!protocol/datasets/*.json

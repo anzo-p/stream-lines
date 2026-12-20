@@ -1,4 +1,4 @@
-"""The system prompt: the tables as protocol/json-schema describes them, the rules and examples."""
+"""The system prompt: the tables as protocol/datasets describes them, the rules and examples."""
 
 import re
 from collections.abc import Mapping, Sequence

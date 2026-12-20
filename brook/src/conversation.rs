@@ -203,7 +203,7 @@ pub(crate) mod tests {
 
     pub(crate) fn schema() -> Value {
         serde_json::from_str(include_str!(
-            "../../protocol/json-schema/conversation.v1.schema.json"
+            "../../protocol/conversations/conversation.v1.schema.json"
         ))
         .unwrap()
     }

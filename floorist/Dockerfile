@@ -1,8 +1,10 @@
+# Build from the repository root, which also holds protocol:
+#   docker build -f floorist/Dockerfile .
 FROM rust:1.100-bookworm AS build
 WORKDIR /app/floorist
 COPY floorist/Cargo.toml floorist/Cargo.lock ./
 COPY floorist/src ./src
-COPY protocol/json-schema/*.json /app/protocol/json-schema/
+COPY protocol/datasets/*.json /app/protocol/datasets/
 RUN cargo build --release --locked
 
 FROM debian:bookworm-slim

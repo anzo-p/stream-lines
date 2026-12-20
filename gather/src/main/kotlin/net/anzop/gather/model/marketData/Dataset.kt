@@ -4,7 +4,7 @@ import kotlin.reflect.full.memberProperties
 import net.anzop.gather.protocol.DatasetBinding
 import net.anzop.gather.protocol.DatasetRegistry
 
-/** Connects a row type to a dataset in protocol/json-schema/datasets.json, which names its Influx measurement. */
+/** Connects a row type to a dataset in protocol/datasets/datasets.json, which names its Influx measurement. */
 class Dataset<T : MarketData>(val id: String, val rowType: Class<T>) {
     val binding: DatasetBinding
         get() = DatasetRegistry.binding(id)
@@ -30,7 +30,7 @@ object Datasets {
         INDEX_DAILY_CHANGE_EXTENDED_HOURS,
     )
 
-    /** Fails if a dataset does not comply to ..protocol/json-schema/datasets.json */
+    /** Fails if a dataset does not comply to ..protocol/datasets/datasets.json */
     fun verifySchemaCompliance() =
         all.forEach { dataset ->
             val schemaProperties = dataset.binding.properties

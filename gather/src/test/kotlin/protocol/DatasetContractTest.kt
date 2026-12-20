@@ -22,7 +22,7 @@ import net.anzop.gather.repository.influxdb.InfluxCodec
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 
-/** Checks every dataset in Datasets against protocol/json-schema and against what is already stored in InfluxDB. */
+/** Checks every dataset in Datasets against protocol/datasets and against what is already stored in InfluxDB. */
 internal class DatasetContractTest {
     private val mapper = jacksonObjectMapper()
         .findAndRegisterModules()
@@ -175,7 +175,7 @@ internal class DatasetContractTest {
     }
 
     private fun resource(name: String) =
-        checkNotNull(javaClass.getResourceAsStream("/protocol/json-schema/$name")) {
+        checkNotNull(javaClass.getResourceAsStream("/protocol/datasets/$name")) {
             "Missing shared schema resource: $name"
         }
 

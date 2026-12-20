@@ -24,7 +24,7 @@ STATEMENTS = (INCOME, BALANCE, CASH_FLOWS)
 
 
 def protocol() -> tuple[dict[str, Any], dict[str, Any]]:
-    directory = protocol_directory()
+    directory = protocol_directory() / "datasets"
     registry = json.loads((directory / "datasets.json").read_text())
     schemas = {path.name: json.loads(path.read_text()) for path in directory.glob("*.schema.json")}
     return registry, schemas

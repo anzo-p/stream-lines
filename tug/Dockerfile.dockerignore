@@ -4,7 +4,9 @@
 !tug/src/
 !tug/src/**
 !protocol/
-!protocol/json-schema/
-!protocol/json-schema/*.json
+!protocol/conversations/
+!protocol/conversations/*.json
+!protocol/datasets/
+!protocol/datasets/*.json
 **/__pycache__
 **/*.egg-info

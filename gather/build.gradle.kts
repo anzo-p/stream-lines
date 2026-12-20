@@ -50,7 +50,7 @@ dependencies {
 
 // The shared dataset registry and schemas drive how gather reads and writes InfluxDB.
 val protocolCompanies = rootProject.file("../protocol/companies.yaml")
-val protocolSchemas = rootProject.file("../protocol/json-schema")
+val protocolSchemas = rootProject.file("../protocol/datasets")
 
 tasks.processResources {
     doFirst {
@@ -66,7 +66,7 @@ tasks.processResources {
     }
     from(protocolSchemas) {
         include("*.json")
-        into("protocol/json-schema")
+        into("protocol/datasets")
     }
 }
 

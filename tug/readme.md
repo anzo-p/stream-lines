@@ -31,7 +31,7 @@ curl -N http://127.0.0.1:8081/invocations \
   --data '{"stream":true,"prompt":"Which companies drove the index this month?"}'
 ```
 
-`"stream": true` shows each step as it happens. Without it you get one JSON reply at the end. Both are described in [reply-events.v1.schema.json](../protocol/json-schema/reply-events.v1.schema.json).
+`"stream": true` shows each step as it happens. Without it you get one JSON reply at the end. Both are described in [reply-events.v1.schema.json](../protocol/conversations/reply-events.v1.schema.json).
 
 ## Call it on AWS
 
@@ -50,7 +50,7 @@ aws bedrock-agentcore invoke-agent-runtime \
   tug-response.json && cat tug-response.json
 ```
 
-`model` is optional. The choices and the default are in [conversation.json](../protocol/json-schema/conversation.json), which Bridge, Brook, Tug and infra all read.
+`model` is optional. The choices and the default are in [settings.json](../protocol/conversations/settings.json), which Bridge, Brook, Tug and infra all read.
 
 ## Call it through Brook
 
@@ -67,7 +67,7 @@ curl -N http://127.0.0.1:8080/v1/market-data/chat \
 
 ## The schema decides
 
-What the LLM knows about the tables comes from [protocol/json-schema](../protocol/json-schema). To change it, edit the descriptions there. Example queries are in `src/tug/model_context/recipes.py`.
+What the LLM knows about the tables comes from [protocol/datasets](../protocol/datasets). To change it, edit the descriptions there. Example queries are in `src/tug/model_context/recipes.py`.
 
 Tug refuses to answer if a table in Athena does not match the schema. Then publish it again with the service in its `athena.owner`, such as [Floorist](../floorist/README.md).
 
@@ -77,7 +77,7 @@ Tug refuses to answer if a table in Athena does not match the schema. Then publi
 ruff check . && ruff format --check . && mypy && python -m unittest discover -s tests
 ```
 
-This asks the real models questions with known answers, and costs money. It runs this checkout of Tug on your computer, with the models in `conversation.json`. If Tug is deployed, it also uses its limits and its Python sandbox. If not, set `TUG_ATHENA_WORKGROUP=athenaWorkGroup`, and Python is off.
+This asks the real models questions with known answers, and costs money. It runs this checkout of Tug on your computer, with the models in `conversations/settings.json`. If Tug is deployed, it also uses its limits and its Python sandbox. If not, set `TUG_ATHENA_WORKGROUP=athenaWorkGroup`, and Python is off.
 
 ```bash
 python -m evaluation --models nova ergo --repeat 3

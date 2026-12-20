@@ -5,5 +5,5 @@
 !brook/src/
 !brook/src/**
 !protocol/
-!protocol/json-schema/
-!protocol/json-schema/conversation.json
+!protocol/conversations/
+!protocol/conversations/*.json
