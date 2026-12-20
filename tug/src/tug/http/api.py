@@ -101,7 +101,7 @@ def register_routes(
             for update in running.progress():
                 yield Event("progress", {"message": update}, 200)
             invocation.outcome, reply = running.result()
-            yield from answered(reply)
+            yield from answered(reply["answer"])
         except ModelUnavailable as error:
             invocation.outcome = "model_unavailable"
             app.logger.warning(
@@ -123,7 +123,7 @@ def register_routes(
         except RequestDeadlineExceeded:
             invocation.outcome = "timeout"
             timed_out = "The market-data request timed out. Try a more specific question."
-            yield from answered({"answer": timed_out, "query_ids": []})
+            yield from answered(timed_out)
         except (BotoCoreError, ClientError) as error:
             invocation.outcome = "aws_error"
             code = type(error).__name__
@@ -142,10 +142,10 @@ def failed(code: str, message: str, status: int) -> Event:
     return Event("error", {"code": code, "message": message}, status)
 
 
-def answered(reply: dict[str, Any]) -> Iterator[Event]:
-    """The workflow's reply as the answer's text, then done."""
-    yield Event("delta", {"text": reply["answer"]}, 200)
-    yield Event("done", {"query_ids": reply["query_ids"]}, 200)
+def answered(text: str) -> Iterator[Event]:
+    """The answer's text, then done."""
+    yield Event("delta", {"text": text}, 200)
+    yield Event("done", {}, 200)
 
 
 def server_sent(name: str, data: dict[str, Any]) -> str:

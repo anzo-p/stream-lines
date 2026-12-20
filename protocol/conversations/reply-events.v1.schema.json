@@ -36,33 +36,12 @@
         "data": {
           "type": "object",
           "properties": {
-            "query_ids": {
-              "description": "The Athena queries the answer is based on. Empty when no query was used.",
-              "type": "array",
-              "items": { "type": "string", "minLength": 1 }
-            },
-            "stop_reason": {
-              "description": "Why the model stopped, as Bedrock names it, such as end_turn or max_tokens.",
-              "type": "string",
-              "pattern": "^[a-z]+(_[a-z]+)*$"
-            },
-            "usage": {
-              "description": "The tokens the model read and wrote for this answer.",
-              "type": "object",
-              "properties": {
-                "input_tokens": { "type": "integer", "minimum": 0 },
-                "output_tokens": { "type": "integer", "minimum": 0 }
-              },
-              "required": ["input_tokens", "output_tokens"],
-              "additionalProperties": false
-            },
-            "conversation_version": {
+            "conversationVersion": {
               "description": "Only from Brook: the conversation's new version, now that Brook has saved the answer to it. Left out when Brook did not save it.",
               "type": "integer",
               "minimum": 1
             }
           },
-          "required": ["query_ids"],
           "additionalProperties": false
         }
       }
@@ -99,22 +78,8 @@
       "event": "delta",
       "data": { "text": "Apple's shares rose **4.2%** in November 2026." }
     },
-    {
-      "event": "done",
-      "data": { "query_ids": ["6f1c2a9e-3b7d-4c51-9a0e-2d8f4b6c1e73"] }
-    },
-    {
-      "event": "done",
-      "data": {
-        "query_ids": [],
-        "stop_reason": "end_turn",
-        "usage": { "input_tokens": 412, "output_tokens": 96 }
-      }
-    },
-    {
-      "event": "done",
-      "data": { "query_ids": [], "conversation_version": 3 }
-    },
+    { "event": "done", "data": {} },
+    { "event": "done", "data": { "conversationVersion": 3 } },
     { "event": "error", "data": { "code": "busy", "message": "Tug is busy" } }
   ]
 }

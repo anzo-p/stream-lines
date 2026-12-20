@@ -124,7 +124,7 @@ class PromptScreeningTests(unittest.TestCase):
                         "Try rephrasing it as a market-data question."
                     },
                 ),
-                ("done", {"query_ids": []}),
+                ("done", {}),
             ],
         )
         self.assertEqual(

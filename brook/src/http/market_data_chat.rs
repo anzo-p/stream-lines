@@ -100,7 +100,7 @@ mod tests {
         vec![
             example("progress", &["message"]),
             example("delta", &["text"]),
-            example("done", &["query_ids"]),
+            example("done", &[]),
         ]
     }
 
@@ -171,7 +171,7 @@ mod tests {
                     Some(_) => progress.to_owned(),
                     None => concat!(
                         "event: delta\ndata: {\"text\": \"Fixture answer\"}\n\n",
-                        "event: done\ndata: {\"query_ids\": []}\n\n",
+                        "event: done\ndata: {}\n\n",
                     )
                     .to_owned(),
                 };
@@ -425,7 +425,7 @@ mod tests {
 
         let reply = text(brook.ask(TOKEN, "sonnet").await).await;
 
-        assert!(reply.contains("\"conversation_version\":2"), "{reply}");
+        assert!(reply.contains("\"conversationVersion\":2"), "{reply}");
         let saved = brook.conversation().await;
         assert_eq!(saved["version"], 2);
         assert_eq!(saved["shownMessageId"], answer_ids()["answerId"]);
@@ -473,7 +473,7 @@ mod tests {
         let reply = text(brook.ask(OTHER_USER_TOKEN, "sonnet").await).await;
 
         assert!(reply.contains("event: done"), "{reply}");
-        assert!(!reply.contains("conversation_version"), "{reply}");
+        assert!(!reply.contains("conversationVersion"), "{reply}");
         assert_eq!(brook.conversation().await["version"], 1);
     }
 }

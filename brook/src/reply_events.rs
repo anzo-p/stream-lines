@@ -46,20 +46,10 @@ pub(crate) struct Delta {
 }
 
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct Done {
-    pub(crate) query_ids: Vec<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) stop_reason: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) usage: Option<Usage>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) conversation_version: Option<u64>,
-}
-
-#[derive(Debug, Deserialize, PartialEq, Serialize)]
-pub(crate) struct Usage {
-    pub(crate) input_tokens: i32,
-    pub(crate) output_tokens: i32,
 }
 
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
@@ -101,6 +91,17 @@ pub(crate) mod tests {
             let event: ReplyEvent = serde_json::from_value(example.clone()).unwrap();
             assert_eq!(&serde_json::to_value(&event).unwrap(), example);
         }
+    }
+
+    #[test]
+    fn reads_the_done_of_a_tug_from_before_done_lost_its_fields() {
+        let done = ReplyEvent::read("done", json!({"query_ids": ["query-1"]})).unwrap();
+        assert_eq!(
+            done,
+            ReplyEvent::Done(Done {
+                conversation_version: None
+            })
+        );
     }
 
     #[test]
