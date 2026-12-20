@@ -1,6 +1,7 @@
 import * as cdk from 'aws-cdk-lib';
 import * as cloudfront from 'aws-cdk-lib/aws-cloudfront';
 import * as origins from 'aws-cdk-lib/aws-cloudfront-origins';
+import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as ecr from 'aws-cdk-lib/aws-ecr';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
@@ -42,6 +43,15 @@ export function addBrook(stack: cdk.Stack, { tokens }: BrookProps): cloudfront.B
     }
   });
 
+  const conversations = new dynamodb.Table(stack, 'Conversations', {
+    billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+    deletionProtection: true,
+    partitionKey: { name: 'userId', type: dynamodb.AttributeType.STRING },
+    removalPolicy: cdk.RemovalPolicy.RETAIN,
+    sortKey: { name: 'conversationId', type: dynamodb.AttributeType.STRING },
+    timeToLiveAttribute: 'expiresAt'
+  });
+
   const imageTag = imageTagFromContext(stack, 'brookImageTag');
   const ecrRepository = ecr.Repository.fromRepositoryName(stack, 'EcrRepository', 'stream-lines-brook');
 
@@ -63,6 +73,7 @@ export function addBrook(stack: cdk.Stack, { tokens }: BrookProps): cloudfront.B
       AWS_LWA_INVOKE_MODE: 'response_stream',
       AWS_LWA_PORT: '8080',
       AWS_LWA_READINESS_CHECK_PATH: '/healthz',
+      BROOK_CONVERSATIONS_TABLE: conversations.tableName,
       BROOK_JWT_CLIENT_ID: tokens.clientId,
       BROOK_JWT_ISSUER: tokens.issuer,
       BROOK_JWT_REQUEST_HEADER: viewerTokenHeader,
@@ -78,6 +89,7 @@ export function addBrook(stack: cdk.Stack, { tokens }: BrookProps): cloudfront.B
   });
 
   tugSessionKey.grantRead(brook);
+  conversations.grant(brook, 'dynamodb:DeleteItem', 'dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:Query');
   brook.addToRolePolicy(
     new iam.PolicyStatement({ actions: ['ssm:GetParameter'], resources: [tugRuntimeArnParameter] })
   );
