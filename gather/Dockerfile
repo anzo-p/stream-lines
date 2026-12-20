@@ -1,4 +1,5 @@
-# Build from the repository root: docker build -f gather/Dockerfile .
+# Build from the repository root, which also holds protocol:
+#   docker build -f gather/Dockerfile .
 FROM gradle:8.14.3-jdk17 AS build
 
 WORKDIR /app/gather
@@ -8,7 +9,7 @@ COPY gather/gradle ./gradle
 COPY gather/gradlew ./
 COPY gather/src ./src
 COPY protocol/companies.yaml /app/protocol/companies.yaml
-COPY protocol/json-schema /app/protocol/json-schema
+COPY protocol/datasets /app/protocol/datasets
 
 RUN ./gradlew bootJar --no-daemon
 

@@ -10,7 +10,7 @@ from jsonschema import Draft202012Validator
 from beacons.companies import Company
 from beacons.datasets import (
     ATHENA_SECTION,
-    JSON_SCHEMA_DIRECTORY,
+    DATASETS_DIRECTORY,
     OWNER,
     DatasetError,
     load_dataset,
@@ -70,7 +70,7 @@ def parse(annual: Any, quarterly: Any = ()) -> list[Row]:
 def assert_conforms_to_shared_schema(
     row: Row, schema_name: str = "income-statement.v1.schema.json"
 ) -> None:
-    schema_path = JSON_SCHEMA_DIRECTORY / schema_name
+    schema_path = DATASETS_DIRECTORY / schema_name
     schema = json.loads(schema_path.read_text(encoding="utf-8"))
     validator = Draft202012Validator(schema, format_checker=Draft202012Validator.FORMAT_CHECKER)
     as_json = json.loads(json.dumps(row, default=date.isoformat))
@@ -193,7 +193,7 @@ def test_datasets_are_refused_if_the_schema_differs_from_what_beacons_writes(
 
 
 def test_every_dataset_owned_by_beacons_has_an_endpoint() -> None:
-    registry = json.loads((JSON_SCHEMA_DIRECTORY / "datasets.json").read_text(encoding="utf-8"))
+    registry = json.loads((DATASETS_DIRECTORY / "datasets.json").read_text(encoding="utf-8"))
     owned = {
         dataset_id
         for dataset_id, entry in registry["datasets"].items()

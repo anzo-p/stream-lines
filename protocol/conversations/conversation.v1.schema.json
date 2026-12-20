@@ -16,7 +16,7 @@
     "tugModel": {
       "type": "string",
       "minLength": 1,
-      "description": "The model chosen for market-data questions, as named in conversation.json. Left out for the default."
+      "description": "The model chosen for market-data questions, as named in conversations/settings.json. Left out for the default."
     },
     "updatedAt": { "type": "string", "format": "date-time" },
     "shownMessageId": {

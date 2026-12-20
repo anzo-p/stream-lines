@@ -5,10 +5,7 @@ on:
     branches: [main]
     paths:
       - "bridge/**"
-      - "protocol/json-schema/conversation.json"
-      - "protocol/json-schema/conversation.v1.schema.json"
-      - "protocol/json-schema/reply-events.v1.schema.json"
-      - "protocol/starters.json"
+      - "protocol/conversations/**"
       - "!**/*.md"
       - "!**/docs/**"
       - "!**/doc/**"
@@ -16,10 +13,7 @@ on:
     branches: [main]
     paths:
       - "bridge/**"
-      - "protocol/json-schema/conversation.json"
-      - "protocol/json-schema/conversation.v1.schema.json"
-      - "protocol/json-schema/reply-events.v1.schema.json"
-      - "protocol/starters.json"
+      - "protocol/conversations/**"
       - ".github/workflows/ci-bridge.yaml"
       - ".github/workflows/service.yaml"
       - "!**/*.md"

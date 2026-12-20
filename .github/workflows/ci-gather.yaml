@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths:
       - "gather/**"
-      - "protocol/json-schema/**"
+      - "protocol/datasets/**"
       - "protocol/companies.yaml"
       - "!**/*.md"
       - "!**/docs/**"
@@ -14,7 +14,7 @@ on:
     branches: [main]
     paths:
       - "gather/**"
-      - "protocol/json-schema/**"
+      - "protocol/datasets/**"
       - "protocol/companies.yaml"
       - ".github/workflows/ci-gather.yaml"
       - ".github/workflows/service.yaml"

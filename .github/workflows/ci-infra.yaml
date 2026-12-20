@@ -5,7 +5,8 @@ on:
     branches: [main]
     paths:
       - "infra/**"
-      - "protocol/json-schema/**"
+      - "protocol/conversations/**"
+      - "protocol/datasets/**"
       - "!**/*.md"
       - "!**/docs/**"
       - "!**/doc/**"
@@ -13,7 +14,8 @@ on:
     branches: [main]
     paths:
       - "infra/**"
-      - "protocol/json-schema/**"
+      - "protocol/conversations/**"
+      - "protocol/datasets/**"
       - ".github/workflows/ci-infra.yaml"
       - ".github/workflows/service.yaml"
       - "!**/*.md"

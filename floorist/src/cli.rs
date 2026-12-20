@@ -17,7 +17,7 @@ pub(crate) struct Cli {
     #[command(subcommand)]
     pub(crate) command: Option<Command>,
 
-    /// Dataset id in protocol/json-schema/datasets.json, for example securities-semi-hourly-prices.
+    /// Dataset id in protocol/datasets/datasets.json, for example securities-semi-hourly-prices.
     #[arg(long, required = true)]
     pub(crate) dataset: Option<String>,
 
@@ -80,7 +80,7 @@ pub(crate) enum Command {
 
     /// Publish Athena partition manifests from the active checkpoint.
     PublishManifests {
-        /// Dataset id in protocol/json-schema/datasets.json.
+        /// Dataset id in protocol/datasets/datasets.json.
         #[arg(long)]
         dataset: String,
 
@@ -92,7 +92,7 @@ pub(crate) enum Command {
 
 #[derive(Args)]
 pub(crate) struct Target {
-    /// Dataset id in protocol/json-schema/datasets.json, for example securities-semi-hourly-prices.
+    /// Dataset id in protocol/datasets/datasets.json, for example securities-semi-hourly-prices.
     #[arg(long)]
     pub(crate) dataset: String,
 

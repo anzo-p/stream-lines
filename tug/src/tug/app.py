@@ -27,7 +27,7 @@ def create_app() -> Flask:
         workgroup=os.environ["TUG_ATHENA_WORKGROUP"],
         logger=app.logger,
     )
-    # Refuses to start unless protocol/json-schema fully describes every Athena table.
+    # Refuses to start unless protocol/datasets fully describes every Athena table.
     tables = AthenaTables(load_catalog())
     bedrock = Bedrock(
         boto3.client(

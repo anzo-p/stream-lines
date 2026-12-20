@@ -66,11 +66,11 @@ Users' conversations are saved in DynamoDB, when `BROOK_CONVERSATIONS_TABLE` nam
 
 With `saveTo` in the body of a question, Brook adds the answer to a saved conversation before it sends `done`, even if the caller has left.
 
-Their shape, and that of `saveTo`, is in [conversation.v1.schema.json](../protocol/json-schema/conversation.v1.schema.json).
+Their shape, and that of `saveTo`, is in [conversation.v1.schema.json](../protocol/conversations/conversation.v1.schema.json).
 
-The chat's model, the longest prompt, chat question and chat, are in [conversation.json](../protocol/json-schema/conversation.json), which Bridge, Brook and Tug all read. Bridge leaves out a chat's oldest turns to fit.
+The chat's model, the longest prompt, chat question and chat, are in [settings.json](../protocol/conversations/settings.json), which Bridge, Brook and Tug all read. Bridge leaves out a chat's oldest turns to fit.
 
-Both stream by default. `"stream": false` gives one JSON reply instead. Both are described in [reply-events.v1.schema.json](../protocol/json-schema/reply-events.v1.schema.json).
+Both stream by default. `"stream": false` gives one JSON reply instead. Both are described in [reply-events.v1.schema.json](../protocol/conversations/reply-events.v1.schema.json).
 
 ## Ask the deployed Brook
 

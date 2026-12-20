@@ -9,7 +9,7 @@ COPY beacons/src/ ./src/
 # Editable, because Beacons looks for protocol next to its own folder.
 RUN pip install --no-cache-dir -e .
 COPY protocol/companies.yaml /app/protocol/
-COPY protocol/json-schema/*.json /app/protocol/json-schema/
+COPY protocol/datasets/*.json /app/protocol/datasets/
 
 USER 10001:10001
 ENTRYPOINT ["beacons"]

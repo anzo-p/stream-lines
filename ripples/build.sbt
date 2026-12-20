@@ -42,6 +42,6 @@ Compile / PB.targets := Seq(
   scalapb.gen() -> (Compile / sourceManaged).value / "scalapb"
 )
 
-Compile / PB.protoSources := Seq(file("../protocol/protobuf"))
+Compile / PB.protoSources := Seq(file("../protocol/market-feed"))
 
 PB.protocVersion := "3.25.9"

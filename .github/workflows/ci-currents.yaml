@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths:
       - "currents/**"
-      - "protocol/json-schema/**"
+      - "protocol/datasets/**"
       - "!**/*.md"
       - "!**/docs/**"
       - "!**/doc/**"
@@ -13,7 +13,7 @@ on:
     branches: [main]
     paths:
       - "currents/**"
-      - "protocol/json-schema/**"
+      - "protocol/datasets/**"
       - ".github/workflows/ci-currents.yaml"
       - ".github/workflows/service.yaml"
       - "!**/*.md"

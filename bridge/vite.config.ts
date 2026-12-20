@@ -34,7 +34,7 @@ export default defineConfig({
 		})
 	],
 	server: {
-		fs: { allow: ['../protocol/json-schema', '../protocol/starters.json'] },
+		fs: { allow: ['../protocol/conversations'] },
 		proxy: {
 			'/v1': { target: process.env.BROOK_URL ?? deployedBridgeUrl, changeOrigin: true },
 			'/oauth2': { target: deployedBridgeUrl, changeOrigin: true },

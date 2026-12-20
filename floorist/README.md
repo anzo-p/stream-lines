@@ -48,7 +48,7 @@ Sync is safe to run at any time. It stays two hours behind the clock. Each run e
 
 ## The schema decides
 
-Tables come from [protocol/json-schema](../protocol/json-schema): every dataset in `datasets.json` whose `athena.owner` is `floorist`. Floorist refuses to run if they do not match. To add a dataset:
+Tables come from [protocol/datasets](../protocol/datasets): every dataset in `datasets.json` whose `athena.owner` is `floorist`. Floorist refuses to run if they do not match. To add a dataset:
 
 1. Add its schema, also to `SCHEMAS` in `src/datasets.rs`
 2. Describe it in `datasets.json`, owned by `floorist`

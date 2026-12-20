@@ -1,4 +1,4 @@
-"""The models Tug answers with, from the shared protocol/json-schema/conversation.json."""
+"""The models Tug answers with, from the shared protocol/conversations/settings.json."""
 
 from collections.abc import Mapping
 from typing import Any

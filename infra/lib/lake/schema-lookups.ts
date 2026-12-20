@@ -6,7 +6,7 @@ type DatasetRegistry = { datasets: Record<string, { athena?: AthenaSection }> };
 
 export type ProtocolGlueTable = { datasetId: string; name: string; owner: string };
 
-const datasetsJson = join(__dirname, '../../../protocol/json-schema/datasets.json');
+const datasetsJson = join(__dirname, '../../../protocol/datasets/datasets.json');
 const glueTableName = /^[a-z0-9_]+$/;
 
 export function protocolGlueTables(databaseName: string): ProtocolGlueTable[] {

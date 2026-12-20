@@ -6,7 +6,7 @@ use serde_json::{Map, Value};
 
 use crate::partition::PartitionPeriod;
 
-pub(crate) const DATASET_REGISTRY: &str = include_str!("../../protocol/json-schema/datasets.json");
+pub(crate) const DATASET_REGISTRY: &str = include_str!("../../protocol/datasets/datasets.json");
 
 /// The athena.owner of the datasets floorist exports and whose Glue tables it owns.
 const OWNER: &str = "floorist";
@@ -18,11 +18,11 @@ const MAX_GLUE_DESCRIPTION_BYTES: usize = 2048;
 const SCHEMAS: &[(&str, &str)] = &[
     (
         "price-aggregate.v1.schema.json",
-        include_str!("../../protocol/json-schema/price-aggregate.v1.schema.json"),
+        include_str!("../../protocol/datasets/price-aggregate.v1.schema.json"),
     ),
     (
         "price-change.v1.schema.json",
-        include_str!("../../protocol/json-schema/price-change.v1.schema.json"),
+        include_str!("../../protocol/datasets/price-change.v1.schema.json"),
     ),
 ];
 

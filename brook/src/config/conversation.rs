@@ -109,9 +109,9 @@ impl ConversationSettings {
 /// Built into Brook, so that a build always runs with the values it was tested with.
 pub(crate) static CONVERSATION_SETTINGS: LazyLock<ConversationSettings> = LazyLock::new(|| {
     serde_json::from_str(include_str!(
-        "../../../protocol/json-schema/conversation.json"
+        "../../../protocol/conversations/settings.json"
     ))
-    .expect("protocol/json-schema/conversation.json must hold the conversation limits")
+    .expect("protocol/conversations/settings.json must hold the conversation limits")
 });
 
 #[cfg(test)]

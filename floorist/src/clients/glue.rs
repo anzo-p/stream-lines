@@ -65,7 +65,7 @@ impl Projection {
     }
 }
 
-/// The Glue table of a dataset, as protocol/json-schema/datasets.json describe it.
+/// The Glue table of a dataset, as protocol/datasets/datasets.json describe it.
 /// Floorist owns the table: each publication writes all of it.
 pub struct TableDefinition {
     name: String,

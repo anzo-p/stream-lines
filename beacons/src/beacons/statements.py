@@ -13,7 +13,7 @@ from typing import Any
 from beacons.alphavantage import REPORTS_BY_PERIOD_TYPE, AlphaVantageFunction
 from beacons.companies import Company
 from beacons.datasets import (
-    JSON_SCHEMA_DIRECTORY,
+    DATASETS_DIRECTORY,
     ArrowType,
     Column,
     Dataset,
@@ -66,7 +66,7 @@ class _Problems:
 
 
 def load_statement_datasets(
-    directory: Path = JSON_SCHEMA_DIRECTORY,
+    directory: Path = DATASETS_DIRECTORY,
 ) -> dict[AlphaVantageFunction, Dataset]:
     """Load the dataset of each endpoint.
 

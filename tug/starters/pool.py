@@ -9,7 +9,7 @@ from typing import Any
 
 from tug.model_context.catalog import protocol_directory
 
-STARTERS_FILE = protocol_directory().parent / "starters.json"
+STARTERS_FILE = protocol_directory() / "conversations" / "starters.json"
 LEVELS = ("simple", "deep")
 MAX_CHARS = 120
 _YEAR = re.compile(r"\b(?:19|20)[0-9]{2}\b")

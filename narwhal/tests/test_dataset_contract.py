@@ -1,5 +1,3 @@
-"""Checks narwhal's Influx queries against protocol/json-schema/datasets.json."""
-
 import json
 import re
 from pathlib import Path
@@ -8,7 +6,7 @@ import pytest
 
 from narwhal.sources.influx.market_data import drawdown, index_data, members, vix, volume
 
-DATASETS = Path(__file__).resolve().parents[2] / "protocol" / "json-schema" / "datasets.json"
+DATASETS = Path(__file__).resolve().parents[2] / "protocol" / "datasets" / "datasets.json"
 
 # The training data queries read narwhal's own output and are left out.
 QUERIES = {

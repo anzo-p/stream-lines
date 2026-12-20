@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import schema from '../../../protocol/json-schema/conversation.v1.schema.json';
+import schema from '../../../protocol/conversations/conversation.v1.schema.json';
 import {
 	askBedrockConverseStreamChat,
 	type ChatTurn,

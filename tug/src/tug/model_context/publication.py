@@ -8,7 +8,7 @@ from .partitions import Partitions, parse_iso_date
 
 
 class CatalogMismatch(Exception):
-    """Glue disagrees with protocol/json-schema, so Tug cannot trust its tables."""
+    """Glue disagrees with protocol/datasets, so Tug cannot trust its tables."""
 
 
 def published_partitions(

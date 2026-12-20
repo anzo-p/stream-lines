@@ -194,7 +194,7 @@ class MarketDataRepository(
         influxDBAsyncWriter.flush()
     }
 
-    // VIX is not yet described in protocol/json-schema, so its point is written by hand.
+    // VIX is not yet described in protocol/datasets, so its point is written by hand.
     private fun Vix.toPoint(): Point =
         Point
             .measurement(Vix.MEASUREMENT)

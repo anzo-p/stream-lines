@@ -1,4 +1,4 @@
-import pool from '../../../protocol/starters.json';
+import pool from '../../../protocol/conversations/starters.json';
 
 type Level = { wanted: number; starters: string[] };
 type Section = { simple: Level; deep: Level };

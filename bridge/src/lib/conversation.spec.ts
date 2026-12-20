@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import conversation from '../../../protocol/json-schema/conversation.json';
+import conversation from '../../../protocol/conversations/settings.json';
 import { answerPatienceMs, modelName, tugModels } from './conversation.ts';
 
 describe('tugModels', () => {

@@ -1,4 +1,4 @@
-"""Fill protocol/starters.json up to the numbers wanted: python -m starters fill"""
+"""Fill protocol/conversations/starters.json up to the numbers wanted: python -m starters fill"""
 
 import argparse
 from datetime import datetime, timezone
@@ -40,7 +40,7 @@ def main() -> None:
     )
     data = describe_data(
         describe_tables(catalog, published_partitions(catalog, glue_tables)),
-        companies((protocol_directory().parent / "companies.yaml").read_text(encoding="utf-8")),
+        companies((protocol_directory() / "companies.yaml").read_text(encoding="utf-8")),
         datetime.now(timezone.utc).date(),
     )
     writer = StarterWriter(boto3.client("bedrock-runtime"), models[options.model], data)

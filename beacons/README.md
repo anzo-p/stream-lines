@@ -27,7 +27,7 @@ First fetches what is missing, then what was fetched longest ago. Free tier give
 
 ## The schema decides
 
-Fields and tables come from [protocol/json-schema](../protocol/json-schema). Beacons refuses to start if it does not match. To add a statement:
+Fields and tables come from [protocol/datasets](../protocol/datasets). Beacons refuses to start if it does not match. To add a statement:
 
 1. Add its schema
 2. Describe its table in `datasets.json`, owned by `beacons`

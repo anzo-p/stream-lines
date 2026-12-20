@@ -21,7 +21,7 @@ Deploying StreamLines-Experience uploads `build/`: see [Infra](../infra/readme.m
 
 ## Starters
 
-The starters on the first page come from [protocol/starters.json](../protocol/starters.json). To change them, see [Tug's starters](../tug/starters/readme.md).
+The starters on the first page come from [protocol/conversations/starters.json](../protocol/conversations/starters.json). To change them, see [Tug's starters](../tug/starters/readme.md).
 
 ## Check
 

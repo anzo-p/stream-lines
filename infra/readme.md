@@ -19,7 +19,7 @@ Data lives outside the stacks: on the InfluxDB drive, in S3 and in DynamoDB. It 
 
 ## Deploy
 
-Infra and the images must come from the same commit, because they share settings and `protocol/json-schema/conversation.json`.
+Infra and the images must come from the same commit, because they share settings and `protocol/conversations/settings.json`.
 
 ### Find the image for each service
 

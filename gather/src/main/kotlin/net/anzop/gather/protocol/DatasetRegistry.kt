@@ -86,9 +86,9 @@ data class DatasetBinding(
     val mapping: InfluxMapping,
 )
 
-/** Reads the shared dataset registry from the classpath (protocol/json-schema, copied in at build time). */
+/** Reads the shared dataset registry from the classpath (protocol/datasets, copied in at build time). */
 object DatasetRegistry {
-    private const val DIRECTORY = "/protocol/json-schema"
+    private const val DIRECTORY = "/protocol/datasets"
     private val mapper = jacksonObjectMapper()
 
     private val bindings: Map<String, DatasetBinding> by lazy { load() }
