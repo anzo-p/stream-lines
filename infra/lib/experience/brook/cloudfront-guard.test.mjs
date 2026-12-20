@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-const code = readFileSync(new URL('./edge-guard.js', import.meta.url), 'utf8');
+const code = readFileSync(new URL('./cloudfront-guard.js', import.meta.url), 'utf8');
 const handler = new Function(`${code}\nreturn handler;`)();
 const token = 'Bearer aaa.bbb.ccc';
 const bodyHash = { value: 'a'.repeat(64) };

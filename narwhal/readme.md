@@ -81,8 +81,8 @@ To start a job at once, here the prediction:
 ```bash
 export AWS_DEFAULT_REGION=eu-north-1
 CLUSTER="$(aws ecs list-clusters --query "clusterArns[?contains(@, 'StreamLines')] | [0]" --output text)"
-SUBNET="$(aws ec2 describe-route-tables --filters Name=route.nat-gateway-id,Values='nat-*' \
-  --query 'RouteTables[0].Associations[0].SubnetId' --output text)"
+SUBNET="$(aws ec2 describe-subnets --filters Name=tag:aws-cdk:subnet-name,Values=private \
+  --query 'Subnets[0].SubnetId' --output text)"
 GROUP="$(aws ec2 describe-security-groups --filters Name=group-name,Values='*Narwhal*' \
   --query 'SecurityGroups[0].GroupId' --output text)"
 

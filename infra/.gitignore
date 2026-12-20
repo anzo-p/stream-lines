@@ -1,7 +1,7 @@
 *.js
 !jest.config.js
-!lib/experience/bridge-routes.js
-!lib/experience/brook/edge-guard.js
+!lib/experience/bridge/cloudfront-routes.js
+!lib/experience/brook/cloudfront-guard.js
 *.d.ts
 node_modules
 

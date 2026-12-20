@@ -6,7 +6,7 @@ import { Construct } from 'constructs';
 import { LakeStack } from '../lake/main-stack';
 import { BrookSettings, TugSettings } from '../settings';
 import { addAuth } from './auth';
-import { addBridge } from './bridge';
+import { addBridge } from './bridge/bridge';
 import { addBrook } from './brook/brook';
 import { EdgeStack } from './edge-stack';
 import { Tug } from './tug';

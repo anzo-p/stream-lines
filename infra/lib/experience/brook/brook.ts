@@ -17,13 +17,13 @@ const functionTimeout = cdk.Duration.seconds(patienceSeconds('brookLambda'));
 const maxConcurrentRequestsForAllUsers = 20;
 const viewerTokenHeader = 'x-viewer-authorization';
 
-const edgeGuardFile = join(__dirname, 'edge-guard.js');
+const cloudfrontGuardFile = join(__dirname, 'cloudfront-guard.js');
 const viewerTokenHeaderPlaceholder = 'VIEWER_TOKEN_HEADER';
 
-function edgeGuardCode(): string {
-  const code = readFileSync(edgeGuardFile, 'utf8');
+function cloudfrontGuardCode(): string {
+  const code = readFileSync(cloudfrontGuardFile, 'utf8');
   if (!code.includes(viewerTokenHeaderPlaceholder))
-    throw new Error(`${edgeGuardFile} must pass the token on in the ${viewerTokenHeaderPlaceholder} header`);
+    throw new Error(`${cloudfrontGuardFile} must pass the token on in the ${viewerTokenHeaderPlaceholder} header`);
   return code.split(viewerTokenHeaderPlaceholder).join(viewerTokenHeader);
 }
 
@@ -108,7 +108,7 @@ export function addBrook(stack: cdk.Stack, { tokens }: BrookProps): cloudfront.B
       {
         eventType: cloudfront.FunctionEventType.VIEWER_REQUEST,
         function: new cloudfront.Function(stack, 'RefuseWithoutToken', {
-          code: cloudfront.FunctionCode.fromInline(edgeGuardCode()),
+          code: cloudfront.FunctionCode.fromInline(cloudfrontGuardCode()),
           comment: 'Refuses calls to Brook without a bearer token or a body hash, and passes the token on',
           runtime: cloudfront.FunctionRuntime.JS_2_0
         })
