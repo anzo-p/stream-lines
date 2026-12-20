@@ -8,3 +8,8 @@ updates:
     groups:
       minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      # Until typescript-eslint accepts TypeScript 7. To see what it accepts:
+      # npm view typescript-eslint peerDependencies.typescript
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
