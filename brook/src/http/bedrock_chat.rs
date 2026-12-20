@@ -15,7 +15,7 @@ use crate::{
         dynamodb::ConversationStore,
     },
     config::CONVERSATION_SETTINGS,
-    conversation::SaveTo,
+    conversation::AnswerIds,
 };
 
 use super::{error_response::HttpError, replies::Replies};
@@ -31,8 +31,8 @@ pub(super) fn router(chat: BedrockChat, store: Option<ConversationStore>) -> Rou
 struct ChatRequest {
     messages: Vec<ChatMessage>,
     stream: Option<bool>,
-    #[serde(rename = "saveTo")]
-    save_to: Option<SaveTo>,
+    #[serde(rename = "answerIds")]
+    answer_ids: Option<AnswerIds>,
 }
 
 async fn reply(
@@ -50,8 +50,8 @@ async fn reply(
         .await
         .map_err(AppError::from)?;
     let recorder = store
-        .zip(request.save_to)
-        .map(|(store, save_to)| AnswerRecorder::new(store, user, save_to));
+        .zip(request.answer_ids)
+        .map(|(store, answer_ids)| AnswerRecorder::new(store, user, answer_ids));
     Replies::Chat(stream)
         .respond(stream_response, recorder)
         .await
@@ -100,6 +100,14 @@ fn validate_messages(messages: &[ChatMessage]) -> Result<(), AppError> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn reads_the_question_of_the_protocol() {
+        let question: ChatRequest =
+            serde_json::from_value(crate::brook_api::example("ChatQuestion")).unwrap();
+        assert!(validate_messages(&question.messages).is_ok());
+        assert!(question.answer_ids.is_some());
+    }
 
     #[test]
     fn accepts_the_supported_roles_and_rejects_other_message_shapes() {

@@ -64,9 +64,9 @@ Users' conversations are saved in DynamoDB, when `BROOK_CONVERSATIONS_TABLE` nam
 | `PUT /v1/conversations/<id>` | Saves one. 409 `conversation_outdated` if it has changed since you read it |
 | `DELETE /v1/conversations/<id>` | Deletes one |
 
-With `saveTo` in the body of a question, Brook adds the answer to a saved conversation before it sends `done`, even if the caller has left.
+With `answerIds` in the body of a question, Brook adds the answer to a saved conversation before it sends `done`, even if the caller has left.
 
-Their shape, and that of `saveTo`, is in [conversation.v1.schema.json](../protocol/conversations/conversation.v1.schema.json).
+Every call, with what it takes and returns, is in [brook-api.v1.json](../protocol/conversations/brook-api.v1.json), in the OpenAPI format. The tests of Brook, Bridge and the CloudFront guard check them against it.
 
 The chat's model, the longest prompt, chat question and chat, are in [settings.json](../protocol/conversations/settings.json), which Bridge, Brook and Tug all read. Bridge leaves out a chat's oldest turns to fit.
 

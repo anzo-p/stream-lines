@@ -62,7 +62,7 @@ pub(crate) struct MessageFailure {
 /// Where Brook saves the answer to a question.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct SaveTo {
+pub(crate) struct AnswerIds {
     pub(crate) conversation_id: Uuid,
     pub(crate) question_id: Uuid,
     pub(crate) answer_id: Uuid,
@@ -199,17 +199,12 @@ impl Conversation {
 pub(crate) mod tests {
     use serde_json::{Value, json};
 
+    use crate::brook_api;
+
     use super::*;
 
-    pub(crate) fn schema() -> Value {
-        serde_json::from_str(include_str!(
-            "../../protocol/conversations/conversation.v1.schema.json"
-        ))
-        .unwrap()
-    }
-
     pub(crate) fn example() -> Value {
-        schema()["examples"][0].clone()
+        brook_api::example("Conversation")
     }
 
     fn check(conversation: Value) -> Result<(), String> {
@@ -228,14 +223,16 @@ pub(crate) mod tests {
 
     #[test]
     fn requires_the_fields_that_the_protocol_requires() {
-        let schema = schema();
-        for field in schema["required"].as_array().unwrap() {
+        for field in brook_api::schema("Conversation")["required"]
+            .as_array()
+            .unwrap()
+        {
             let mut conversation = example();
             let fields = conversation.as_object_mut().unwrap();
             fields.remove(field.as_str().unwrap()).unwrap();
             assert!(check(conversation).is_err(), "{field}");
         }
-        for field in schema["$defs"]["message"]["required"].as_array().unwrap() {
+        for field in brook_api::schema("Message")["required"].as_array().unwrap() {
             let mut conversation = example();
             let message = conversation["messages"][0].as_object_mut().unwrap();
             message.remove(field.as_str().unwrap()).unwrap();
@@ -249,7 +246,8 @@ pub(crate) mod tests {
         let summary = serde_json::to_value(conversation.into_summary()).unwrap();
         let mut fields: Vec<_> = summary.as_object().unwrap().keys().cloned().collect();
         let mut required: Vec<String> =
-            serde_json::from_value(schema()["$defs"]["summary"]["required"].clone()).unwrap();
+            serde_json::from_value(brook_api::schema("ConversationSummary")["required"].take())
+                .unwrap();
         fields.sort();
         required.sort();
         assert_eq!(fields, required);
@@ -278,8 +276,8 @@ pub(crate) mod tests {
 
     #[test]
     fn adds_an_answer_only_where_one_is_missing_or_failed() {
-        let save_to: SaveTo =
-            serde_json::from_value(schema()["$defs"]["saveTo"]["examples"][0].clone()).unwrap();
+        let answer_ids: AnswerIds =
+            serde_json::from_value(brook_api::example("AnswerIds")).unwrap();
         let answered_with = |answer: Option<Value>| -> Conversation {
             let mut conversation = example();
             let messages = conversation["messages"].as_array_mut().unwrap();
@@ -293,32 +291,32 @@ pub(crate) mod tests {
             serde_json::from_value(conversation).unwrap()
         };
         let failure = |code: &str| json!({"code": code, "message": "detail"});
-        let mut answer = Answer::new(save_to.answer_id);
+        let mut answer = Answer::new(answer_ids.answer_id);
         answer.text = "Saved by Brook".into();
 
         for old in [None, Some(failure("network"))] {
             let mut conversation = answered_with(old);
-            let added = conversation.add_answer(save_to.question_id, answer.clone());
+            let added = conversation.add_answer(answer_ids.question_id, answer.clone());
             assert_eq!(added, AddedAnswer::Added);
             assert_eq!(conversation.validate(), Ok(()));
             assert_eq!(conversation.messages.len(), 4);
             assert_eq!(conversation.messages[3].text, "Saved by Brook");
-            assert_eq!(conversation.shown_message_id, save_to.answer_id);
+            assert_eq!(conversation.shown_message_id, answer_ids.answer_id);
         }
 
         let mut stopped = answered_with(Some(failure(STOPPED_BY_USER)));
         assert_eq!(
-            stopped.add_answer(save_to.question_id, answer.clone()),
+            stopped.add_answer(answer_ids.question_id, answer.clone()),
             AddedAnswer::AlreadyAnswered
         );
         let mut other = answered_with(None);
         assert_eq!(
-            other.add_answer(save_to.conversation_id, answer.clone()),
+            other.add_answer(answer_ids.conversation_id, answer.clone()),
             AddedAnswer::NoQuestion
         );
         answer.text = "x".repeat(CONVERSATION_SETTINGS.saved_conversation.max_bytes);
         assert_eq!(
-            other.add_answer(save_to.question_id, answer),
+            other.add_answer(answer_ids.question_id, answer),
             AddedAnswer::TooLong
         );
     }

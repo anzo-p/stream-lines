@@ -1,0 +1,414 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Brook API",
+    "version": "1",
+    "description": "The calls that Bridge makes to Brook, and what Brook replies. Each user reaches only their own conversations, as Brook takes the user from the access token."
+  },
+  "security": [{ "accessToken": [] }],
+  "paths": {
+    "/v1/chat": {
+      "post": {
+        "summary": "Ask the chat model",
+        "parameters": [{ "$ref": "#/components/parameters/BodyHash" }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ChatQuestion" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "The answer.",
+            "content": {
+              "text/event-stream": { "schema": { "$ref": "./reply-events.v1.schema.json" } },
+              "application/json": { "schema": { "$ref": "./reply-events.v1.schema.json#/$defs/reply" } }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "default": { "$ref": "#/components/responses/Refused" }
+        }
+      }
+    },
+    "/v1/market-data/chat": {
+      "post": {
+        "summary": "Ask Tug about market data",
+        "parameters": [{ "$ref": "#/components/parameters/BodyHash" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/MarketDataQuestion" } }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The answer.",
+            "content": {
+              "text/event-stream": { "schema": { "$ref": "./reply-events.v1.schema.json" } },
+              "application/json": { "schema": { "$ref": "./reply-events.v1.schema.json#/$defs/reply" } }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "default": { "$ref": "#/components/responses/Refused" }
+        }
+      }
+    },
+    "/v1/conversations": {
+      "get": {
+        "summary": "List the saved conversations",
+        "responses": {
+          "200": {
+            "description": "The conversations, newest first, without their messages.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ConversationList" } }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "default": { "$ref": "#/components/responses/Refused" }
+        }
+      }
+    },
+    "/v1/conversations/{id}": {
+      "parameters": [
+        { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+      ],
+      "get": {
+        "summary": "Read a conversation",
+        "responses": {
+          "200": {
+            "description": "The whole conversation.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Conversation" } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": {
+            "description": "`conversation_not_found`: never saved, deleted or expired.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } }
+          },
+          "default": { "$ref": "#/components/responses/Refused" }
+        }
+      },
+      "put": {
+        "summary": "Save a conversation",
+        "parameters": [{ "$ref": "#/components/parameters/BodyHash" }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Conversation" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved. The version to send with the next save.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SavedVersion" } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": {
+            "description": "`conversation_not_found`: never saved, deleted or expired.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } }
+          },
+          "409": {
+            "description": "`conversation_outdated`: Brook has a newer version. Read it, and save again with its version.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } }
+          },
+          "413": {
+            "description": "`conversation_too_long`: over `savedConversation.maxBytes` in settings.json.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } }
+          },
+          "default": { "$ref": "#/components/responses/Refused" }
+        }
+      },
+      "delete": {
+        "summary": "Delete a conversation",
+        "responses": {
+          "204": { "description": "Deleted, or it was not there." },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "default": { "$ref": "#/components/responses/Refused" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "accessToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "The access token from signing in to Bridge. Without it, Brook replies 401 `unauthorized`."
+      }
+    },
+    "parameters": {
+      "BodyHash": {
+        "name": "x-amz-content-sha256",
+        "in": "header",
+        "required": true,
+        "description": "The SHA-256 of the body, as hex. CloudFront needs it to sign the call, and refuses a call without it.",
+        "schema": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "responses": {
+      "Unauthorized": {
+        "description": "`unauthorized`: the access token is missing, wrong or expired.",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } }
+      },
+      "Refused": {
+        "description": "Any other failure, with its code. The firewall and CloudFront can also refuse a call, without JSON.",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } }
+      }
+    },
+    "schemas": {
+      "Conversation": {
+        "description": "One conversation, as Bridge and Brook send it to each other. The messages form a tree: each names the message before it as its parent. An edited question or a retried one is a new message with the same parent as the original, so every version stays. The conversation on screen is the shown message and its parents, up to the first question.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Made by Bridge, and part of the conversation's address."
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Goes up by one at each save. Bridge sends the version it last got from Brook, or 0 for a new conversation, and Brook refuses to save over a newer one."
+          },
+          "title": { "type": "string", "minLength": 1 },
+          "mode": { "enum": ["chat", "market-data"] },
+          "tugModel": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The model chosen for market-data questions, as named in conversations/settings.json. Left out for the default."
+          },
+          "updatedAt": { "type": "string", "format": "date-time" },
+          "shownMessageId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The last message on screen."
+          },
+          "messages": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "$ref": "#/components/schemas/Message" },
+            "description": "Every message of every version. A parent comes before its replies. Questions and answers alternate."
+          }
+        },
+        "required": ["id", "version", "title", "mode", "updatedAt", "shownMessageId", "messages"],
+        "additionalProperties": false,
+        "examples": [
+          {
+            "id": "0b9f6a52-7c1e-4d38-8a44-5e2f9d1c7b10",
+            "version": 2,
+            "title": "How did Apple do in October?",
+            "mode": "market-data",
+            "tugModel": "nova",
+            "updatedAt": "2026-12-20T12:30:00Z",
+            "shownMessageId": "4d7e2b91-6a3c-4f05-9b28-c1e8f7a60d44",
+            "messages": [
+              {
+                "id": "1a5c8e30-2f4b-4b96-8d17-a9b3c6d2e011",
+                "parentId": null,
+                "role": "user",
+                "text": "How did Apple do in October?"
+              },
+              {
+                "id": "2b6d9f41-3a5c-4ca7-9e28-bac4d7e3f122",
+                "parentId": "1a5c8e30-2f4b-4b96-8d17-a9b3c6d2e011",
+                "role": "assistant",
+                "text": "",
+                "failure": { "code": "busy", "message": "Tug is busy" }
+              },
+              {
+                "id": "3c6f1a80-5b2d-4e94-8a17-d0f9e6b5c333",
+                "parentId": null,
+                "role": "user",
+                "text": "How did Apple do in November?"
+              },
+              {
+                "id": "4d7e2b91-6a3c-4f05-9b28-c1e8f7a60d44",
+                "parentId": "3c6f1a80-5b2d-4e94-8a17-d0f9e6b5c333",
+                "role": "assistant",
+                "text": "Apple's shares rose **4.2%** in November 2026.",
+                "progress": ["Running query 1"]
+              }
+            ]
+          }
+        ]
+      },
+      "Message": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "parentId": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "The message before this one. Null for a first question."
+          },
+          "role": { "enum": ["user", "assistant"] },
+          "text": {
+            "type": "string",
+            "description": "The question, or the answer in Markdown. Empty when an answer failed before it began."
+          },
+          "progress": {
+            "description": "The status lines shown while the answer was worked on.",
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "failure": { "$ref": "#/components/schemas/Failure" }
+        },
+        "required": ["id", "parentId", "role", "text"],
+        "additionalProperties": false
+      },
+      "Failure": {
+        "description": "What went wrong: why an answer is missing or cut short, or why Brook refused a call.",
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^[a-z]+(_[a-z]+)*$",
+            "description": "What failed, for code to act on."
+          },
+          "message": { "type": "string", "minLength": 1, "description": "What failed, for people to read." }
+        },
+        "required": ["code", "message"],
+        "additionalProperties": false
+      },
+      "ConversationList": {
+        "description": "A user's conversations, newest first.",
+        "type": "object",
+        "properties": {
+          "conversations": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ConversationSummary" }
+          }
+        },
+        "required": ["conversations"],
+        "additionalProperties": false,
+        "examples": [
+          {
+            "conversations": [
+              {
+                "id": "0b9f6a52-7c1e-4d38-8a44-5e2f9d1c7b10",
+                "version": 2,
+                "title": "How did Apple do in October?",
+                "mode": "market-data",
+                "updatedAt": "2026-12-20T12:30:00Z"
+              }
+            ]
+          }
+        ]
+      },
+      "ConversationSummary": {
+        "description": "A conversation without its messages.",
+        "type": "object",
+        "properties": {
+          "id": { "$ref": "#/components/schemas/Conversation/properties/id" },
+          "version": { "$ref": "#/components/schemas/Conversation/properties/version" },
+          "title": { "$ref": "#/components/schemas/Conversation/properties/title" },
+          "mode": { "$ref": "#/components/schemas/Conversation/properties/mode" },
+          "updatedAt": { "$ref": "#/components/schemas/Conversation/properties/updatedAt" }
+        },
+        "required": ["id", "version", "title", "mode", "updatedAt"],
+        "additionalProperties": false
+      },
+      "SavedVersion": {
+        "description": "Brook's reply to a save: the version to send with the next one.",
+        "type": "object",
+        "properties": { "version": { "$ref": "#/components/schemas/Conversation/properties/version" } },
+        "required": ["version"],
+        "additionalProperties": false,
+        "examples": [{ "version": 3 }]
+      },
+      "ChatQuestion": {
+        "description": "A question to the chat model, with the turns before it.",
+        "type": "object",
+        "properties": {
+          "messages": {
+            "type": "array",
+            "minItems": 1,
+            "description": "User and assistant take turns, and the user is first and last. The limits are under `chat` in settings.json.",
+            "items": { "$ref": "#/components/schemas/ChatTurn" }
+          },
+          "stream": {
+            "type": "boolean",
+            "default": true,
+            "description": "False gives the whole answer at once, as one JSON object."
+          },
+          "answerIds": { "$ref": "#/components/schemas/AnswerIds" }
+        },
+        "required": ["messages"],
+        "additionalProperties": false,
+        "examples": [
+          {
+            "messages": [{ "role": "user", "content": "What is a stock index?" }],
+            "stream": true,
+            "answerIds": {
+              "conversationId": "0b9f6a52-7c1e-4d38-8a44-5e2f9d1c7b10",
+              "questionId": "3c6f1a80-5b2d-4e94-8a17-d0f9e6b5c333",
+              "answerId": "4d7e2b91-6a3c-4f05-9b28-c1e8f7a60d44"
+            }
+          }
+        ]
+      },
+      "ChatTurn": {
+        "type": "object",
+        "properties": {
+          "role": { "enum": ["user", "assistant"] },
+          "content": { "type": "string", "minLength": 1 }
+        },
+        "required": ["role", "content"],
+        "additionalProperties": false
+      },
+      "MarketDataQuestion": {
+        "description": "A question to Tug, the market data agent.",
+        "type": "object",
+        "properties": {
+          "prompt": {
+            "type": "string",
+            "minLength": 1,
+            "description": "At most `maxPromptChars` in settings.json."
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The model to use, as named under `tugModels` in settings.json. Left out for the default."
+          },
+          "stream": {
+            "type": "boolean",
+            "default": true,
+            "description": "False gives the whole answer at once, as one JSON object."
+          },
+          "answerIds": { "$ref": "#/components/schemas/AnswerIds" }
+        },
+        "required": ["prompt"],
+        "additionalProperties": false,
+        "examples": [
+          {
+            "prompt": "How did Apple do in November?",
+            "model": "nova",
+            "stream": true,
+            "answerIds": {
+              "conversationId": "0b9f6a52-7c1e-4d38-8a44-5e2f9d1c7b10",
+              "questionId": "3c6f1a80-5b2d-4e94-8a17-d0f9e6b5c333",
+              "answerId": "4d7e2b91-6a3c-4f05-9b28-c1e8f7a60d44"
+            }
+          }
+        ]
+      },
+      "AnswerIds": {
+        "description": "Identifies the answer to a question, before there is one. When a question carries these IDs, Brook saves the answer under them once it has all of it, even if Bridge has left. Bridge saves the question itself. Brook adds nothing to a question that already has an answer, or one with the failure `stopped`.",
+        "type": "object",
+        "properties": {
+          "conversationId": { "$ref": "#/components/schemas/Conversation/properties/id" },
+          "questionId": { "type": "string", "format": "uuid" },
+          "answerId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Made by Bridge, for the answer's message."
+          }
+        },
+        "required": ["conversationId", "questionId", "answerId"],
+        "additionalProperties": false,
+        "examples": [
+          {
+            "conversationId": "0b9f6a52-7c1e-4d38-8a44-5e2f9d1c7b10",
+            "questionId": "3c6f1a80-5b2d-4e94-8a17-d0f9e6b5c333",
+            "answerId": "4d7e2b91-6a3c-4f05-9b28-c1e8f7a60d44"
+          }
+        ]
+      }
+    }
+  }
+}

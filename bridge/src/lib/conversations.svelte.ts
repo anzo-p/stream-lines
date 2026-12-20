@@ -187,7 +187,7 @@ class Conversations {
 		this.#isAnswering = true;
 		conversation.updatedAt = Date.now();
 		this.#changed(conversation);
-		const saveTo = {
+		const answerIds = {
 			conversationId: conversation.id,
 			questionId: asked.id,
 			answerId: reply.id
@@ -201,11 +201,11 @@ class Conversations {
 				conversation.mode === 'chat'
 					? askBedrockConverseStreamChat(
 							[...recentTurns(history, prompt), { role: 'user', content: prompt }],
-							saveTo,
+							answerIds,
 							token,
 							controller.signal
 						)
-					: askMarketDataAgent(prompt, conversation.tugModel, saveTo, token, controller.signal);
+					: askMarketDataAgent(prompt, conversation.tugModel, answerIds, token, controller.signal);
 			for await (const update of updates) {
 				replyBegan = true;
 				if (update.kind === 'progress') reply.progress.push(update.message);
