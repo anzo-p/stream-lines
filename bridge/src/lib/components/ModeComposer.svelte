@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { ask, suggest } from '#lib/ask.ts';
-	import { conversations } from '#lib/conversations.svelte.ts';
+	import { conversations } from '#lib/conversations/store.svelte.ts';
 	import { modeDetails } from '#lib/modes.ts';
 	import Composer from './Composer.svelte';
 	import ModelPicker from './ModelPicker.svelte';

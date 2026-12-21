@@ -15,6 +15,6 @@ it('has the types of the protocol: after a change there, run npm run api-types',
 		fresh
 	]);
 	expect(readFileSync(fresh, 'utf8')).toBe(
-		readFileSync('src/lib/brook/conversations-api.ts', 'utf8')
+		readFileSync('src/lib/protocol/conversations-api.ts', 'utf8')
 	);
 });

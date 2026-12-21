@@ -1,6 +1,6 @@
-import { BrookError, suggestQuestions, type QuestionSuggestions } from './brook/client.ts';
-import { conversations } from './conversations.svelte.ts';
-import { freshAccessToken, session } from './session.svelte.ts';
+import { suggestQuestions, type QuestionSuggestions } from './brook/client.ts';
+import { conversations } from './conversations/store.svelte.ts';
+import { requireAccessToken, session } from './session/session.svelte.ts';
 
 export function ask(prompt: string): boolean {
 	if (!session.signedIn) {
@@ -12,8 +12,5 @@ export function ask(prompt: string): boolean {
 }
 
 export async function suggest(draft: string, signal: AbortSignal): Promise<QuestionSuggestions> {
-	const token = await freshAccessToken();
-	signal.throwIfAborted();
-	if (!token) throw new BrookError({ code: 'unauthorized', message: 'Sign in again' });
-	return suggestQuestions(draft, token, signal);
+	return suggestQuestions(draft, await requireAccessToken(signal), signal);
 }

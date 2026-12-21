@@ -1,9 +1,10 @@
 <script lang="ts">
 	import { clock } from '#lib/clock.svelte.ts';
-	import { maxPromptChars } from '#lib/conversation.ts';
-	import type { Message } from '#lib/message-tree.ts';
+	import { maxPromptChars } from '#lib/protocol/settings.ts';
+	import type { Message } from '#lib/conversations/message-tree.ts';
 	import { renderMarkdown } from '#lib/markdown.ts';
 	import { timeAgo } from '#lib/time-ago.ts';
+	import Icon from './Icon.svelte';
 
 	type Props = {
 		message: Message;
@@ -94,7 +95,7 @@
 			<button
 				type="submit"
 				disabled={!draft.trim() || busy}
-				class="rounded-full bg-zinc-900 px-3 py-1.5 text-white disabled:opacity-30 dark:bg-zinc-100 dark:text-zinc-900"
+				class="rounded-full bg-send px-3 py-1.5 text-white disabled:opacity-30"
 			>
 				Send
 			</button>
@@ -118,18 +119,7 @@
 			}}
 			class="{iconButton} md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100"
 		>
-			<svg
-				viewBox="0 0 24 24"
-				class="size-4"
-				fill="none"
-				stroke="currentColor"
-				stroke-width="2"
-				stroke-linecap="round"
-				stroke-linejoin="round"
-				aria-hidden="true"
-			>
-				<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4ZM13.5 6.5l4 4" />
-			</svg>
+			<Icon name="edit" />
 		</button>
 	</div>
 {:else}
@@ -190,18 +180,7 @@
 						onclick={() => onbranch(shownBranchIndex - 1)}
 						class={iconButton}
 					>
-						<svg
-							viewBox="0 0 24 24"
-							class="size-4"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="2"
-							stroke-linecap="round"
-							stroke-linejoin="round"
-							aria-hidden="true"
-						>
-							<path d="m15 18-6-6 6-6" />
-						</svg>
+						<Icon name="previous" />
 					</button>
 					<span class="tabular-nums">{shownBranchIndex + 1} / {branchCount}</span>
 					<button
@@ -212,18 +191,7 @@
 						onclick={() => onbranch(shownBranchIndex + 1)}
 						class={iconButton}
 					>
-						<svg
-							viewBox="0 0 24 24"
-							class="size-4"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="2"
-							stroke-linecap="round"
-							stroke-linejoin="round"
-							aria-hidden="true"
-						>
-							<path d="m9 18 6-6-6-6" />
-						</svg>
+						<Icon name="next" />
 					</button>
 				{/if}
 				<button
@@ -234,18 +202,7 @@
 					onclick={onretry}
 					class={iconButton}
 				>
-					<svg
-						viewBox="0 0 24 24"
-						class="size-4"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="2"
-						stroke-linecap="round"
-						stroke-linejoin="round"
-						aria-hidden="true"
-					>
-						<path d="M20 12a8 8 0 1 1-8-8c2.2 0 4.3.9 5.9 2.4L20 8.5M20 4v4.5h-4.5" />
-					</svg>
+					<Icon name="retry" />
 				</button>
 				{#if message.answeredAt !== null}
 					{@const answeredAt = new Date(message.answeredAt)}

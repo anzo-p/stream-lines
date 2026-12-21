@@ -1,4 +1,4 @@
-import conversation from '../../../protocol/conversations/settings.json';
+import conversation from '../../../../protocol/conversations/settings.json';
 
 export const answerPatienceMs = patienceSeconds('brookLambda') * 1000;
 

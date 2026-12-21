@@ -2,9 +2,9 @@ import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import replyStream from '../../../../protocol/conversations/reply-stream.v1.schema.json';
 import conversationsApi from '../../../../protocol/conversations/conversations-api.v1.json';
-import { streamKeepaliveMs } from '../conversation.ts';
+import { streamKeepaliveMs } from '../protocol/settings.ts';
 import { askLanguageModel, askEquityResearchAgent, BrookError } from './client.ts';
-import { streamOf } from './test-fixtures.ts';
+import { streamOf } from '../testing/stream-of.ts';
 
 type ReplyStreamEvent = { event: string; data: Record<string, unknown> };
 

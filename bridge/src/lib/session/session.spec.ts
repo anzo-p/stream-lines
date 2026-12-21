@@ -101,4 +101,13 @@ describe('refreshing', () => {
 		expect(await freshAccessToken()).toBe('');
 		expect(fetch).not.toHaveBeenCalled();
 	});
+
+	it('fails a call that needs a token when signed out, or when the call was stopped', async () => {
+		const { requireAccessToken } = await freshModule();
+		const stopped = new AbortController();
+		stopped.abort();
+
+		await expect(requireAccessToken(new AbortController().signal)).rejects.toThrow('Sign in again');
+		await expect(requireAccessToken(stopped.signal)).rejects.toThrow(stopped.signal.reason);
+	});
 });

@@ -1,9 +1,10 @@
 <script lang="ts">
+	import Icon from '#lib/components/Icon.svelte';
 	import ModeComposer from '#lib/components/ModeComposer.svelte';
 	import { ask } from '#lib/ask.ts';
-	import { conversations } from '#lib/conversations.svelte.ts';
+	import { conversations } from '#lib/conversations/store.svelte.ts';
 	import { modeDetails } from '#lib/modes.ts';
-	import { session, signIn } from '#lib/session.svelte.ts';
+	import { session, signIn } from '#lib/session/session.svelte.ts';
 	import { pickOneStarterPerLevel, pickOneStarterPerSection } from '#lib/starters.ts';
 
 	const pickStarters = (shown: string[] = []) =>
@@ -56,19 +57,7 @@
 					title="Other starters"
 					class="rounded-full p-2 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
 				>
-					<svg
-						viewBox="0 0 24 24"
-						class="size-4"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="2"
-					>
-						<path
-							d="M20 12a8 8 0 1 1-2.34-5.66M20 4v4h-4"
-							stroke-linecap="round"
-							stroke-linejoin="round"
-						/>
-					</svg>
+					<Icon name="refresh" />
 				</button>
 			</div>
 			<ul class="flex flex-wrap justify-center gap-2">

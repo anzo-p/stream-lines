@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { conversations } from '#lib/conversations.svelte.ts';
+	import { conversations } from '#lib/conversations/store.svelte.ts';
+	import Icon from './Icon.svelte';
 	import { resolve } from '$app/paths';
 
 	let { onpick, account }: { onpick: () => void; account: Snippet } = $props();
@@ -13,9 +14,7 @@
 		onclick={onpick}
 		class="flex items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium hover:bg-zinc-200 dark:hover:bg-zinc-800"
 	>
-		<svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2">
-			<path d="M12 5v14M5 12h14" stroke-linecap="round" />
-		</svg>
+		<Icon name="plus" />
 		New conversation
 	</a>
 
@@ -36,15 +35,7 @@
 					aria-label="Delete {conversation.title}"
 					class="absolute top-1/2 right-1 hidden -translate-y-1/2 rounded p-1 text-zinc-500 group-hover:block hover:text-red-600 focus:block"
 				>
-					<svg
-						viewBox="0 0 24 24"
-						class="size-4"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="2"
-					>
-						<path d="M6 6l12 12M18 6L6 18" stroke-linecap="round" />
-					</svg>
+					<Icon name="close" />
 				</button>
 			</li>
 		{/each}

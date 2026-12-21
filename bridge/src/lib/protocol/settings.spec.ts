@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import conversation from '../../../protocol/conversations/settings.json';
+import conversation from '../../../../protocol/conversations/settings.json';
 import {
 	answerPatienceMs,
 	isSuggestActionablePhrase,
 	modelName,
 	equityResearchModels
-} from './conversation.ts';
+} from './settings.ts';
 
 describe('equityResearchModels', () => {
 	it('offers only the models in use, the default among them', () => {
@@ -19,7 +19,7 @@ describe('equityResearchModels', () => {
 	});
 });
 
-describe('canSuggestFor', () => {
+describe('isSuggestActionablePhrase', () => {
 	it('needs the words that the settings ask for', () => {
 		const words = Array.from(
 			{ length: conversation.questionHelper.minDraftWords },

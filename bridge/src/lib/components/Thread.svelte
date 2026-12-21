@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { conversations, type Conversation } from '#lib/conversations.svelte.ts';
-	import { branchesOf, pathTo, type Message } from '#lib/message-tree.ts';
+	import { conversations, type Conversation } from '#lib/conversations/store.svelte.ts';
+	import { branchesOf, pathTo, type Message } from '#lib/conversations/message-tree.ts';
 	import MessageView from './MessageView.svelte';
 
 	let { conversation }: { conversation: Conversation } = $props();

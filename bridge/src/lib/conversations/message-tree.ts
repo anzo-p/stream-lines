@@ -1,16 +1,13 @@
-import type { BrookFailure } from './brook/client.ts';
+import type { components } from '../protocol/conversations-api.ts';
+
+type Shapes = components['schemas'];
 
 export const stoppedByUser = 'stopped';
 
-export type Message = {
-	id: string;
-	parentId: string | null;
-	role: 'user' | 'assistant';
-	text: string;
+export type Message = Pick<Shapes['Message'], 'id' | 'parentId' | 'role' | 'text'> & {
 	progress: string[];
-	failure: BrookFailure | null;
+	failure: Shapes['Failure'] | null;
 	pending: boolean;
-	/** Milliseconds since 1970. Null for a question and for an answer still on its way. */
 	answeredAt: number | null;
 };
 
@@ -67,7 +64,6 @@ export function newestEndAfter(messages: Message[], start: Message): Message {
 	}
 }
 
-/** The question on screen, if it has no answer yet. */
 export function unansweredQuestion(messages: Message[], shownId: string): Message | undefined {
 	return messages.find(({ id, role }) => id === shownId && role === 'user');
 }
@@ -85,4 +81,19 @@ export function mergeMessages(theirs: Message[], ours: Message[]): Message[] {
 		}),
 		...ours.filter((message) => !theirIds.has(message.id))
 	];
+}
+
+export function withoutPending({
+	messages,
+	shownMessageId
+}: {
+	messages: Message[];
+	shownMessageId: string;
+}) {
+	const pending = messages.find((message) => message.pending);
+	return {
+		messages: messages.filter((message) => !message.pending),
+		shownMessageId:
+			pending?.id === shownMessageId ? (pending.parentId ?? shownMessageId) : shownMessageId
+	};
 }

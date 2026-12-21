@@ -1,6 +1,10 @@
 @import 'tailwindcss';
 @plugin '@tailwindcss/typography';
 
+@theme {
+	--color-send: oklch(55% 0.11 163);
+}
+
 /* SvelteKit hides its screen-reader announcer with a style attribute, which the page's policy refuses. */
 #svelte-announcer {
 	position: absolute;

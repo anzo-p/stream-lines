@@ -1,5 +1,5 @@
-import { streamKeepaliveMs } from '../conversation.ts';
-import type { components } from './conversations-api.ts';
+import { streamKeepaliveMs } from '../protocol/settings.ts';
+import type { components } from '../protocol/conversations-api.ts';
 import { readServerEvents, StreamSilent } from './sse.ts';
 
 type Shapes = components['schemas'];
