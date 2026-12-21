@@ -1,25 +1,25 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import conversationsApi from '../../../protocol/conversations/conversations-api.v1.json';
-import { askLanguageModel, type Turn, type ReplyUpdate, type AnswerIds } from './brook/client.ts';
-import {
-	messagesIn,
-	putConversation,
-	toSent,
-	type SentConversation
-} from './brook/conversations.ts';
-import { answerPatienceMs, languageModelLimits } from './conversation.ts';
-import type { Conversation } from './conversations.svelte.ts';
-import { completedTurns, recentTurns, storeFitting } from './conversations.svelte.ts';
+import conversationsApi from '../../../../protocol/conversations/conversations-api.v1.json';
+import { askLanguageModel, type Turn, type ReplyUpdate, type AnswerIds } from '../brook/client.ts';
+import { putConversation, type SentConversation } from '../brook/conversations.ts';
+import { answerPatienceMs } from '../protocol/settings.ts';
+import type { Conversation } from './store.svelte.ts';
+import { messagesIn, toSent } from './wire.ts';
 import { branchesOf, pathTo, type Message } from './message-tree.ts';
 
 const session = vi.hoisted(() => ({ userId: 'user', signedIn: true }));
-vi.mock('./session.svelte.ts', () => ({
+vi.mock('../session/session.svelte.ts', () => ({
 	freshAccessToken: () => Promise.resolve('token'),
 	refresh: vi.fn(),
+	requireAccessToken: async (signal: AbortSignal) => {
+		await Promise.resolve();
+		signal.throwIfAborted();
+		return 'token';
+	},
 	session
 }));
-vi.mock('./brook/client.ts', async (original) => ({
-	...(await original<typeof import('./brook/client.ts')>()),
+vi.mock('../brook/client.ts', async (original) => ({
+	...(await original<typeof import('../brook/client.ts')>()),
 	askLanguageModel: vi.fn((turns: Turn[]) => [
 		{ kind: 'text', text: `answer to ${turns.at(-1)?.content}` }
 	])
@@ -30,15 +30,15 @@ const brook = vi.hoisted(() => ({
 	failWith: null as string | null
 }));
 const kept = brook.kept as Map<string, SentConversation>;
-vi.mock('./brook/conversations.ts', async (original) => {
-	const { BrookError } = await import('./brook/client.ts');
-	const { expectToFit } = await import('./brook/api-contract.ts');
+vi.mock('../brook/conversations.ts', async (original) => {
+	const { BrookError } = await import('../brook/client.ts');
+	const { expectToFit } = await import('../testing/api-contract.ts');
 	const fail = (code: string) => Promise.reject(new BrookError({ code, message: code }));
 	const saved = brook.kept as Map<string, SentConversation>;
 	const reach = <T>(reply: () => T | Promise<T>) =>
 		brook.failWith ? fail(brook.failWith) : Promise.resolve(reply());
 	return {
-		...(await original<typeof import('./brook/conversations.ts')>()),
+		...(await original<typeof import('../brook/conversations.ts')>()),
 		listConversations: vi.fn(() => reach(() => structuredClone([...saved.values()]))),
 		getConversation: vi.fn((id: string) =>
 			reach(() =>
@@ -59,120 +59,6 @@ vi.mock('./brook/conversations.ts', async (original) => {
 	};
 });
 
-const message = (role: Message['role'], text: string, failed = false): Message => ({
-	id: text,
-	parentId: null,
-	role,
-	text,
-	progress: [],
-	failure: failed ? { code: 'x', message: 'x' } : null,
-	pending: false,
-	answeredAt: role === 'assistant' ? 0 : null
-});
-
-describe('completedTurns', () => {
-	it('leaves out questions whose answer failed, so the roles alternate', () => {
-		expect(
-			completedTurns([
-				message('user', 'one'),
-				message('assistant', 'answer one'),
-				message('user', 'two'),
-				message('assistant', '', true),
-				message('user', 'three'),
-				message('assistant', 'answer three')
-			])
-		).toEqual([
-			{ role: 'user', content: 'one' },
-			{ role: 'assistant', content: 'answer one' },
-			{ role: 'user', content: 'three' },
-			{ role: 'assistant', content: 'answer three' }
-		]);
-	});
-});
-
-const pair = (question: string, answer: string): Turn[] => [
-	{ role: 'user', content: question },
-	{ role: 'assistant', content: answer }
-];
-
-describe('recentTurns', () => {
-	it("leaves out the oldest turns past Brook's limit on characters", () => {
-		const half = languageModelLimits.maxChars / 2;
-		const turns = [
-			...pair('one', 'a'.repeat(half)),
-			...pair('two', 'b'.repeat(half)),
-			...pair('three', 'answer three')
-		];
-
-		expect(recentTurns(turns, 'four')).toEqual(turns.slice(2));
-	});
-
-	it("leaves out the oldest turns past Brook's limit on messages, with the question", () => {
-		const turns = Array.from({ length: languageModelLimits.maxMessages }, (_, i) =>
-			pair(`q${i}`, `a${i}`)
-		);
-		const pairsThatFit = Math.floor((languageModelLimits.maxMessages - 1) / 2);
-
-		expect(recentTurns(turns.flat(), 'next')).toEqual(turns.slice(-pairsThatFit).flat());
-	});
-});
-
-describe('storeFitting', () => {
-	const conversation = (id: string, updatedAt: number, needsSaving = false): Conversation => ({
-		id,
-		title: id,
-		mode: 'language-model',
-		messages: [message('user', id)],
-		shownMessageId: id,
-		updatedAt,
-		version: 1,
-		needsLoading: false,
-		needsSaving
-	});
-	const fitting = (
-		conversations: Conversation[],
-		openId: string,
-		fits: (kept: Conversation[]) => boolean
-	) => {
-		let stored: Conversation[] = [];
-		storeFitting(conversations, openId, (json) => {
-			const kept = JSON.parse(json) as Conversation[];
-			if (!fits(kept)) throw new DOMException('The storage is full', 'QuotaExceededError');
-			stored = kept;
-		});
-		return stored;
-	};
-	const withMessages = (kept: Conversation[]) =>
-		kept.filter(({ messages }) => messages.length > 0).map(({ id }) => id);
-
-	it('leaves out the messages of the oldest that Brook has, but not of the open or unsaved', () => {
-		const all = [conversation('open', 1), conversation('unsaved', 2, true), conversation('c', 3)];
-
-		const stored = fitting(all, 'open', (kept) => withMessages(kept).length <= 2);
-
-		expect(stored.map(({ id }) => id)).toEqual(['open', 'unsaved', 'c']);
-		expect(withMessages(stored)).toEqual(['open', 'unsaved']);
-		expect(stored[2].needsLoading).toBe(true);
-	});
-
-	it('drops the oldest when that is not enough', () => {
-		const all = [conversation('a', 1, true), conversation('b', 2, true), conversation('open', 0)];
-
-		expect(fitting(all, 'open', (kept) => kept.length <= 2).map(({ id }) => id)).toEqual([
-			'b',
-			'open'
-		]);
-	});
-
-	it('passes on other failures', () => {
-		const refuse = () => {
-			throw new DOMException('Not allowed', 'SecurityError');
-		};
-
-		expect(() => storeFitting([conversation('a', 1)], null, refuse)).toThrow('Not allowed');
-	});
-});
-
 /** A browser with its own storage. Calling open again is a reload. */
 function browser(stored = new Map<string, string>()) {
 	const use = () =>
@@ -186,7 +72,7 @@ function browser(stored = new Map<string, string>()) {
 		open: async () => {
 			use();
 			vi.resetModules();
-			const { conversations } = await import('./conversations.svelte.ts');
+			const { conversations } = await import('./store.svelte.ts');
 			conversations.newMode = 'language-model';
 			return {
 				conversations,

@@ -2,21 +2,28 @@ import {
 	askLanguageModel,
 	askEquityResearchAgent,
 	BrookError,
-	type BrookFailure,
-	type Turn
-} from './brook/client.ts';
+	type BrookFailure
+} from '../brook/client.ts';
 import {
 	deleteConversation,
 	getConversation,
 	listConversations,
-	messagesIn,
 	putConversation,
-	toSent,
-	withoutPending,
 	type ConversationSummary,
 	type SentConversation
-} from './brook/conversations.ts';
-import { answerPatienceMs, languageModelLimits } from './conversation.ts';
+} from '../brook/conversations.ts';
+import { answerPatienceMs } from '../protocol/settings.ts';
+import {
+	deletedIds,
+	forgetStored,
+	loadConversations,
+	storeConversations,
+	storeDeletedIds,
+	storedForAnotherUser,
+	storeOwner
+} from './storage.ts';
+import { completedTurns, recentTurns } from './turns.ts';
+import { messagesIn, notLoaded, toSent } from './wire.ts';
 import {
 	branchesOf,
 	endAnswer,
@@ -26,11 +33,17 @@ import {
 	pathTo,
 	stoppedByUser,
 	unansweredQuestion,
+	withoutPending,
 	type Message
 } from './message-tree.ts';
-import { freshAccessToken, refresh, session } from './session.svelte.ts';
+import {
+	freshAccessToken,
+	refresh,
+	requireAccessToken,
+	session
+} from '../session/session.svelte.ts';
 
-export type Mode = 'language-model' | 'equity-research';
+export type Mode = SentConversation['mode'];
 
 export type Conversation = {
 	id: string;
@@ -46,15 +59,12 @@ export type Conversation = {
 	needsSaving: boolean;
 };
 
-const storageKey = 'bridge.conversations.v3';
-const deletedKey = 'bridge.deletedConversations';
-const ownerKey = 'bridge.conversationsOwner';
 const titleLength = 60;
 const saveAttempts = 3;
 const checkForAnswerEveryMs = 5000;
 
 class Conversations {
-	all = $state<Conversation[]>(load());
+	all = $state<Conversation[]>(loadConversations());
 	activeId = $state<string | null>(null);
 	#isAnswering = $state(false);
 	#waitingForId = $state<string | null>(null);
@@ -167,7 +177,7 @@ class Conversations {
 			try {
 				this.#keepOnlyThisUsers();
 				await this.#deleteFromBrook(signal);
-				this.#compareWith(await listConversations(await accessToken(signal), signal));
+				this.#compareWith(await listConversations(await requireAccessToken(signal), signal));
 			} finally {
 				if (!signal.aborted) this.firstSyncDone = true;
 			}
@@ -316,7 +326,7 @@ class Conversations {
 
 	async #deleteFromBrook(signal: AbortSignal) {
 		for (const id of deletedIds()) {
-			await deleteConversation(id, await accessToken(signal), signal);
+			await deleteConversation(id, await requireAccessToken(signal), signal);
 			storeDeletedIds(deletedIds().filter((other) => other !== id));
 		}
 	}
@@ -336,7 +346,7 @@ class Conversations {
 
 	async #saveOne(conversation: Conversation, signal: AbortSignal) {
 		for (let attempt = 1; ; attempt++) {
-			const token = await accessToken(signal);
+			const token = await requireAccessToken(signal);
 			if (!readyToSave(conversation) || !this.all.includes(conversation)) return;
 			const sent = toSent(conversation);
 			conversation.needsSaving = false;
@@ -359,7 +369,7 @@ class Conversations {
 	}
 
 	async #takeNewer(conversation: Conversation, signal: AbortSignal) {
-		const newer = await getConversation(conversation.id, await accessToken(signal), signal);
+		const newer = await getConversation(conversation.id, await requireAccessToken(signal), signal);
 		takeFromBrook(conversation, newer);
 	}
 
@@ -369,7 +379,11 @@ class Conversations {
 		const { signal } = this.#syncing;
 		this.#loading.add(conversation.id);
 		try {
-			const newer = await getConversation(conversation.id, await accessToken(signal), signal);
+			const newer = await getConversation(
+				conversation.id,
+				await requireAccessToken(signal),
+				signal
+			);
 			const savedMeanwhile = newer.version < conversation.version;
 			if (!savedMeanwhile) takeFromBrook(conversation, newer);
 			this.#store();
@@ -407,17 +421,14 @@ class Conversations {
 	}
 
 	#keepOnlyThisUsers() {
-		const owner = localStorage.getItem(ownerKey);
-		if (owner && owner !== session.userId) this.#clear();
-		localStorage.setItem(ownerKey, session.userId);
+		if (storedForAnotherUser(session.userId)) this.#clear();
+		storeOwner(session.userId);
 	}
 
 	#clear() {
 		this.all = [];
 		this.activeId = null;
-		for (const key of [storageKey, deletedKey, ownerKey]) {
-			localStorage.removeItem(key);
-		}
+		forgetStored();
 	}
 
 	#report(error: unknown, signal: AbortSignal, conversation?: Conversation) {
@@ -431,9 +442,7 @@ class Conversations {
 	}
 
 	#store() {
-		storeFitting($state.snapshot(this.all), this.activeId, (json) =>
-			localStorage.setItem(storageKey, json)
-		);
+		storeConversations($state.snapshot(this.all), this.activeId);
 	}
 
 	#create(prompt: string): Conversation {
@@ -457,13 +466,6 @@ class Conversations {
 
 export const conversations = new Conversations();
 
-async function accessToken(signal: AbortSignal): Promise<string> {
-	const token = await freshAccessToken();
-	signal.throwIfAborted();
-	if (!token) throw new BrookError({ code: 'unauthorized', message: 'Sign in again' });
-	return token;
-}
-
 function isFailure(error: unknown, code: string): boolean {
 	return error instanceof BrookError && error.failure.code === code;
 }
@@ -478,20 +480,6 @@ const isPending = (conversation: Conversation) =>
 
 const readyToSave = (conversation: Conversation) =>
 	conversation.needsSaving && withoutPending(conversation).messages.length > 0;
-
-function notLoaded({ id, title, mode, updatedAt }: ConversationSummary): Conversation {
-	return {
-		id,
-		title,
-		mode,
-		messages: [],
-		shownMessageId: '',
-		updatedAt: Date.parse(updatedAt),
-		version: 0,
-		needsLoading: true,
-		needsSaving: false
-	};
-}
 
 export function takeFromBrook(conversation: Conversation, newer: SentConversation) {
 	const changedHere = conversation.needsSaving || isPending(conversation);
@@ -509,105 +497,4 @@ export function takeFromBrook(conversation: Conversation, newer: SentConversatio
 	}
 	conversation.version = newer.version;
 	conversation.needsLoading = false;
-}
-
-export function completedTurns(messages: Message[]): Turn[] {
-	const turns: Turn[] = [];
-	for (let i = 0; i + 1 < messages.length; i += 2) {
-		const [question, answer] = [messages[i], messages[i + 1]];
-		if (answer.failure || answer.pending || !answer.text) continue;
-		turns.push(
-			{ role: 'user', content: question.text },
-			{ role: 'assistant', content: answer.text }
-		);
-	}
-	return turns;
-}
-
-/** The newest turns that fit Brook's limits for the language model, together with the next question. */
-export function recentTurns(turns: Turn[], question: string): Turn[] {
-	// Brook counts characters as code points.
-	const length = (text: string) => [...text].length;
-	let chars = length(question);
-	let start = turns.length;
-	while (start >= 2) {
-		const pairChars = length(turns[start - 2].content) + length(turns[start - 1].content);
-		const messages = turns.length - start + 3;
-		if (
-			messages > languageModelLimits.maxMessages ||
-			chars + pairChars > languageModelLimits.maxChars
-		)
-			break;
-		chars += pairChars;
-		start -= 2;
-	}
-	return turns.slice(start);
-}
-
-const quotaErrors = ['QuotaExceededError', 'NS_ERROR_DOM_QUOTA_REACHED'];
-
-/**
- * Stores the conversations. When the browser's storage is full, it leaves out the messages of the
- * oldest ones that Brook has, and then the oldest altogether, but never the open one.
- */
-export function storeFitting(
-	conversations: Conversation[],
-	openId: string | null,
-	store: (json: string) => void
-) {
-	let kept = conversations;
-	for (;;) {
-		try {
-			store(JSON.stringify(kept));
-			return;
-		} catch (error) {
-			if (!(error instanceof DOMException && quotaErrors.includes(error.name))) throw error;
-			const others = kept.filter((conversation) => conversation.id !== openId);
-			const loadable = others.filter(
-				({ messages, needsSaving }) => messages.length > 0 && !needsSaving
-			);
-			const emptied = oldestOf(loadable);
-			const dropped = oldestOf(others);
-			if (emptied) {
-				kept = kept.map((conversation) =>
-					conversation === emptied
-						? { ...conversation, messages: [], shownMessageId: '', needsLoading: true }
-						: conversation
-				);
-			} else if (dropped) {
-				kept = kept.filter((conversation) => conversation !== dropped);
-			} else {
-				return;
-			}
-		}
-	}
-}
-
-function oldestOf(conversations: Conversation[]): Conversation | undefined {
-	return conversations.toSorted((a, b) => a.updatedAt - b.updatedAt)[0];
-}
-
-function deletedIds(): string[] {
-	return storedList<string>(deletedKey) ?? [];
-}
-
-function storeDeletedIds(ids: string[]) {
-	localStorage.setItem(deletedKey, JSON.stringify(ids));
-}
-
-function storedList<T>(key: string): T[] | null {
-	try {
-		const stored: unknown = JSON.parse(localStorage.getItem(key) ?? 'null');
-		return Array.isArray(stored) ? (stored as T[]) : null;
-	} catch {
-		return null;
-	}
-}
-
-function load(): Conversation[] {
-	if (typeof localStorage === 'undefined') return [];
-	const stored = storedList<Conversation>(storageKey) ?? [];
-	return stored
-		.map((conversation) => ({ ...conversation, ...withoutPending(conversation) }))
-		.filter(({ messages, needsLoading }) => messages.length > 0 || needsLoading);
 }

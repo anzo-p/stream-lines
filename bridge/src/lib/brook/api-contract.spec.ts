@@ -7,7 +7,7 @@ import {
 	describedCalls,
 	expectCallAsDescribed,
 	expectToFit
-} from './api-contract.ts';
+} from '../testing/api-contract.ts';
 import {
 	askLanguageModel,
 	askEquityResearchAgent,
@@ -21,7 +21,7 @@ import {
 	putConversation,
 	type SentConversation
 } from './conversations.ts';
-import { streamOf } from './test-fixtures.ts';
+import { streamOf } from '../testing/stream-of.ts';
 
 const schemas = conversationsApi.components.schemas;
 const conversation = schemas.Conversation.examples[0] as SentConversation;

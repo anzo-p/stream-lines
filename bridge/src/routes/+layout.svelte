@@ -1,10 +1,16 @@
 <script lang="ts">
 	import './layout.css';
 	import favicon from '#lib/assets/favicon.svg';
+	import Icon from '#lib/components/Icon.svelte';
 	import Sidebar from '#lib/components/Sidebar.svelte';
-	import { conversations } from '#lib/conversations.svelte.ts';
+	import { conversations } from '#lib/conversations/store.svelte.ts';
 	import { modeDetails, modes } from '#lib/modes.ts';
-	import { isReplyFromSignIn, resumeSession, session, signOut } from '#lib/session.svelte.ts';
+	import {
+		isReplyFromSignIn,
+		resumeSession,
+		session,
+		signOut
+	} from '#lib/session/session.svelte.ts';
 	import { goto, replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -95,18 +101,7 @@
 							}}
 							class="shrink-0 rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-200 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
 						>
-							<svg
-								viewBox="0 0 24 24"
-								class="size-5"
-								fill="none"
-								stroke="currentColor"
-								stroke-width="2"
-								stroke-linecap="round"
-								stroke-linejoin="round"
-								aria-hidden="true"
-							>
-								<path d="M9 20H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h3M16 16l4-4-4-4M20 12H10" />
-							</svg>
+							<Icon name="signOut" class="size-5" />
 						</button>
 					</div>
 				{/snippet}
@@ -131,15 +126,7 @@
 					onclick={() => (sidebarOpen = true)}
 					class="rounded-lg p-1.5 hover:bg-zinc-100 md:hidden dark:hover:bg-zinc-800"
 				>
-					<svg
-						viewBox="0 0 24 24"
-						class="size-5"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="2"
-					>
-						<path d="M4 7h16M4 12h16M4 17h16" stroke-linecap="round" />
-					</svg>
+					<Icon name="menu" class="size-5" />
 				</button>
 			{/if}
 

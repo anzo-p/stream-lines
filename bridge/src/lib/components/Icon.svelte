@@ -1,0 +1,35 @@
+<script lang="ts" module>
+	const paths = {
+		check: 'M5 12l5 5 9-10',
+		chevronUp: 'M6 15l6-6 6 6',
+		close: 'M6 6l12 12M18 6L6 18',
+		edit: 'M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4ZM13.5 6.5l4 4',
+		menu: 'M4 7h16M4 12h16M4 17h16',
+		next: 'm9 18 6-6-6-6',
+		plus: 'M12 5v14M5 12h14',
+		previous: 'm15 18-6-6 6-6',
+		refresh: 'M20 12a8 8 0 1 1-2.34-5.66M20 4v4h-4',
+		retry: 'M20 12a8 8 0 1 1-8-8c2.2 0 4.3.9 5.9 2.4L20 8.5M20 4v4.5h-4.5',
+		send: 'M12 19V5M5 12l7-7 7 7',
+		signOut: 'M9 20H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h3M16 16l4-4-4-4M20 12H10'
+	};
+</script>
+
+<script lang="ts">
+	type Props = { name: keyof typeof paths; class?: string; strokeWidth?: number };
+
+	let { name, class: className = 'size-4', strokeWidth = 2 }: Props = $props();
+</script>
+
+<svg
+	viewBox="0 0 24 24"
+	class={className}
+	fill="none"
+	stroke="currentColor"
+	stroke-width={strokeWidth}
+	stroke-linecap="round"
+	stroke-linejoin="round"
+	aria-hidden="true"
+>
+	<path d={paths[name]} />
+</svg>

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import ModeComposer from '#lib/components/ModeComposer.svelte';
 	import Thread from '#lib/components/Thread.svelte';
-	import { conversations } from '#lib/conversations.svelte.ts';
+	import { conversations } from '#lib/conversations/store.svelte.ts';
 </script>
 
 {#if conversations.active?.messages.length}

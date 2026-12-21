@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { onDestroy, type Snippet } from 'svelte';
 	import type { QuestionSuggestions } from '#lib/brook/client.ts';
-	import { isSuggestActionablePhrase, maxPromptChars } from '#lib/conversation.ts';
+	import { isSuggestActionablePhrase, maxPromptChars } from '#lib/protocol/settings.ts';
+	import Icon from './Icon.svelte';
 	import QuestionHelperIcon from './QuestionHelperIcon.svelte';
 
 	type Props = {
@@ -126,11 +127,9 @@
 			type="submit"
 			disabled={!prompt.trim()}
 			aria-label="Send"
-			class="grid size-9 shrink-0 place-items-center rounded-full bg-[oklch(55%_0.11_163)] text-white disabled:opacity-30"
+			class="grid size-9 shrink-0 place-items-center rounded-full bg-send text-white disabled:opacity-30"
 		>
-			<svg viewBox="0 0 24 24" class="size-5" fill="none" stroke="currentColor" stroke-width="2.2">
-				<path d="M12 19V5M5 12l7-7 7 7" stroke-linecap="round" stroke-linejoin="round" />
-			</svg>
+			<Icon name="send" class="size-5" strokeWidth={2.2} />
 		</button>
 	{/if}
 </form>

@@ -1,5 +1,5 @@
-import { languageModel } from './conversation.ts';
-import type { Mode } from './conversations.svelte.ts';
+import { languageModel } from './protocol/settings.ts';
+import type { Mode } from './conversations/store.svelte.ts';
 
 export const modes: { value: Mode; label: string; placeholder: string; note: string }[] = [
 	{

@@ -9,4 +9,4 @@ bun.lockb
 /static/
 
 # Written by npm run api-types
-/src/lib/brook/conversations-api.ts
+/src/lib/protocol/conversations-api.ts

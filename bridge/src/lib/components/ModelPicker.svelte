@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { equityResearchModels } from '#lib/conversation.ts';
+	import { equityResearchModels } from '#lib/protocol/settings.ts';
+	import Icon from './Icon.svelte';
 
 	type Props = {
 		equityResearchModel: string | undefined;
@@ -47,15 +48,11 @@
 		class="group flex h-9 items-center gap-1 rounded-full px-3 text-sm text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800 aria-expanded:bg-zinc-100 aria-expanded:text-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-700 dark:hover:text-zinc-100 dark:aria-expanded:bg-zinc-700 dark:aria-expanded:text-zinc-100"
 	>
 		{equityResearchModel ?? equityResearchModels.default}
-		<svg
-			viewBox="0 0 24 24"
+		<Icon
+			name="chevronUp"
 			class="size-3.5 opacity-0 group-hover:opacity-100 group-aria-expanded:opacity-100"
-			fill="none"
-			stroke="currentColor"
-			stroke-width="2.2"
-		>
-			<path d="M6 15l6-6 6 6" stroke-linecap="round" stroke-linejoin="round" />
-		</svg>
+			strokeWidth={2.2}
+		/>
 	</button>
 
 	{#if open}
@@ -79,15 +76,7 @@
 							{/if}
 						</span>
 						{#if choice.alias === equityResearchModel}
-							<svg
-								viewBox="0 0 24 24"
-								class="size-4"
-								fill="none"
-								stroke="currentColor"
-								stroke-width="2.2"
-							>
-								<path d="M5 12l5 5 9-10" stroke-linecap="round" stroke-linejoin="round" />
-							</svg>
+							<Icon name="check" strokeWidth={2.2} />
 						{/if}
 					</button>
 				</li>

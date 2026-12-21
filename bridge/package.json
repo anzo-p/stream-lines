@@ -4,7 +4,6 @@
 	"private": true,
 	"type": "module",
 	"imports": {
-		"#lib": "./src/lib/index.js",
 		"#lib/*": "./src/lib/*"
 	},
 	"scripts": {
@@ -18,7 +17,7 @@
 		"format": "prettier --write .",
 		"test:unit": "vitest",
 		"test": "npm run test:unit -- --run",
-		"api-types": "openapi-typescript ../protocol/conversations/conversations-api.v1.json -o src/lib/brook/conversations-api.ts"
+		"api-types": "openapi-typescript ../protocol/conversations/conversations-api.v1.json -o src/lib/protocol/conversations-api.ts"
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",

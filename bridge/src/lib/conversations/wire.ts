@@ -1,0 +1,50 @@
+import type { ConversationSummary, SentConversation } from '../brook/conversations.ts';
+import type { Conversation } from './store.svelte.ts';
+import { withoutPending, type Message } from './message-tree.ts';
+
+export function toSent(conversation: Conversation): SentConversation {
+	const { id, version, title, mode, equityResearchModel } = conversation;
+	const { messages, shownMessageId } = withoutPending(conversation);
+	return {
+		id,
+		version,
+		title,
+		mode,
+		...(equityResearchModel ? { equityResearchModel } : {}),
+		updatedAt: new Date(conversation.updatedAt).toISOString(),
+		shownMessageId,
+		messages: messages.map(({ id, parentId, role, text, progress, failure, answeredAt }) => ({
+			id,
+			parentId,
+			role,
+			text,
+			...(progress.length > 0 ? { progress } : {}),
+			...(failure ? { failure } : {}),
+			...(answeredAt !== null ? { answeredAt: new Date(answeredAt).toISOString() } : {})
+		}))
+	};
+}
+
+export function messagesIn(sent: SentConversation): Message[] {
+	return sent.messages.map((message) => ({
+		...message,
+		progress: message.progress ?? [],
+		failure: message.failure ?? null,
+		pending: false,
+		answeredAt: message.answeredAt ? Date.parse(message.answeredAt) : null
+	}));
+}
+
+export function notLoaded({ id, title, mode, updatedAt }: ConversationSummary): Conversation {
+	return {
+		id,
+		title,
+		mode,
+		messages: [],
+		shownMessageId: '',
+		updatedAt: Date.parse(updatedAt),
+		version: 0,
+		needsLoading: true,
+		needsSaving: false
+	};
+}

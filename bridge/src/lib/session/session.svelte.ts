@@ -55,6 +55,13 @@ export async function freshAccessToken(): Promise<string> {
 	return (await refresh()) ? accessToken : '';
 }
 
+export async function requireAccessToken(signal: AbortSignal): Promise<string> {
+	const token = await freshAccessToken();
+	signal.throwIfAborted();
+	if (!token) throw new Error('Sign in again');
+	return token;
+}
+
 export function refresh(): Promise<boolean> {
 	sharedRefresh ??= (async () => {
 		const refreshToken = localStorage.getItem(refreshTokenKey);
