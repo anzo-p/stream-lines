@@ -21,7 +21,12 @@ export type FlooristStackProps = cdk.NestedStackProps & {
 const influxTokenSecretName = 'prod/influxdb/market-data-historical/read';
 
 // A sync stays two hours behind the clock and exports again what may have changed since the last one.
-const syncSchedule = scheduler.ScheduleExpression.cron({ minute: '35' });
+const syncSchedule = scheduler.ScheduleExpression.cron({
+  weekDay: 'MON-FRI',
+  hour: '10-16/2',
+  minute: '35',
+  timeZone: cdk.TimeZone.AMERICA_NEW_YORK
+});
 
 export class FlooristStack extends cdk.NestedStack {
   constructor(scope: Construct, id: string, props: FlooristStackProps) {
