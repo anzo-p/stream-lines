@@ -12,6 +12,7 @@ _Result = TypeVar("_Result")
 
 
 REQUEST_TIMEOUT = patience_seconds("tug")
+QUESTION_HELPER_TIMEOUT = patience_seconds("questionHelper")
 
 
 class RequestDeadlineExceeded(Exception):

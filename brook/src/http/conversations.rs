@@ -380,6 +380,6 @@ mod tests {
                 calls += 1;
             }
         }
-        assert_eq!(calls, 6);
+        assert_eq!(calls, 7);
     }
 }

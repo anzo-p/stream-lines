@@ -101,7 +101,7 @@ class EquityResearchWorkflow:
     def answer(
         self, prompt: str, deadline: float, invocation: Invocation, *, model: BedrockModel
     ) -> tuple[str, dict[str, Any]]:
-        if not self._prompt_is_allowed(prompt, deadline, invocation):
+        if not self.prompt_is_allowed(prompt, deadline, invocation):
             return "prompt_blocked", {
                 "answer": "I couldn't process that prompt. Try rephrasing it as an equity research question.",
                 "query_ids": [],
@@ -180,7 +180,7 @@ class EquityResearchWorkflow:
         self.logger.warning("Reached the %s limit (request_id=%s)", name, invocation.request_id)
         invocation.report_progress(limit.value)
 
-    def _prompt_is_allowed(self, prompt: str, deadline: float, invocation: Invocation) -> bool:
+    def prompt_is_allowed(self, prompt: str, deadline: float, invocation: Invocation) -> bool:
         _require_to_go_on(deadline, invocation)
         invocation.report_progress("Checking the prompt")
         try:
@@ -392,7 +392,7 @@ class EquityResearchWorkflow:
             "query_ids": [],
         }
 
-    def _published_partitions(self, invocation: Invocation) -> dict[str, Partitions]:
+    def published_tables(self, invocation: Invocation) -> dict[str, Partitions]:
         """What Glue publishes, read again once older than PUBLISHED_TABLES_MAX_AGE_SECONDS.
         Raises CatalogMismatch when Glue disagrees with the protocol, and then keeps nothing."""
         catalog = self.tables.catalog
@@ -409,7 +409,7 @@ class EquityResearchWorkflow:
     def _start_conversation(
         self, prompt: str, invocation: Invocation, *, model: BedrockModel
     ) -> tuple[Conversation, dict[str, Partitions]]:
-        published = self._published_partitions(invocation)
+        published = self.published_tables(invocation)
         instructions = equity_research_context(
             self.tables.catalog,
             published,

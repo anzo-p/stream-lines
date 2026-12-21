@@ -1,6 +1,7 @@
 mod reply_stream;
 mod runtime;
 mod session;
+mod suggestions;
 
 use std::{sync::Arc, time::Duration};
 
@@ -11,15 +12,17 @@ use aws_sdk_bedrockagentcore::{
 };
 use serde::Serialize;
 use tokio::time::{Instant, sleep, timeout_at};
-use tracing::warn;
+use tracing::{info, warn};
 
 use crate::{auth::AuthenticatedUser, config::CONVERSATION_SETTINGS};
 
 pub(crate) use self::reply_stream::TugReplyStream;
 pub use self::runtime::TugRuntime;
 use self::session::session_id;
+pub(crate) use self::suggestions::QuestionSuggestions;
 
 const EVENT_STREAM: &str = "text/event-stream";
+const JSON: &str = "application/json";
 const SESSION_START_RETRY_DELAYS_MS: [u64; 6] = [100, 200, 400, 800, 1600, 3200];
 
 #[derive(Clone)]
@@ -47,7 +50,7 @@ impl EquityResearchAgent {
         let started = Instant::now();
         let deadline = started + CONVERSATION_SETTINGS.tug_patience();
         let prompt = TugPrompt { prompt, model };
-        let output = timeout_at(deadline, self.invoke_runtime(user, prompt))
+        let output = timeout_at(deadline, self.invoke_runtime(user, &prompt, EVENT_STREAM))
             .await
             .unwrap_or(Err(TugError::Timeout))
             .inspect_err(|error| log_failure(&user.subject, started, None, error))?;
@@ -59,12 +62,36 @@ impl EquityResearchAgent {
         ))
     }
 
+    /// Wordings of the draft that Tug can answer from its data.
+    pub(crate) async fn suggest(
+        &self,
+        user: &AuthenticatedUser,
+        draft: &str,
+    ) -> Result<QuestionSuggestions, TugError> {
+        let started = Instant::now();
+        let deadline = started + CONVERSATION_SETTINGS.question_helper_patience();
+        let suggestions = timeout_at(deadline, async {
+            let output = self.invoke_runtime(user, &TugDraft { draft }, JSON).await?;
+            QuestionSuggestions::read(output.response).await
+        })
+        .await
+        .unwrap_or(Err(TugError::Timeout))
+        .inspect_err(|error| log_failure(&user.subject, started, None, error))?;
+        info!(
+            user = user.subject.as_str(),
+            elapsed_ms = started.elapsed().as_millis(),
+            "Tug suggested questions"
+        );
+        Ok(suggestions)
+    }
+
     async fn invoke_runtime(
         &self,
         user: &AuthenticatedUser,
-        prompt: TugPrompt<'_>,
+        request: &impl Serialize,
+        accept: &str,
     ) -> Result<InvokeAgentRuntimeOutput, TugError> {
-        let payload = serde_json::to_vec(&prompt).map_err(|_| TugError::Encode)?;
+        let payload = serde_json::to_vec(request).map_err(|_| TugError::Encode)?;
         let session_id = session_id(&self.session_key, user);
         let mut runtime_arn = self.runtime.arn().await?;
         let mut retry_delays = SESSION_START_RETRY_DELAYS_MS.into_iter();
@@ -75,8 +102,8 @@ impl EquityResearchAgent {
                 .invoke_agent_runtime()
                 .agent_runtime_arn(runtime_arn.as_ref())
                 .runtime_session_id(&session_id)
-                .content_type("application/json")
-                .accept(EVENT_STREAM)
+                .content_type(JSON)
+                .accept(accept)
                 .payload(Blob::new(payload.clone()))
                 .send()
                 .await
@@ -153,6 +180,11 @@ impl TugError {
             Self::InvalidReply => "invalid_reply",
         }
     }
+}
+
+#[derive(Serialize)]
+struct TugDraft<'a> {
+    draft: &'a str,
 }
 
 #[derive(Serialize)]

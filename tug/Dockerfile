@@ -9,6 +9,7 @@ COPY tug/src/ ./src/
 RUN pip install --no-cache-dir .
 COPY protocol/conversations/*.json /app/protocol/conversations/
 COPY protocol/datasets/*.json /app/protocol/datasets/
+COPY protocol/companies.yaml /app/protocol/
 
 USER 10001:10001
 EXPOSE 8080

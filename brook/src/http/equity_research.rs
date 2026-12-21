@@ -10,7 +10,10 @@ use crate::{
     answer_recorder::AnswerRecorder,
     app_error::AppError,
     auth::AuthenticatedUser,
-    clients::{dynamodb::ConversationStore, tug::EquityResearchAgent},
+    clients::{
+        dynamodb::ConversationStore,
+        tug::{EquityResearchAgent, QuestionSuggestions},
+    },
     config::CONVERSATION_SETTINGS,
     conversation::AnswerIds,
 };
@@ -23,6 +26,7 @@ pub(super) fn router(
 ) -> Router {
     Router::new()
         .route("/v1/equity-research", post(reply))
+        .route("/v1/equity-research/suggestions", post(suggest))
         .with_state((agent, store))
 }
 
@@ -44,10 +48,7 @@ async fn reply(
     let Json(request) = payload.map_err(|error| {
         HttpError::invalid_request(error, "Expected a JSON body containing a prompt")
     })?;
-    let max_chars = CONVERSATION_SETTINGS.max_prompt_chars;
-    if request.prompt.trim().is_empty() || request.prompt.chars().count() > max_chars {
-        return Err(AppError::InvalidPrompt(max_chars).into());
-    }
+    check_prompt(&request.prompt)?;
     if let Some(model) = &request.model
         && (model.is_empty()
             || model.len() > 32
@@ -65,6 +66,37 @@ async fn reply(
         .zip(request.answer_ids)
         .map(|(store, answer_ids)| AnswerRecorder::new(store, user, answer_ids));
     Ok(ReplyStream::EquityResearch(stream).respond(recorder))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct QuestionDraft {
+    draft: String,
+}
+
+async fn suggest(
+    State((agent, _)): State<(Option<EquityResearchAgent>, Option<ConversationStore>)>,
+    Extension(user): Extension<AuthenticatedUser>,
+    payload: Result<Json<QuestionDraft>, JsonRejection>,
+) -> Result<Json<QuestionSuggestions>, HttpError> {
+    let agent = agent.ok_or(AppError::EquityResearchNotConfigured)?;
+    let Json(request) = payload.map_err(|error| {
+        HttpError::invalid_request(error, "Expected a JSON body containing a draft")
+    })?;
+    check_prompt(&request.draft)?;
+    let suggestions = agent
+        .suggest(&user, &request.draft)
+        .await
+        .map_err(AppError::from)?;
+    Ok(Json(suggestions))
+}
+
+fn check_prompt(prompt: &str) -> Result<(), AppError> {
+    let max_chars = CONVERSATION_SETTINGS.max_prompt_chars;
+    if prompt.trim().is_empty() || prompt.chars().count() > max_chars {
+        return Err(AppError::InvalidPrompt(max_chars));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -88,7 +120,7 @@ mod tests {
     use tower::ServiceExt;
 
     use crate::{
-        api_contract::{self, check_reply, check_tug_question},
+        api_contract::{self, check_reply, check_tug_request, equity_research_agent_example},
         auth::tests::{OTHER_USER_TOKEN, REFRESHED_TOKEN, TOKEN, fixed_key},
         clients::{bedrock::LanguageModel, dynamodb::tests::DynamoDbFixture, tug::TugRuntime},
         conversation::tests as conversation,
@@ -150,7 +182,7 @@ mod tests {
                     request.body().bytes().expect("Brook sends a JSON request"),
                 )
                 .unwrap();
-                check_tug_question(&prompt);
+                check_tug_request(&prompt);
                 content_type = "text/event-stream; charset=utf-8";
                 let progress = "event: progress\ndata: {\"message\": \"Asking the model\"}\n\n";
                 let failure = |code: &str| {
@@ -185,7 +217,10 @@ mod tests {
         }
     }
 
-    fn brook_with(fixture: &AgentCoreFixture, store: Option<ConversationStore>) -> Router {
+    fn brook_with(
+        fixture: &(impl HttpConnector + Clone + 'static),
+        store: Option<ConversationStore>,
+    ) -> Router {
         let connector = fixture.clone();
         let client = aws_sdk_bedrockagentcore::Client::from_conf(
             Config::builder()
@@ -346,6 +381,124 @@ mod tests {
         let question: EquityResearchQuestion =
             serde_json::from_value(api_contract::example("EquityResearchQuestion")).unwrap();
         assert!(question.answer_ids.is_some());
+    }
+
+    /// Tug's suggestions as AgentCore passes them on: the reply, or a failure status.
+    #[derive(Clone, Debug)]
+    struct SuggestingTug {
+        status: u16,
+        reply: Value,
+        sent: Arc<Mutex<Vec<Value>>>,
+    }
+
+    impl HttpConnector for SuggestingTug {
+        fn call(&self, request: HttpRequest) -> HttpConnectorFuture {
+            assert_eq!(request.headers().get("accept"), Some("application/json"));
+            let sent: Value =
+                serde_json::from_slice(request.body().bytes().expect("Brook sends JSON")).unwrap();
+            check_tug_request(&sent);
+            self.sent.lock().unwrap().push(sent);
+            let mut response = HttpResponse::new(
+                self.status.try_into().unwrap(),
+                SdkBody::from(self.reply.to_string()),
+            );
+            response
+                .headers_mut()
+                .insert("content-type", "application/json");
+            if self.status != 200 {
+                response
+                    .headers_mut()
+                    .insert("x-amzn-errortype", "RuntimeClientError");
+            }
+            HttpConnectorFuture::ready(Ok(response))
+        }
+    }
+
+    impl SuggestingTug {
+        fn replying(status: u16, reply: Value) -> Self {
+            Self {
+                status,
+                reply,
+                sent: Arc::default(),
+            }
+        }
+
+        async fn suggest(&self, draft: Value) -> (StatusCode, Value) {
+            let path = "/v1/equity-research/suggestions";
+            let request = axum::http::Request::post(path)
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::AUTHORIZATION, format!("Bearer {TOKEN}"))
+                .body(Body::from(draft.to_string()))
+                .unwrap();
+            let response = brook_with(self, None).oneshot(request).await.unwrap();
+            let status = response.status();
+            let body = axum::body::to_bytes(response.into_body(), 1 << 20)
+                .await
+                .unwrap();
+            let body = String::from_utf8(body.to_vec()).unwrap();
+            check_reply("POST", path, status.as_u16(), &body);
+            (status, serde_json::from_str(&body).unwrap())
+        }
+    }
+
+    #[tokio::test]
+    async fn passes_on_the_suggestions_of_tug_for_a_draft() {
+        let draft = equity_research_agent_example("QuestionDraft", 0);
+        for index in [0, 1] {
+            let suggestions = equity_research_agent_example("QuestionSuggestions", index);
+            let tug = SuggestingTug::replying(200, suggestions.clone());
+            assert_eq!(
+                tug.suggest(draft.clone()).await,
+                (StatusCode::OK, suggestions)
+            );
+            assert_eq!(*tug.sent.lock().unwrap(), vec![draft.clone()]);
+        }
+    }
+
+    #[tokio::test]
+    async fn refuses_a_draft_that_it_can_not_send_tug() {
+        let suggestions = equity_research_agent_example("QuestionSuggestions", 0);
+        let tug = SuggestingTug::replying(200, suggestions);
+        let too_long = "x".repeat(CONVERSATION_SETTINGS.max_prompt_chars + 1);
+        for (draft, status, code) in [
+            (
+                json!({"draft": " "}),
+                StatusCode::BAD_REQUEST,
+                "invalid_prompt",
+            ),
+            (
+                json!({"draft": too_long}),
+                StatusCode::BAD_REQUEST,
+                "invalid_prompt",
+            ),
+            (
+                json!({"draft": "Apple?", "model": "nova"}),
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "invalid_request",
+            ),
+        ] {
+            let (replied, failure) = tug.suggest(draft).await;
+            assert_eq!((replied, failure["code"].as_str()), (status, Some(code)));
+        }
+        assert!(tug.sent.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_failure_of_tug_is_an_upstream_error() {
+        let unavailable = json!({"code": "model_unavailable", "message": "detail"});
+        for (tug, code) in [
+            (SuggestingTug::replying(424, unavailable), "upstream_error"),
+            (
+                SuggestingTug::replying(200, json!({"questions": "Apple?"})),
+                "upstream_invalid",
+            ),
+        ] {
+            let (replied, failure) = tug.suggest(json!({"draft": "Apple?"})).await;
+            assert_eq!(
+                (replied, failure["code"].as_str()),
+                (StatusCode::BAD_GATEWAY, Some(code))
+            );
+        }
     }
 
     struct SavingBrook(Router);

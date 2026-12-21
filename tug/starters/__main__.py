@@ -6,13 +6,14 @@ from datetime import datetime, timezone
 import boto3
 
 from tug.aws.glue import get_tables
-from tug.model_context.catalog import load_catalog, protocol_directory
+from tug.model_context.catalog import load_catalog
 from tug.model_context.context import describe_tables
+from tug.model_context.data_description import describe_data, load_companies
 from tug.model_context.publication import published_partitions
 from tug.models import bedrock_models
 
 from .pool import STARTERS_FILE, fill, load, renew, save
-from .writer import StarterWriter, companies, describe_data
+from .writer import StarterWriter
 
 
 def main() -> None:
@@ -40,7 +41,7 @@ def main() -> None:
     )
     data = describe_data(
         describe_tables(catalog, published_partitions(catalog, glue_tables)),
-        companies((protocol_directory() / "companies.yaml").read_text(encoding="utf-8")),
+        load_companies(),
         datetime.now(timezone.utc).date(),
     )
     writer = StarterWriter(boto3.client("bedrock-runtime"), models[options.model], data)

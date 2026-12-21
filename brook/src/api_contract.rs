@@ -94,15 +94,26 @@ pub(crate) fn check_reply(method: &str, path: &str, status: u16, body: &str) {
     }
 }
 
-/// Fails if a question that Brook sends Tug is not one that the equity research agent API describes.
-pub(crate) fn check_tug_question(question: &Value) {
+/// Fails if a request that Brook sends Tug is not one that the equity research agent API describes.
+pub(crate) fn check_tug_request(request: &Value) {
     if let Err(error) = fits(
         EQUITY_RESEARCH_AGENT_API,
-        "#/components/schemas/Question",
-        question,
+        "#/paths/~1invocations/post/requestBody/content/application~1json/schema",
+        request,
     ) {
-        panic!("Brook asked Tug {question}, which {error}");
+        panic!("Brook sent Tug {request}, which {error}");
     }
+}
+
+/// The example of a shape in the equity research agent API, such as `QuestionSuggestions`.
+pub(crate) fn equity_research_agent_example(name: &str, index: usize) -> Value {
+    let example =
+        equity_research_agent_api()["components"]["schemas"][name]["examples"][index].take();
+    assert!(
+        !example.is_null(),
+        "the equity research agent API has example {index} of {name}"
+    );
+    example
 }
 
 /// Each event of a body of server-sent events, as `{event, data}`. Keepalives are left out.

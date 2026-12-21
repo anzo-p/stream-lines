@@ -27,7 +27,18 @@
     },
     "languageModelStart": { "seconds": 30, "description": "How long Brook waits for the language model to start its reply." },
     "languageModelPause": { "seconds": 60, "description": "The longest pause Brook allows within the language model's reply." },
-    "languageModelStream": { "seconds": 300, "description": "How long the language model's reply can stream once it has started." }
+    "languageModelStream": { "seconds": 300, "description": "How long the language model's reply can stream once it has started." },
+    "questionHelper": { "seconds": 30, "description": "How long Tug works on suggestions for one draft." },
+    "brookQuestionHelper": {
+      "after": "questionHelper",
+      "plusSeconds": 5,
+      "description": "How long Brook waits for Tug's suggestions."
+    }
+  },
+  "questionHelper": {
+    "model": "nova",
+    "maxSuggestions": 3,
+    "description": "Tug suggests better wordings of a draft question with this model, one of equityResearchModels in use."
   },
   "equityResearchModels": {
     "statuses": {

@@ -11,8 +11,10 @@ from .aws.guardrails import Guardrails
 from .deadline import REQUEST_TIMEOUT, AnswerWorkers
 from .http.api import register_routes
 from .model_context.catalog import load_catalog
+from .model_context.data_description import load_companies
 from .model_context.sql.tables import AthenaTables
-from .models import bedrock_models
+from .models import bedrock_models, question_helper_model
+from .question_helper import QuestionHelper
 from .workflow import EquityResearchWorkflow
 
 
@@ -77,5 +79,19 @@ def create_app() -> Flask:
 
     # Fewer than Gunicorn's request threads, so /ping is answered while Tug works.
     answer_workers = AnswerWorkers(max_workers=4)
-    register_routes(app, answer=workflow.answer, answer_workers=answer_workers, models=models)
+    question_helper = QuestionHelper(
+        bedrock=bedrock,
+        model=question_helper_model(models),
+        catalog=tables.catalog,
+        companies=load_companies(),
+        prompt_is_allowed=workflow.prompt_is_allowed,
+        published_tables=workflow.published_tables,
+    )
+    register_routes(
+        app,
+        answer=workflow.answer,
+        answer_workers=answer_workers,
+        models=models,
+        question_helper=question_helper,
+    )
     return app
