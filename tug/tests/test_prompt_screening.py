@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 
 from botocore.config import Config
 from botocore.exceptions import ClientError, ReadTimeoutError
-from fixtures import published_glue, reply_events
+from fixtures import published_glue, reply_stream_events
 from flask.testing import FlaskClient
 
 from tug.app import create_app
@@ -61,7 +61,7 @@ class PromptScreeningTests(unittest.TestCase):
 
     def invoke(self, client: FlaskClient) -> tuple[list[tuple[str, Any]], dict[str, Any]]:
         with self.assertLogs("tug.invocations", level="INFO") as logs:
-            events = reply_events(client.post("/invocations", json={"prompt": PROMPT}))
+            events = reply_stream_events(client.post("/invocations", json={"prompt": PROMPT}))
         log = logs.records[0].getMessage()
         self.assertNotIn(PROMPT, log)
         return events, json.loads(log)
@@ -193,7 +193,7 @@ class PromptScreeningTests(unittest.TestCase):
                 payload = {"prompt": PROMPT}
                 if alias is not None:
                     payload["model"] = alias
-                reply_events(client.post("/invocations", json=payload))
+                reply_stream_events(client.post("/invocations", json=payload))
 
                 request = self.aws.model.converse.call_args.kwargs
                 self.assertEqual(request["modelId"], expected_model)
@@ -204,7 +204,7 @@ class PromptScreeningTests(unittest.TestCase):
 
     def test_rejects_an_unapproved_model_before_calling_aws(self) -> None:
         with self.assertLogs("tug.invocations", level="INFO"):
-            events = reply_events(
+            events = reply_stream_events(
                 self.client().post(
                     "/invocations", json={"prompt": PROMPT, "model": "fixture-model"}
                 )
@@ -219,7 +219,7 @@ class PromptScreeningTests(unittest.TestCase):
             {"Error": {"Code": "AccessDeniedException"}}, "Converse"
         )
         with self.assertLogs("tug.invocations", level="INFO"):
-            events = reply_events(
+            events = reply_stream_events(
                 self.client().post("/invocations", json={"prompt": PROMPT, "model": "nova"})
             )
         self.assertEqual(events[-1][1]["code"], "model_unavailable")

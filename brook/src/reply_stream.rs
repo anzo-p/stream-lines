@@ -1,4 +1,4 @@
-//! A reply's events, as protocol/conversations/reply-events.v1.schema.json defines them.
+//! A reply's events, as protocol/conversations/reply-stream.v1.schema.json defines them.
 
 use std::borrow::Cow;
 
@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
 #[serde(tag = "event", content = "data", rename_all = "snake_case")]
-pub(crate) enum ReplyEvent {
+pub(crate) enum ReplyStreamEvent {
     Progress(Progress),
     Delta(Delta),
     Done(Done),
@@ -16,7 +16,7 @@ pub(crate) enum ReplyEvent {
     Unknown,
 }
 
-impl ReplyEvent {
+impl ReplyStreamEvent {
     /// An event Brook does not know reads as `Unknown`, but a known one with the wrong data fails.
     pub(crate) fn read(name: &str, data: Value) -> serde_json::Result<Self> {
         serde_json::from_value(json!({"event": name, "data": data})).or_else(|error| {
@@ -64,7 +64,7 @@ pub(crate) mod tests {
 
     fn schema() -> Value {
         serde_json::from_str(include_str!(
-            "../../protocol/conversations/reply-events.v1.schema.json"
+            "../../protocol/conversations/reply-stream.v1.schema.json"
         ))
         .expect("the reply events schema is JSON")
     }
@@ -88,17 +88,17 @@ pub(crate) mod tests {
     #[test]
     fn reads_and_writes_every_example_event() {
         for example in schema()["examples"].as_array().unwrap() {
-            let event: ReplyEvent = serde_json::from_value(example.clone()).unwrap();
+            let event: ReplyStreamEvent = serde_json::from_value(example.clone()).unwrap();
             assert_eq!(&serde_json::to_value(&event).unwrap(), example);
         }
     }
 
     #[test]
     fn reads_the_done_of_a_tug_from_before_done_lost_its_fields() {
-        let done = ReplyEvent::read("done", json!({"query_ids": ["query-1"]})).unwrap();
+        let done = ReplyStreamEvent::read("done", json!({"query_ids": ["query-1"]})).unwrap();
         assert_eq!(
             done,
-            ReplyEvent::Done(Done {
+            ReplyStreamEvent::Done(Done {
                 conversation_version: None
             })
         );
@@ -106,16 +106,16 @@ pub(crate) mod tests {
 
     #[test]
     fn knows_an_event_it_cannot_read_from_one_it_does_not_know() {
-        let chart = ReplyEvent::read("chart", json!({"rows": [[1, 2]]}));
-        assert_eq!(chart.unwrap(), ReplyEvent::Unknown);
-        assert!(ReplyEvent::read("delta", json!({"answer": "text"})).is_err());
-        assert!(ReplyEvent::read("done", json!(null)).is_err());
+        let chart = ReplyStreamEvent::read("chart", json!({"rows": [[1, 2]]}));
+        assert_eq!(chart.unwrap(), ReplyStreamEvent::Unknown);
+        assert!(ReplyStreamEvent::read("delta", json!({"answer": "text"})).is_err());
+        assert!(ReplyStreamEvent::read("done", json!(null)).is_err());
     }
 
     #[test]
     fn gives_each_example_its_name_and_data() {
         for example in schema()["examples"].as_array().unwrap() {
-            let event: ReplyEvent = serde_json::from_value(example.clone()).unwrap();
+            let event: ReplyStreamEvent = serde_json::from_value(example.clone()).unwrap();
             let (name, data) = event.name_and_data().unwrap();
             assert_eq!(name, example["event"]);
             assert_eq!(

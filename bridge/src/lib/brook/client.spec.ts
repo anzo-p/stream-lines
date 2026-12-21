@@ -1,16 +1,16 @@
 import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import replyEvents from '../../../../protocol/conversations/reply-events.v1.schema.json';
+import replyStream from '../../../../protocol/conversations/reply-stream.v1.schema.json';
 import brookApi from '../../../../protocol/conversations/brook-api.v1.json';
 import { streamKeepaliveMs } from '../conversation.ts';
 import { askLanguageModel, askEquityResearchAgent, BrookError } from './client.ts';
 import { streamOf } from './test-fixtures.ts';
 
-type ReplyEvent = { event: string; data: Record<string, unknown> };
+type ReplyStreamEvent = { event: string; data: Record<string, unknown> };
 
 /** The protocol's example of this event with exactly these fields. */
-function example(event: string, ...fields: string[]): ReplyEvent {
-	const found = (replyEvents.examples as ReplyEvent[]).find(
+function example(event: string, ...fields: string[]): ReplyStreamEvent {
+	const found = (replyStream.examples as ReplyStreamEvent[]).find(
 		(candidate) =>
 			candidate.event === event &&
 			Object.keys(candidate.data).sort().join() === [...fields].sort().join()
@@ -19,7 +19,7 @@ function example(event: string, ...fields: string[]): ReplyEvent {
 	return found;
 }
 
-const serverSent = (...events: ReplyEvent[]) =>
+const serverSent = (...events: ReplyStreamEvent[]) =>
 	events.map(({ event, data }) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join('');
 
 function brookReplies(status: number, ...chunks: string[]) {

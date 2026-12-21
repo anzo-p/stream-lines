@@ -3,7 +3,7 @@ from collections.abc import Callable
 from typing import Any
 
 from botocore.exceptions import ClientError
-from fixtures import check_fits, protocol_file, reply_events
+from fixtures import check_fits, protocol_file, reply_stream_events
 from flask import Flask
 from werkzeug.test import TestResponse
 
@@ -14,7 +14,7 @@ from tug.http.api import register_routes
 from tug.invocation import Invocation
 from tug.model_context.publication import CatalogMismatch
 
-REPLY_EVENTS = protocol_file("reply-events.v1.schema.json")
+REPLY_STREAM = protocol_file("reply-stream.v1.schema.json")
 TUG_API = protocol_file("tug-api.v1.json")
 (PATH,) = TUG_API["paths"]
 QUESTION = TUG_API["components"]["schemas"]["Question"]["examples"][0]
@@ -25,7 +25,7 @@ def example(event: str, fields: set[str]) -> tuple[str, Any]:
     """The protocol's example of this event with exactly these fields."""
     return next(
         (e["event"], e["data"])
-        for e in REPLY_EVENTS["examples"]
+        for e in REPLY_STREAM["examples"]
         if e["event"] == event and set(e["data"]) == fields
     )
 
@@ -36,7 +36,7 @@ DONE = example("done", set())
 
 
 def post(answer: Callable[..., Any], **question: Any) -> TestResponse:
-    app = Flask("test-tug-reply-events")
+    app = Flask("test-tug-reply-stream")
     app.logger.disabled = True
     model = BedrockModel("fixture")
     register_routes(
@@ -62,10 +62,10 @@ def failing_with(failure: Exception) -> Callable[..., Any]:
     return answer
 
 
-class ReplyEventTests(unittest.TestCase):
+class ReplyStreamTests(unittest.TestCase):
     def test_answers_the_example_question_with_the_example_events(self) -> None:
         with self.assertLogs("tug.invocations", level="INFO"):
-            events = reply_events(post(answer_like_the_examples, **QUESTION))
+            events = reply_stream_events(post(answer_like_the_examples, **QUESTION))
         self.assertEqual(events, [PROGRESS, DELTA, DONE])
 
     def test_every_failure_ends_the_answer_with_an_error_of_the_protocol(self) -> None:
@@ -82,8 +82,10 @@ class ReplyEventTests(unittest.TestCase):
             )
         ]
         with self.assertLogs("tug.invocations", level="INFO"):
-            last_events = [reply_events(post(answer))[-1] for answer in answers]
-            last_events.append(reply_events(post(answer_like_the_examples, model="unknown"))[-1])
+            last_events = [reply_stream_events(post(answer))[-1] for answer in answers]
+            last_events.append(
+                reply_stream_events(post(answer_like_the_examples, model="unknown"))[-1]
+            )
         self.assertEqual([name for name, _ in last_events], ["error"] * len(last_events))
 
     def test_refuses_an_unreadable_prompt_as_the_api_describes(self) -> None:

@@ -103,7 +103,7 @@ _PROTOCOL_FILES = (
     Registry()
     .with_resources(
         (PROTOCOL + name, DRAFT202012.create_resource(protocol_file(name)))
-        for name in ("reply-events.v1.schema.json", "tug-api.v1.json")
+        for name in ("reply-stream.v1.schema.json", "tug-api.v1.json")
     )
     .crawl()
 )
@@ -115,11 +115,11 @@ def check_fits(shape: str, value: Any) -> None:
     Draft202012Validator({"$ref": PROTOCOL + shape}, registry=_PROTOCOL_FILES).validate(value)
 
 
-def reply_events(response: TestResponse) -> list[tuple[str, Any]]:
+def reply_stream_events(response: TestResponse) -> list[tuple[str, Any]]:
     """Tug's streamed answer, with each event checked against the protocol."""
     if (response.status_code, response.mimetype) != (200, "text/event-stream"):
         raise AssertionError(f"Tug replied {response.status_code} {response.mimetype}, not events")
     events = server_sent_events(response.get_data(as_text=True))
     for name, data in events:
-        check_fits("reply-events.v1.schema.json", {"event": name, "data": data})
+        check_fits("reply-stream.v1.schema.json", {"event": name, "data": data})
     return events

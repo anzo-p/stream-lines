@@ -16,7 +16,7 @@ use tracing::{info, warn};
 use crate::{
     auth::AuthenticatedUser,
     config::CONVERSATION_SETTINGS,
-    reply_events::{Delta, Done, ReplyEvent},
+    reply_stream::{Delta, Done, ReplyStreamEvent},
 };
 
 // The protocol of Bedrock ConverseStream API is entirely defined by AWS
@@ -126,10 +126,10 @@ impl ConverseStreamError {
 }
 
 impl ConverseStream {
-    pub(crate) async fn next_event(&mut self) -> Result<ReplyEvent, ConverseStreamError> {
+    pub(crate) async fn next_event(&mut self) -> Result<ReplyStreamEvent, ConverseStreamError> {
         let result = self.read_event().await;
         match &result {
-            Ok(ReplyEvent::Done(_)) => info!(
+            Ok(ReplyStreamEvent::Done(_)) => info!(
                 user = self.user.as_str(),
                 elapsed_ms = self.started.elapsed().as_millis(),
                 stop_reason = self.stop_reason.as_ref().map(StopReason::as_str),
@@ -143,7 +143,7 @@ impl ConverseStream {
         result
     }
 
-    async fn read_event(&mut self) -> Result<ReplyEvent, ConverseStreamError> {
+    async fn read_event(&mut self) -> Result<ReplyStreamEvent, ConverseStreamError> {
         loop {
             let poll_deadline = self
                 .deadline
@@ -151,7 +151,7 @@ impl ConverseStream {
             match timeout_at(poll_deadline, self.upstream.stream.recv()).await {
                 Ok(Ok(Some(ConverseStreamOutput::ContentBlockDelta(event)))) => {
                     if let Some(ContentBlockDelta::Text(text)) = event.delta {
-                        return Ok(ReplyEvent::Delta(Delta { text }));
+                        return Ok(ReplyStreamEvent::Delta(Delta { text }));
                     }
                 }
                 Ok(Ok(Some(ConverseStreamOutput::MessageStop(event)))) => {
@@ -168,7 +168,7 @@ impl ConverseStream {
                 Ok(Ok(Some(_))) => {}
                 Ok(Ok(None)) => {
                     return match self.stop_reason {
-                        Some(_) => Ok(ReplyEvent::Done(Done {
+                        Some(_) => Ok(ReplyStreamEvent::Done(Done {
                             conversation_version: None,
                         })),
                         None => Err(ConverseStreamError::Incomplete),

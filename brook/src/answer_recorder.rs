@@ -9,7 +9,7 @@ use crate::{
     auth::AuthenticatedUser,
     clients::dynamodb::{ConversationStore, StoreError},
     conversation::{AddedAnswer, Answer, AnswerIds, MessageFailure},
-    reply_events::ReplyEvent,
+    reply_stream::ReplyStreamEvent,
 };
 
 const ATTEMPTS: usize = 5;
@@ -37,11 +37,13 @@ impl AnswerRecorder {
         }
     }
 
-    pub(crate) fn note(&mut self, event: &ReplyEvent) {
+    pub(crate) fn note(&mut self, event: &ReplyStreamEvent) {
         match event {
-            ReplyEvent::Progress(progress) => self.answer.progress.push(progress.message.clone()),
-            ReplyEvent::Delta(delta) => self.answer.text.push_str(&delta.text),
-            ReplyEvent::Done(_) | ReplyEvent::Error(_) | ReplyEvent::Unknown => {}
+            ReplyStreamEvent::Progress(progress) => {
+                self.answer.progress.push(progress.message.clone())
+            }
+            ReplyStreamEvent::Delta(delta) => self.answer.text.push_str(&delta.text),
+            ReplyStreamEvent::Done(_) | ReplyStreamEvent::Error(_) | ReplyStreamEvent::Unknown => {}
         }
     }
 

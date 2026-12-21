@@ -1,4 +1,4 @@
-mod replies;
+mod reply_stream;
 mod runtime;
 mod session;
 
@@ -15,7 +15,7 @@ use tracing::warn;
 
 use crate::{auth::AuthenticatedUser, config::CONVERSATION_SETTINGS};
 
-pub(crate) use self::replies::TugReplies;
+pub(crate) use self::reply_stream::TugReplyStream;
 pub use self::runtime::TugRuntime;
 use self::session::session_id;
 
@@ -43,7 +43,7 @@ impl EquityResearchAgent {
         user: &AuthenticatedUser,
         prompt: &str,
         model: Option<&str>,
-    ) -> Result<TugReplies, TugError> {
+    ) -> Result<TugReplyStream, TugError> {
         let started = Instant::now();
         let deadline = started + CONVERSATION_SETTINGS.tug_patience();
         let prompt = TugPrompt { prompt, model };
@@ -51,7 +51,7 @@ impl EquityResearchAgent {
             .await
             .unwrap_or(Err(TugError::Timeout))
             .inspect_err(|error| log_failure(&user.subject, started, None, error))?;
-        Ok(TugReplies::new(
+        Ok(TugReplyStream::new(
             output,
             user.subject.clone(),
             started,
@@ -177,7 +177,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::reply_events::ReplyEvent;
+    use crate::reply_stream::ReplyStreamEvent;
 
     const OLD_ARN: &str = "arn:aws:bedrock-agentcore:eu-north-1:123456789012:runtime/tug-old";
     const NEW_ARN: &str = "arn:aws:bedrock-agentcore:eu-north-1:123456789012:runtime/tug-new";
@@ -272,10 +272,10 @@ mod tests {
             subject: "user-1".into(),
         };
 
-        let Ok(mut replies) = agent.start(&user, "Test question", None).await else {
+        let Ok(mut stream) = agent.start(&user, "Test question", None).await else {
             panic!("the new Tug should answer");
         };
-        let Ok(ReplyEvent::Delta(delta)) = replies.next_event().await else {
+        let Ok(ReplyStreamEvent::Delta(delta)) = stream.next_event().await else {
             panic!("the new Tug should answer");
         };
 

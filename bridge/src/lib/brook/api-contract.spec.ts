@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import brookApi from '../../../../protocol/conversations/brook-api.v1.json';
-import replyEvents from '../../../../protocol/conversations/reply-events.v1.schema.json';
+import replyStream from '../../../../protocol/conversations/reply-stream.v1.schema.json';
 import {
 	describedCallOf,
 	describedCalls,
@@ -22,7 +22,7 @@ const conversation = schemas.Conversation.examples[0] as SentConversation;
 const [answerIds] = schemas.AnswerIds.examples;
 const signal = new AbortController().signal;
 
-const done = replyEvents.examples.find(({ event }) => event === 'done')!;
+const done = replyStream.examples.find(({ event }) => event === 'done')!;
 const answered = () => streamOf(`event: done\ndata: ${JSON.stringify(done.data)}\n\n`);
 
 /** Brook as the API describes it: it checks each call and replies with the API's own example. */
