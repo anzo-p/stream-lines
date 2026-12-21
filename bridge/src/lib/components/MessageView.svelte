@@ -133,7 +133,7 @@
 		</button>
 	</div>
 {:else}
-	<div class="space-y-3 leading-7">
+	<div class="group/answer space-y-3 leading-7">
 		{#if message.progress.length > 0}
 			{#if message.pending && !message.text}
 				<p class="flex items-center gap-2 text-sm text-zinc-500" aria-live="polite">
@@ -248,12 +248,12 @@
 					</svg>
 				</button>
 				{#if message.answeredAt !== null}
-					<time
-						class="ml-1"
-						datetime={new Date(message.answeredAt).toISOString()}
-						title={new Date(message.answeredAt).toLocaleString()}
-					>
-						{timeAgo(message.answeredAt, clock.now)}
+					{@const answeredAt = new Date(message.answeredAt)}
+					<time class="ml-1" datetime={answeredAt.toISOString()}>
+						<span class="group-hover/answer:hidden">{timeAgo(message.answeredAt, clock.now)}</span>
+						<span class="hidden group-hover/answer:inline">
+							{answeredAt.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
+						</span>
 					</time>
 				{/if}
 			</div>
