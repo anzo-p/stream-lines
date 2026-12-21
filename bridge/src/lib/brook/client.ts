@@ -14,6 +14,7 @@ export type ReplyUpdate =
 	| { kind: 'saved'; conversationVersion: number };
 
 export type AnswerIds = Shapes['AnswerIds'];
+export type QuestionSuggestions = Shapes['QuestionSuggestions'];
 
 export class BrookError extends Error {
 	constructor(readonly failure: BrookFailure) {
@@ -44,6 +45,16 @@ export function askEquityResearchAgent(
 		...(model ? { model } : {})
 	};
 	return reply('/v1/equity-research', question, token, signal);
+}
+
+export async function suggestQuestions(
+	draft: string,
+	token: string,
+	signal: AbortSignal
+): Promise<QuestionSuggestions> {
+	const body: Shapes['QuestionDraft'] = { draft };
+	const response = await request('POST', '/v1/equity-research/suggestions', token, signal, body);
+	return (await response.json()) as QuestionSuggestions;
 }
 
 async function* reply(

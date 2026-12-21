@@ -31,7 +31,7 @@ curl -N http://127.0.0.1:8081/invocations \
   --data '{"prompt":"Which companies drove the index this month?"}'
 ```
 
-Tug answers with events as it works: updates on each step, then the answer. The call is described in [equity-research-agent-api.v1.json](../protocol/conversations/equity-research-agent-api.v1.json), and the events in [reply-stream.v1.schema.json](../protocol/conversations/reply-stream.v1.schema.json).
+Tug answers with events as it works: updates on each step, then the answer. If it is sent `{"draft": "..."}` instead, then it suggests better wordings of the question as plain JSON. The call is described in [equity-research-agent-api.v1.json](../protocol/conversations/equity-research-agent-api.v1.json), and the events in [reply-stream.v1.schema.json](../protocol/conversations/reply-stream.v1.schema.json).
 
 ## Call it on AWS
 

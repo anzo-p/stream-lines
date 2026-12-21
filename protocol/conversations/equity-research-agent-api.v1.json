@@ -8,18 +8,36 @@
   "paths": {
     "/invocations": {
       "post": {
-        "summary": "Ask Tug, the equity research agent",
+        "summary": "Ask Tug, the equity research agent, or have it suggest better wordings of a draft",
         "requestBody": {
           "required": true,
-          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Question" } } }
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  { "$ref": "#/components/schemas/Question" },
+                  { "$ref": "#/components/schemas/QuestionDraft" }
+                ]
+              }
+            }
+          }
         },
         "responses": {
           "200": {
-            "description": "The answer, as server-sent events. A failure after this point is an `error` event.",
-            "content": { "text/event-stream": { "schema": { "$ref": "./reply-stream.v1.schema.json" } } }
+            "description": "To a question: the answer, as server-sent events, where a failure after this point is an `error` event. To a draft: the suggestions.",
+            "content": {
+              "text/event-stream": { "schema": { "$ref": "./reply-stream.v1.schema.json" } },
+              "application/json": { "schema": { "$ref": "#/components/schemas/QuestionSuggestions" } }
+            }
           },
           "400": {
-            "description": "`invalid_prompt`: Tug could not read the prompt, so no answer starts.",
+            "description": "`invalid_prompt`: Tug could not read the prompt or the draft, so it did not start.",
+            "content": {
+              "application/json": { "schema": { "$ref": "./reply-stream.v1.schema.json#/$defs/error" } }
+            }
+          },
+          "default": {
+            "description": "Tug could not suggest anything for a draft, such as `model_unavailable`.",
             "content": {
               "application/json": { "schema": { "$ref": "./reply-stream.v1.schema.json#/$defs/error" } }
             }
@@ -47,6 +65,51 @@
         "required": ["prompt"],
         "additionalProperties": false,
         "examples": [{ "prompt": "How did Apple do in November?", "model": "nova" }]
+      },
+      "QuestionDraft": {
+        "description": "A question as the user has written it so far.",
+        "type": "object",
+        "properties": {
+          "draft": {
+            "type": "string",
+            "minLength": 1,
+            "description": "At most `maxPromptChars` in settings.json."
+          }
+        },
+        "required": ["draft"],
+        "additionalProperties": false,
+        "examples": [{ "draft": "how is apple doing lately" }]
+      },
+      "QuestionSuggestions": {
+        "description": "Wordings of a draft that Tug can answer from its data.",
+        "type": "object",
+        "properties": {
+          "questions": {
+            "description": "At most `questionHelper.maxSuggestions` in settings.json. None when Tug can not help with the draft.",
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "note": {
+            "description": "What the data can not answer, when part of the draft is beyond it.",
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": ["questions"],
+        "additionalProperties": false,
+        "examples": [
+          {
+            "questions": [
+              "How did Apple's (AAPL) regular-hours closing price change over the last month?",
+              "How did Apple's (AAPL) revenue and net income change in its latest fiscal year?",
+              "How did Apple (AAPL) do against the S&P 500 index over the last three months?"
+            ]
+          },
+          {
+            "questions": ["What was Apple's (AAPL) free cash flow in its latest fiscal year?"],
+            "note": "There is no data on dividends."
+          }
+        ]
       }
     }
   }

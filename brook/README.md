@@ -54,6 +54,7 @@ curl -N http://127.0.0.1:8080/v1/equity-research \
 |---|---|---|
 | `/v1/language-model` | `messages`, each with `role` and `content` | `delta` events, then `done` or `error` |
 | `/v1/equity-research` | `prompt`, optional `model` such as `nova` | `progress` and `delta` events, then `done` or `error` |
+| `/v1/equity-research/suggestions` | `draft` | Not a stream: JSON with up to three better wordings, and a note on what the data can't answer |
 
 Users' conversations are saved in DynamoDB, when `BROOK_CONVERSATIONS_TABLE` names the table. Each user reaches only their own, and they expire 90 days after the last save.
 

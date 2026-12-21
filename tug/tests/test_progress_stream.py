@@ -28,6 +28,7 @@ class ProgressStreamTests(unittest.TestCase):
             answer=answer,
             answer_workers=AnswerWorkers(max_workers=1),
             models={"default": BedrockModel("fixture")},
+            question_helper=Mock(),
         )
         return app.test_client().post("/invocations", json={"prompt": "Question", **payload})
 
@@ -58,7 +59,9 @@ class ProgressStreamTests(unittest.TestCase):
     def test_ping_says_busy_while_an_answer_is_being_worked_on(self) -> None:
         app = Flask("test-tug-stream")
         workers = AnswerWorkers(max_workers=1)
-        register_routes(app, answer=Mock(), answer_workers=workers, models={})
+        register_routes(
+            app, answer=Mock(), answer_workers=workers, models={}, question_helper=Mock()
+        )
         release = Event()
 
         def status() -> Any:

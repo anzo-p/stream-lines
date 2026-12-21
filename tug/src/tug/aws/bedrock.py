@@ -103,7 +103,7 @@ class Conversation:
         if model.cache_prompt:
             # Covers the tool definitions too, which Bedrock reads before the instructions.
             self._system.append({"cachePoint": {"type": "default"}})
-        self._tool_config = tool_config(tools)
+        self._tool_config = tool_config(tools) if tools else None
         self._messages: list[dict[str, Any]] = [{"role": "user", "content": [{"text": prompt}]}]
 
     def next_turn(
@@ -159,13 +159,15 @@ class Conversation:
         while True:
             self._wait_for_turn(deadline, report_progress)
             try:
-                response: dict[str, Any] = self._client.converse(
-                    modelId=self._model_id,
-                    system=self._system,
-                    messages=messages,
-                    toolConfig=self._tool_config,
-                    inferenceConfig=self._inference_config,
-                )
+                request: dict[str, Any] = {
+                    "modelId": self._model_id,
+                    "system": self._system,
+                    "messages": messages,
+                    "inferenceConfig": self._inference_config,
+                }
+                if self._tool_config:
+                    request["toolConfig"] = self._tool_config
+                response: dict[str, Any] = self._client.converse(**request)
                 return response
             except ClientError as error:
                 longest = next(waits, None)

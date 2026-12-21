@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ask } from '#lib/ask.ts';
+	import { ask, suggest } from '#lib/ask.ts';
 	import { conversations } from '#lib/conversations.svelte.ts';
 	import { modeDetails } from '#lib/modes.ts';
 	import Composer from './Composer.svelte';
@@ -14,6 +14,7 @@
 	onsend={ask}
 	onstop={() => conversations.stop()}
 	beforeSend={conversations.mode === 'equity-research' ? modelPicker : undefined}
+	onsuggest={conversations.mode === 'equity-research' ? suggest : undefined}
 />
 <p class="mt-2 text-center text-xs text-zinc-500">{details.note}</p>
 

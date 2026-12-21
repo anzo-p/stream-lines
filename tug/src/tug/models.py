@@ -41,3 +41,15 @@ def bedrock_models(
         )
     models["default"] = models[default]
     return models
+
+
+def question_helper_model(
+    models: Mapping[str, BedrockModel],
+    question_helper: Mapping[str, Any] = CONVERSATION["questionHelper"],
+) -> BedrockModel:
+    alias = question_helper["model"]
+    if alias not in models:
+        raise ValueError(
+            f"The question helper's model {alias} is not one of the models in use, {sorted(models)}."
+        )
+    return models[alias]

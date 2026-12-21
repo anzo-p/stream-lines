@@ -9,6 +9,7 @@ pub(crate) struct ConversationSettings {
     pub(crate) language_model_limits: LanguageModelLimits,
     pub(crate) language_model: LanguageModelSettings,
     pub(crate) saved_conversation: SavedConversationLimits,
+    pub(crate) question_helper: QuestionHelperSettings,
     stream_keepalive_seconds: u64,
     patience: HashMap<String, Patience>,
 }
@@ -24,6 +25,12 @@ enum Patience {
         #[serde(rename = "plusSeconds")]
         plus_seconds: u64,
     },
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct QuestionHelperSettings {
+    pub(crate) max_suggestions: usize,
 }
 
 /// The history Bridge sends with each question. It leaves out the oldest turns to fit.
@@ -66,6 +73,10 @@ impl ConversationSettings {
 
     pub(crate) fn tug_patience(&self) -> Duration {
         self.patience("brook")
+    }
+
+    pub(crate) fn question_helper_patience(&self) -> Duration {
+        self.patience("brookQuestionHelper")
     }
 
     pub(crate) fn language_model_start_patience(&self) -> Duration {
@@ -162,6 +173,14 @@ mod tests {
     #[test]
     fn waits_for_tug_longer_than_tug_works() {
         assert!(CONVERSATION_SETTINGS.tug_patience() > CONVERSATION_SETTINGS.patience("tug"));
+    }
+
+    #[test]
+    fn waits_for_suggestions_longer_than_tug_works_and_less_than_lambda_runs() {
+        let waits = CONVERSATION_SETTINGS.question_helper_patience();
+        assert!(waits > CONVERSATION_SETTINGS.patience("questionHelper"));
+        assert!(waits < CONVERSATION_SETTINGS.patience("brookLambda"));
+        assert!(CONVERSATION_SETTINGS.question_helper.max_suggestions > 0);
     }
 
     #[test]

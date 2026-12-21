@@ -45,6 +45,32 @@
         }
       }
     },
+    "/v1/equity-research/suggestions": {
+      "post": {
+        "summary": "Have the equity research agent suggest better wordings of a draft question",
+        "parameters": [{ "$ref": "#/components/parameters/BodyHash" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "./equity-research-agent-api.v1.json#/components/schemas/QuestionDraft" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The suggestions.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "./equity-research-agent-api.v1.json#/components/schemas/QuestionSuggestions" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "default": { "$ref": "#/components/responses/Refused" }
+        }
+      }
+    },
     "/v1/conversations": {
       "get": {
         "summary": "List the saved conversations",

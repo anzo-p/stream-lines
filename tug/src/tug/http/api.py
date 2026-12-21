@@ -9,10 +9,16 @@ from flask.typing import ResponseReturnValue
 
 from ..aws.bedrock import BedrockModel, ModelUnavailable
 from ..aws.guardrails import GuardrailUnavailable
-from ..deadline import REQUEST_TIMEOUT, AnswerWorkers, RequestDeadlineExceeded
+from ..deadline import (
+    QUESTION_HELPER_TIMEOUT,
+    REQUEST_TIMEOUT,
+    AnswerWorkers,
+    RequestDeadlineExceeded,
+)
 from ..invocation import Invocation, invocation_logger
 from ..model_context.publication import CatalogMismatch
-from .validation import INVALID_PROMPT, MAX_BODY_BYTES, read_prompt
+from ..question_helper import QuestionHelper
+from .validation import INVALID_PROMPT, MAX_BODY_BYTES, read_text
 
 
 class Event(NamedTuple):
@@ -29,6 +35,7 @@ def register_routes(
     answer: Callable[..., tuple[str, dict[str, Any]]],
     answer_workers: AnswerWorkers,
     models: Mapping[str, BedrockModel],
+    question_helper: QuestionHelper,
 ) -> None:
     app.config["MAX_CONTENT_LENGTH"] = MAX_BODY_BYTES
     completions = invocation_logger()
@@ -54,7 +61,12 @@ def register_routes(
     def invoke() -> ResponseReturnValue:
         invocation = g.invocation = Invocation()
         payload = request.get_json(silent=True)
-        prompt = read_prompt(payload)
+        if isinstance(payload, dict) and "draft" in payload:
+            draft = read_text(payload, "draft")
+            if draft is None or "model" in payload:
+                return {"code": "invalid_prompt", "message": INVALID_PROMPT}, 400
+            return suggest_questions(draft, invocation)
+        prompt = read_text(payload, "prompt")
         if prompt is None or not isinstance(payload, dict):
             return {"code": "invalid_prompt", "message": INVALID_PROMPT}, 400
         alias = payload.get("model")
@@ -73,6 +85,30 @@ def register_routes(
             mimetype="text/event-stream",
             headers={"Cache-Control": "no-store"},
         )
+
+    def suggest_questions(draft: str, invocation: Invocation) -> ResponseReturnValue:
+        """The suggestions as one JSON object, or a failure as an error with its status."""
+        invocation.model_id = question_helper.model.model_id
+        deadline = invocation.started_at + QUESTION_HELPER_TIMEOUT
+        try:
+            running = answer_workers.start(question_helper.suggest, draft, deadline, invocation)
+            for _ in running.progress():
+                pass
+            invocation.outcome, suggestions = running.result()
+        except RequestDeadlineExceeded:
+            invocation.outcome = "timeout"
+            return refusal(failed("timeout", "Suggesting took too long. Try again.", 504))
+        except Exception as error:
+            failure = known_failure(error, invocation)
+            if failure is None:
+                raise
+            return refusal(failure)
+        finally:
+            invocation.stop()
+        if suggestions is None:
+            unreadable = "The model's suggestions could not be read. Try again."
+            return refusal(failed("unreadable_suggestions", unreadable, 502))
+        return suggestions
 
     def stream(events: Iterator[Event], invocation: Invocation) -> Iterator[str]:
         status = 500
@@ -104,29 +140,39 @@ def register_routes(
                 yield Event("progress", {"message": update}, 200)
             invocation.outcome, reply = running.result()
             yield from answered(reply["answer"])
-        except ModelUnavailable as error:
+        except RequestDeadlineExceeded:
+            invocation.outcome = "timeout"
+            timed_out = "The equity research request timed out. Try a more specific question."
+            yield from answered(timed_out)
+        except Exception as error:
+            failure = known_failure(error, invocation)
+            if failure is None:
+                raise
+            yield failure
+        finally:
+            # A request can end before its answer: at the deadline, or when the caller leaves.
+            invocation.stop()
+
+    def known_failure(error: Exception, invocation: Invocation) -> Event | None:
+        """The error event of a failure Tug expects, or None for any other."""
+        if isinstance(error, ModelUnavailable):
             invocation.outcome = "model_unavailable"
             app.logger.warning(
                 "Bedrock model unavailable (request_id=%s, code=%s)", invocation.request_id, error
             )
-            unavailable = "Tug cannot use the model right now."
-            yield failed("model_unavailable", unavailable, 503)
-        except CatalogMismatch as error:
+            return failed("model_unavailable", "Tug cannot use the model right now.", 503)
+        if isinstance(error, CatalogMismatch):
             invocation.outcome = "catalog_mismatch"
             app.logger.error(
                 "Glue disagrees with the protocol (request_id=%s): %s", invocation.request_id, error
             )
             mismatch = f"Glue disagrees with the protocol, so Tug stopped. {error}"
-            yield failed("catalog_mismatch", mismatch, 503)
-        except GuardrailUnavailable:
+            return failed("catalog_mismatch", mismatch, 503)
+        if isinstance(error, GuardrailUnavailable):
             invocation.outcome = "guardrail_unavailable"
             screening = "Prompt screening is temporarily unavailable. Try again shortly."
-            yield failed("guardrail_unavailable", screening, 503)
-        except RequestDeadlineExceeded:
-            invocation.outcome = "timeout"
-            timed_out = "The equity research request timed out. Try a more specific question."
-            yield from answered(timed_out)
-        except (BotoCoreError, ClientError) as error:
+            return failed("guardrail_unavailable", screening, 503)
+        if isinstance(error, (BotoCoreError, ClientError)):
             invocation.outcome = "aws_error"
             code = type(error).__name__
             if isinstance(error, ClientError):
@@ -134,14 +180,17 @@ def register_routes(
             app.logger.error(
                 "AWS call failed (request_id=%s, code=%s)", invocation.request_id, code
             )
-            yield failed("aws_error", "An AWS call failed. Check the AgentCore runtime logs.", 502)
-        finally:
-            # A request can end before its answer: at the deadline, or when the caller leaves.
-            invocation.stop()
+            return failed("aws_error", "An AWS call failed. Check the AgentCore runtime logs.", 502)
+        return None
 
 
 def failed(code: str, message: str, status: int) -> Event:
     return Event("error", {"code": code, "message": message}, status)
+
+
+def refusal(error: Event) -> tuple[dict[str, Any], int]:
+    """An error event as a JSON reply of its own, with its status."""
+    return error.data, error.status
 
 
 def answered(text: str) -> Iterator[Event]:

@@ -94,6 +94,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/equity-research/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Have the equity research agent suggest better wordings of a draft question */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description The SHA-256 of the body, as hex. CloudFront needs it to sign the call, and refuses a call without it. */
+                    "x-amz-content-sha256": components["parameters"]["BodyHash"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["QuestionDraft"];
+                };
+            };
+            responses: {
+                /** @description The suggestions. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["QuestionSuggestions"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                default: components["responses"]["Refused"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/conversations": {
         parameters: {
             query?: never;
@@ -531,6 +576,38 @@ export interface components {
         prompt: string;
         /** @description The model to use, as named under `equityResearchModels` in settings.json. Left out for the default. */
         model: string;
+        /**
+         * @description A question as the user has written it so far.
+         * @example {
+         *       "draft": "how is apple doing lately"
+         *     }
+         */
+        QuestionDraft: {
+            /** @description At most `maxPromptChars` in settings.json. */
+            draft: string;
+        };
+        /**
+         * @description Wordings of a draft that Tug can answer from its data.
+         * @example {
+         *       "questions": [
+         *         "How did Apple's (AAPL) regular-hours closing price change over the last month?",
+         *         "How did Apple's (AAPL) revenue and net income change in its latest fiscal year?",
+         *         "How did Apple (AAPL) do against the S&P 500 index over the last three months?"
+         *       ]
+         *     }
+         * @example {
+         *       "questions": [
+         *         "What was Apple's (AAPL) free cash flow in its latest fiscal year?"
+         *       ],
+         *       "note": "There is no data on dividends."
+         *     }
+         */
+        QuestionSuggestions: {
+            /** @description At most `questionHelper.maxSuggestions` in settings.json. None when Tug can not help with the draft. */
+            questions: string[];
+            /** @description What the data can not answer, when part of the draft is beyond it. */
+            note?: string;
+        };
     };
     responses: {
         /** @description `unauthorized`: the access token is missing, wrong or expired. */

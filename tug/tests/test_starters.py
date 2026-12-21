@@ -16,8 +16,9 @@ from starters.pool import (
     save,
     shelves,
 )
-from starters.writer import StarterWriter, companies, parse_starters, request
+from starters.writer import StarterWriter, parse_starters, request
 from tug.aws.bedrock import BedrockModel
+from tug.model_context.data_description import companies
 
 
 def pool_of(**shelves_wanted: tuple[int, list[str]]) -> dict[str, Any]:

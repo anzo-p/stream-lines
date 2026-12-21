@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import conversationsApi from '../../../../protocol/conversations/conversations-api.v1.json';
+import equityResearchAgentApi from '../../../../protocol/conversations/equity-research-agent-api.v1.json';
 import replyStream from '../../../../protocol/conversations/reply-stream.v1.schema.json';
 import {
 	describedCallOf,
@@ -7,7 +8,12 @@ import {
 	expectCallAsDescribed,
 	expectToFit
 } from './api-contract.ts';
-import { askLanguageModel, askEquityResearchAgent, BrookError } from './client.ts';
+import {
+	askLanguageModel,
+	askEquityResearchAgent,
+	BrookError,
+	suggestQuestions
+} from './client.ts';
 import {
 	deleteConversation,
 	getConversation,
@@ -30,6 +36,8 @@ function describedBrook() {
 	const replies: Record<string, () => Response> = {
 		'POST /v1/language-model': () => new Response(answered()),
 		'POST /v1/equity-research': () => new Response(answered()),
+		'POST /v1/equity-research/suggestions': () =>
+			Response.json(equityResearchAgentApi.components.schemas.QuestionSuggestions.examples[0]),
 		'GET /v1/conversations': () => Response.json(schemas.ConversationList.examples[0]),
 		'GET /v1/conversations/{id}': () => Response.json(conversation),
 		'PUT /v1/conversations/{id}': () => Response.json(schemas.SavedVersion.examples[0]),
@@ -60,6 +68,9 @@ describe('Brook API', () => {
 		const question = [{ role: 'user' as const, content: 'What is a stock index?' }];
 		await finish(askLanguageModel(question, answerIds, 'token', signal));
 		await finish(askEquityResearchAgent('How did Apple do?', 'nova', answerIds, 'token', signal));
+		expect(await suggestQuestions('how is apple doing', 'token', signal)).toEqual(
+			equityResearchAgentApi.components.schemas.QuestionSuggestions.examples[0]
+		);
 		expect(await listConversations('token', signal)).toEqual(
 			schemas.ConversationList.examples[0].conversations
 		);

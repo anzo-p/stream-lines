@@ -1,8 +1,6 @@
 """Asks a Bedrock model for new starters, describing the data as Tug sees it."""
 
 import json
-import re
-from datetime import date
 from typing import Any
 
 from tug.aws.bedrock import BedrockModel
@@ -43,17 +41,6 @@ class StarterWriter:
         return parse_starters("".join(block.get("text", "") for block in content))
 
 
-def describe_data(tables: list[str], companies: list[str], today: date) -> str:
-    return "\n\n".join(
-        [
-            f"Today's date is {today.isoformat()}.",
-            "# Companies\n\n" + "; ".join(companies),
-            "# Tables",
-            *tables,
-        ]
-    )
-
-
 def request(pool: Pool, section: str, level: str, count: int) -> str:
     existing = [
         text
@@ -81,20 +68,3 @@ def parse_starters(text: str) -> list[str]:
     except ValueError:
         return []
     return [item for item in parsed if isinstance(item, str)] if isinstance(parsed, list) else []
-
-
-def companies(companies_yaml: str) -> list[str]:
-    """Each company as its tickers and name, such as "AAPL Apple, Inc.", from companies.yaml."""
-    listed: list[str] = []
-    name = None
-    tickers: list[str] = []
-    for line in companies_yaml.splitlines():
-        if found := re.match(r'\s*- name: "?(.*?)"?\s*$', line):
-            if name:
-                listed.append(f"{' '.join(tickers)} {name}")
-            name, tickers = found[1], []
-        elif name and (found := re.match(r"\s*- ticker: (\S+)", line)):
-            tickers.append(found[1])
-    if name:
-        listed.append(f"{' '.join(tickers)} {name}")
-    return listed

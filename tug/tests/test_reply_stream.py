@@ -1,6 +1,7 @@
 import unittest
 from collections.abc import Callable
 from typing import Any
+from unittest.mock import Mock
 
 from botocore.exceptions import ClientError
 from fixtures import check_fits, protocol_file, reply_stream_events
@@ -44,6 +45,7 @@ def post(answer: Callable[..., Any], **question: Any) -> TestResponse:
         answer=answer,
         answer_workers=AnswerWorkers(max_workers=1),
         models={"default": model, QUESTION["model"]: model},
+        question_helper=Mock(),
     )
     return app.test_client().post(PATH, json={"prompt": "Question", **question})
 
