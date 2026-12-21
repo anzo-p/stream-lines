@@ -101,10 +101,10 @@
 			onclick={askForSuggestions}
 			disabled={!helperReady || !!suggesting}
 			aria-busy={!!suggesting}
-			aria-label="Suggest better questions"
+			aria-label="Help improve my question"
 			title={isSuggestActionablePhrase(prompt)
-				? 'Suggest better questions'
-				: 'Write a few more words to get suggestions'}
+				? 'Help improve my question'
+				: 'Write a few more words, and I can help improve it'}
 			class="grid size-9 shrink-0 place-items-center rounded-full text-zinc-500 transition-opacity"
 			class:opacity-30={!helperReady}
 		>
@@ -126,7 +126,7 @@
 			type="submit"
 			disabled={!prompt.trim()}
 			aria-label="Send"
-			class="grid size-9 shrink-0 place-items-center rounded-full bg-zinc-900 text-white disabled:opacity-30 dark:bg-zinc-100 dark:text-zinc-900"
+			class="grid size-9 shrink-0 place-items-center rounded-full bg-[oklch(55%_0.11_163)] text-white disabled:opacity-30"
 		>
 			<svg viewBox="0 0 24 24" class="size-5" fill="none" stroke="currentColor" stroke-width="2.2">
 				<path d="M12 19V5M5 12l7-7 7 7" stroke-linecap="round" stroke-linejoin="round" />
