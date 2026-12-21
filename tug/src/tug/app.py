@@ -70,7 +70,7 @@ def create_app() -> Flask:
         guardrails=guardrails,
         guardrail_threshold=float(os.environ.get("TUG_PROMPT_INJECTION_THRESHOLD", "0.6")),
         max_query_attempts=int(os.environ.get("TUG_MAX_QUERY_ATTEMPTS", "12")),
-        max_python_sessions=int(os.environ.get("TUG_MAX_PYTHON_SESSIONS", "4")),
+        max_python_sessions=int(os.environ.get("TUG_MAX_PYTHON_SESSIONS", "6")),
         max_model_turns=int(os.environ.get("TUG_MAX_MODEL_TURNS", "20")),
         tables=tables,
         logger=app.logger,
