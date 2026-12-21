@@ -17,7 +17,7 @@ pub(crate) struct Conversation {
     title: String,
     mode: Mode,
     #[serde(skip_serializing_if = "Option::is_none")]
-    tug_model: Option<String>,
+    equity_research_model: Option<String>,
     updated_at: String,
     shown_message_id: Uuid,
     messages: Vec<Message>,
@@ -26,8 +26,8 @@ pub(crate) struct Conversation {
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 enum Mode {
-    Chat,
-    MarketData,
+    LanguageModel,
+    EquityResearch,
 }
 
 #[derive(Deserialize, Serialize)]

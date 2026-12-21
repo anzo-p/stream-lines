@@ -7,12 +7,12 @@ import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 import * as cr from 'aws-cdk-lib/custom-resources';
 import { Construct } from 'constructs';
-import { tugModelsInUse } from '../conversation';
+import { equityResearchModelsInUse } from '../conversation';
 import { imageTagFromContext } from '../image-tag';
 import { LakeStack } from '../lake/main-stack';
 import { TugSettings } from '../settings';
 
-export const tugRuntimeName = 'tug_market_data';
+export const tugRuntimeName = 'tug_equity_research';
 export const tugRuntimeArnParameterName = '/stream-lines/tug/runtime-arn';
 
 interface TugProps {
@@ -29,10 +29,10 @@ export class Tug extends Construct {
     const stack = cdk.Stack.of(this);
     const bucket = s3.Bucket.fromBucketName(this, 'AppBucket', lake.appBucketName);
     const { allProtocolDatasetsGlueTables, databaseName, parquetPrefix: prefix, workgroupName } = lake;
-    const models = tugModelsInUse();
+    const models = equityResearchModelsInUse();
     const runtimeName = tugRuntimeName;
     const interpreter = new agentcore.CfnCodeInterpreterCustom(this, 'CodeInterpreter', {
-      name: 'tug_market_data_python',
+      name: 'tug_equity_research_python',
       description: 'Isolated Python analysis of Tug query results',
       networkConfiguration: { networkMode: 'SANDBOX' }
     });
@@ -164,7 +164,7 @@ export class Tug extends Construct {
     const runtime = new agentcore.CfnRuntime(this, 'AgentRuntime', {
       agentRuntimeArtifact: { containerConfiguration: { containerUri: ecrRepository.repositoryUriForTag(imageTag) } },
       agentRuntimeName: runtimeName,
-      description: 'Answers market-data questions using published Floorist price aggregates in Athena',
+      description: 'Answers equity research questions from the published datasets in Athena',
       environmentVariables: {
         AWS_REGION: stack.region,
         TUG_ATHENA_WORKGROUP: workgroupName,

@@ -42,14 +42,14 @@ export async function deleteConversation(id: string, token: string, signal: Abor
 }
 
 export function toSent(conversation: Conversation): SentConversation {
-	const { id, version, title, mode, tugModel } = conversation;
+	const { id, version, title, mode, equityResearchModel } = conversation;
 	const { messages, shownMessageId } = withoutPending(conversation);
 	return {
 		id,
 		version,
 		title,
 		mode,
-		...(tugModel ? { tugModel } : {}),
+		...(equityResearchModel ? { equityResearchModel } : {}),
 		updatedAt: new Date(conversation.updatedAt).toISOString(),
 		shownMessageId,
 		messages: messages.map(({ id, parentId, role, text, progress, failure }) => ({

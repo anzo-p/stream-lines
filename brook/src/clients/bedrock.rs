@@ -21,12 +21,12 @@ use crate::{
 
 // The protocol of Bedrock ConverseStream API is entirely defined by AWS
 #[derive(Clone)]
-pub struct BedrockChat {
+pub struct LanguageModel {
     client: Client,
     model_id: Arc<str>,
 }
 
-impl BedrockChat {
+impl LanguageModel {
     pub fn new(client: Client, model_id: String) -> Self {
         Self {
             client,
@@ -37,24 +37,24 @@ impl BedrockChat {
     pub(crate) async fn start_stream(
         &self,
         user: &AuthenticatedUser,
-        messages: Vec<ChatMessage>,
-    ) -> Result<ChatStream, ChatStreamError> {
+        messages: Vec<Turn>,
+    ) -> Result<ConverseStream, ConverseStreamError> {
         let started = Instant::now();
         let upstream = self
             .open(messages)
             .await
             .inspect_err(|error| log_failure(&user.subject, started, error))?;
-        Ok(ChatStream {
+        Ok(ConverseStream {
             upstream,
             user: user.subject.clone(),
             started,
-            deadline: Instant::now() + CONVERSATION_SETTINGS.chat_stream_patience(),
+            deadline: Instant::now() + CONVERSATION_SETTINGS.language_model_stream_patience(),
             stop_reason: None,
             usage: None,
         })
     }
 
-    async fn open(&self, messages: Vec<ChatMessage>) -> Result<BedrockStream, ChatStreamError> {
+    async fn open(&self, messages: Vec<Turn>) -> Result<BedrockStream, ConverseStreamError> {
         let request = self
             .client
             .converse_stream()
@@ -62,26 +62,29 @@ impl BedrockChat {
             .set_messages(Some(into_bedrock_messages(messages)?))
             .inference_config(
                 InferenceConfiguration::builder()
-                    .max_tokens(CONVERSATION_SETTINGS.chat_model.max_tokens)
+                    .max_tokens(CONVERSATION_SETTINGS.language_model.max_tokens)
                     .build(),
             );
-        timeout(CONVERSATION_SETTINGS.chat_start_patience(), request.send())
-            .await
-            .map_err(|_| ChatStreamError::OpenTimeout)?
-            .map_err(|error| ChatStreamError::OpenFailed(aws_error_code(&error)))
+        timeout(
+            CONVERSATION_SETTINGS.language_model_start_patience(),
+            request.send(),
+        )
+        .await
+        .map_err(|_| ConverseStreamError::OpenTimeout)?
+        .map_err(|error| ConverseStreamError::OpenFailed(aws_error_code(&error)))
     }
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct ChatMessage {
-    pub(crate) role: ChatRole,
+pub(crate) struct Turn {
+    pub(crate) role: Role,
     pub(crate) content: String,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub(crate) enum ChatRole {
+pub(crate) enum Role {
     User,
     Assistant,
 }
@@ -92,7 +95,7 @@ struct Usage {
     output_tokens: i32,
 }
 
-pub(crate) struct ChatStream {
+pub(crate) struct ConverseStream {
     upstream: BedrockStream,
     user: String,
     started: Instant,
@@ -101,7 +104,7 @@ pub(crate) struct ChatStream {
     usage: Option<Usage>,
 }
 
-pub(crate) enum ChatStreamError {
+pub(crate) enum ConverseStreamError {
     EncodeMessages,
     OpenTimeout,
     OpenFailed(String),
@@ -110,7 +113,7 @@ pub(crate) enum ChatStreamError {
     Incomplete,
 }
 
-impl ChatStreamError {
+impl ConverseStreamError {
     fn code(&self) -> &str {
         match self {
             Self::EncodeMessages => "encode_messages",
@@ -122,8 +125,8 @@ impl ChatStreamError {
     }
 }
 
-impl ChatStream {
-    pub(crate) async fn next_event(&mut self) -> Result<ReplyEvent, ChatStreamError> {
+impl ConverseStream {
+    pub(crate) async fn next_event(&mut self) -> Result<ReplyEvent, ConverseStreamError> {
         let result = self.read_event().await;
         match &result {
             Ok(ReplyEvent::Done(_)) => info!(
@@ -132,7 +135,7 @@ impl ChatStream {
                 stop_reason = self.stop_reason.as_ref().map(StopReason::as_str),
                 input_tokens = self.usage.as_ref().map(|usage| usage.input_tokens),
                 output_tokens = self.usage.as_ref().map(|usage| usage.output_tokens),
-                "Bedrock chat completed"
+                "Language model reply completed"
             ),
             Ok(_) => {}
             Err(error) => log_failure(&self.user, self.started, error),
@@ -140,11 +143,11 @@ impl ChatStream {
         result
     }
 
-    async fn read_event(&mut self) -> Result<ReplyEvent, ChatStreamError> {
+    async fn read_event(&mut self) -> Result<ReplyEvent, ConverseStreamError> {
         loop {
             let poll_deadline = self
                 .deadline
-                .min(Instant::now() + CONVERSATION_SETTINGS.chat_pause_patience());
+                .min(Instant::now() + CONVERSATION_SETTINGS.language_model_pause_patience());
             match timeout_at(poll_deadline, self.upstream.stream.recv()).await {
                 Ok(Ok(Some(ConverseStreamOutput::ContentBlockDelta(event)))) => {
                     if let Some(ContentBlockDelta::Text(text)) = event.delta {
@@ -168,22 +171,24 @@ impl ChatStream {
                         Some(_) => Ok(ReplyEvent::Done(Done {
                             conversation_version: None,
                         })),
-                        None => Err(ChatStreamError::Incomplete),
+                        None => Err(ConverseStreamError::Incomplete),
                     };
                 }
-                Ok(Err(error)) => return Err(ChatStreamError::Interrupted(aws_error_code(&error))),
-                Err(_) => return Err(ChatStreamError::Timeout),
+                Ok(Err(error)) => {
+                    return Err(ConverseStreamError::Interrupted(aws_error_code(&error)));
+                }
+                Err(_) => return Err(ConverseStreamError::Timeout),
             }
         }
     }
 }
 
-fn log_failure(user: &str, started: Instant, error: &ChatStreamError) {
+fn log_failure(user: &str, started: Instant, error: &ConverseStreamError) {
     warn!(
         user,
         elapsed_ms = started.elapsed().as_millis(),
         error_code = error.code(),
-        "Bedrock chat failed"
+        "Language model reply failed"
     );
 }
 
@@ -195,13 +200,13 @@ fn aws_error_code<E: ProvideErrorMetadata, R>(error: &SdkError<E, R>) -> String 
         .to_owned()
 }
 
-fn into_bedrock_messages(messages: Vec<ChatMessage>) -> Result<Vec<Message>, ChatStreamError> {
+fn into_bedrock_messages(messages: Vec<Turn>) -> Result<Vec<Message>, ConverseStreamError> {
     let messages: Result<Vec<_>, _> = messages
         .into_iter()
         .map(|message| {
             let role = match message.role {
-                ChatRole::User => ConversationRole::User,
-                ChatRole::Assistant => ConversationRole::Assistant,
+                Role::User => ConversationRole::User,
+                Role::Assistant => ConversationRole::Assistant,
             };
             Message::builder()
                 .role(role)
@@ -209,5 +214,5 @@ fn into_bedrock_messages(messages: Vec<ChatMessage>) -> Result<Vec<Message>, Cha
                 .build()
         })
         .collect();
-    messages.map_err(|_| ChatStreamError::EncodeMessages)
+    messages.map_err(|_| ConverseStreamError::EncodeMessages)
 }

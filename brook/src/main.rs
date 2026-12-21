@@ -19,9 +19,9 @@ use tracing_subscriber::EnvFilter;
 
 use crate::{
     auth::Authorizer,
-    clients::{bedrock::BedrockChat, dynamodb::ConversationStore, tug::MarketDataChat},
+    clients::{bedrock::LanguageModel, dynamodb::ConversationStore, tug::EquityResearchAgent},
     config::{CONVERSATION_SETTINGS, Config},
-    http::ChatAccess,
+    http::ConversationAccess,
 };
 
 #[tokio::main]
@@ -44,21 +44,21 @@ async fn main() -> Result<()> {
             Authorizer::with_published_keys(&tokens.issuer, tokens.client_id, tokens.scope).await?
         }
     };
-    let access = ChatAccess {
+    let access = ConversationAccess {
         authorizer,
         token_header: tokens.request_header,
     };
-    let chat = BedrockChat::new(
+    let language_model = LanguageModel::new(
         aws_sdk_bedrockruntime::Client::new(&aws),
-        CONVERSATION_SETTINGS.chat_model.model_id.clone(),
+        CONVERSATION_SETTINGS.language_model.model_id.clone(),
     );
-    let tug = config.tug.map(|tug| {
+    let equity_research_agent = config.tug.map(|tug| {
         // The SDK drops a stream after a few silent seconds, but a model call takes longer.
-        // MarketDataChat has its own deadline.
+        // EquityResearchAgent has its own deadline.
         let agentcore = aws_sdk_bedrockagentcore::config::Builder::from(&aws)
             .stalled_stream_protection(StalledStreamProtectionConfig::disabled())
             .build();
-        MarketDataChat::new(
+        EquityResearchAgent::new(
             aws_sdk_bedrockagentcore::Client::from_conf(agentcore),
             tug.runtime,
             tug.session_key,
@@ -75,14 +75,14 @@ async fn main() -> Result<()> {
     info!(
         address = %listener.local_addr()?,
         region = %config.region,
-        tug_configured = tug.is_some(),
+        tug_configured = equity_research_agent.is_some(),
         conversations_configured = conversations.is_some(),
         "Brook listening"
     );
     http::serve(
         listener,
-        chat,
-        tug,
+        language_model,
+        equity_research_agent,
         conversations,
         access,
         shutdown_signal(),

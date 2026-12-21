@@ -10,22 +10,25 @@ use crate::{
     answer_recorder::AnswerRecorder,
     app_error::AppError,
     auth::AuthenticatedUser,
-    clients::{dynamodb::ConversationStore, tug::MarketDataChat},
+    clients::{dynamodb::ConversationStore, tug::EquityResearchAgent},
     config::CONVERSATION_SETTINGS,
     conversation::AnswerIds,
 };
 
 use super::{error_response::HttpError, replies::Replies};
 
-pub(super) fn router(tug: Option<MarketDataChat>, store: Option<ConversationStore>) -> Router {
+pub(super) fn router(
+    agent: Option<EquityResearchAgent>,
+    store: Option<ConversationStore>,
+) -> Router {
     Router::new()
-        .route("/v1/market-data/chat", post(reply))
-        .with_state((tug, store))
+        .route("/v1/equity-research", post(reply))
+        .with_state((agent, store))
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct MarketDataRequest {
+struct EquityResearchQuestion {
     prompt: String,
     model: Option<String>,
     #[serde(rename = "answerIds")]
@@ -33,11 +36,11 @@ struct MarketDataRequest {
 }
 
 async fn reply(
-    State((tug, store)): State<(Option<MarketDataChat>, Option<ConversationStore>)>,
+    State((agent, store)): State<(Option<EquityResearchAgent>, Option<ConversationStore>)>,
     Extension(user): Extension<AuthenticatedUser>,
-    payload: Result<Json<MarketDataRequest>, JsonRejection>,
+    payload: Result<Json<EquityResearchQuestion>, JsonRejection>,
 ) -> Result<Response, HttpError> {
-    let tug = tug.ok_or(AppError::TugNotConfigured)?;
+    let agent = agent.ok_or(AppError::EquityResearchNotConfigured)?;
     let Json(request) = payload.map_err(|error| {
         HttpError::invalid_request(error, "Expected a JSON body containing a prompt")
     })?;
@@ -52,16 +55,16 @@ async fn reply(
                 .bytes()
                 .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-'))
     {
-        return Err(AppError::UnsupportedTugModel.into());
+        return Err(AppError::UnsupportedEquityResearchModel.into());
     }
-    let replies = tug
+    let replies = agent
         .start(&user, &request.prompt, request.model.as_deref())
         .await
         .map_err(AppError::from)?;
     let recorder = store
         .zip(request.answer_ids)
         .map(|(store, answer_ids)| AnswerRecorder::new(store, user, answer_ids));
-    Ok(Replies::Tug(replies).respond(recorder))
+    Ok(Replies::EquityResearch(replies).respond(recorder))
 }
 
 #[cfg(test)]
@@ -87,15 +90,15 @@ mod tests {
     use crate::{
         api_contract::{self, check_reply, check_tug_question},
         auth::tests::{OTHER_USER_TOKEN, REFRESHED_TOKEN, TOKEN, fixed_key},
-        clients::{bedrock::BedrockChat, dynamodb::tests::DynamoDbFixture, tug::TugRuntime},
+        clients::{bedrock::LanguageModel, dynamodb::tests::DynamoDbFixture, tug::TugRuntime},
         conversation::tests as conversation,
-        http::{ChatAccess, router},
+        http::{ConversationAccess, router},
         reply_events::tests::example,
     };
 
     use super::*;
 
-    /// A market-data reply as the protocol's examples show it.
+    /// An equity research reply as the protocol's examples show it.
     fn example_events() -> Vec<Value> {
         vec![
             example("progress", &["message"]),
@@ -167,7 +170,7 @@ mod tests {
                     }
                     Some("opus") => progress.to_owned() + &failure("model_unavailable"),
                     Some("unknown") => failure("unsupported_model"),
-                    Some("broken") => failure("tug_failed"),
+                    Some("broken") => failure("equity_research_failed"),
                     Some(_) => progress.to_owned(),
                     None => concat!(
                         "event: delta\ndata: {\"text\": \"Fixture answer\"}\n\n",
@@ -200,7 +203,7 @@ mod tests {
                 }))
                 .build(),
         );
-        let tug = MarketDataChat::new(
+        let agent = EquityResearchAgent::new(
             client,
             TugRuntime::Fixed(
                 "arn:aws:bedrock-agentcore:eu-north-1:123456789012:runtime/tug_test-a1b2c3d4e5"
@@ -209,7 +212,7 @@ mod tests {
             hmac::Key::new(hmac::HMAC_SHA256, &[1; 32]),
         );
         let direct_connector = fixture.clone();
-        let bedrock = BedrockChat::new(
+        let language_model = LanguageModel::new(
             aws_sdk_bedrockruntime::Client::from_conf(
                 aws_sdk_bedrockruntime::Config::builder()
                     .behavior_version(BehaviorVersion::latest())
@@ -221,11 +224,11 @@ mod tests {
             ),
             "fixture-model".into(),
         );
-        let access = ChatAccess {
+        let access = ConversationAccess {
             authorizer: fixed_key(),
             token_header: header::AUTHORIZATION,
         };
-        router(bedrock, Some(tug), store, access)
+        router(language_model, Some(agent), store, access)
     }
 
     #[tokio::test]
@@ -233,7 +236,7 @@ mod tests {
         let fixture = AgentCoreFixture::default();
         let app = brook_with(&fixture, None);
         let send = |token: Option<&str>, body: &'static str| {
-            let mut request = axum::http::Request::post("/v1/market-data/chat")
+            let mut request = axum::http::Request::post("/v1/equity-research")
                 .header(header::CONTENT_TYPE, "application/json");
             if let Some(token) = token {
                 request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
@@ -340,8 +343,8 @@ mod tests {
 
     #[test]
     fn reads_the_question_of_the_protocol() {
-        let question: MarketDataRequest =
-            serde_json::from_value(api_contract::example("MarketDataQuestion")).unwrap();
+        let question: EquityResearchQuestion =
+            serde_json::from_value(api_contract::example("EquityResearchQuestion")).unwrap();
         assert!(question.answer_ids.is_some());
     }
 
@@ -378,9 +381,7 @@ mod tests {
         async fn ask(&self, token: &str, model: &str) -> Response {
             let body =
                 json!({"prompt": "Test question", "model": model, "answerIds": answer_ids()});
-            let response = self
-                .call(token, "POST", "/v1/market-data/chat", &body)
-                .await;
+            let response = self.call(token, "POST", "/v1/equity-research", &body).await;
             assert_eq!(response.status(), StatusCode::OK);
             response
         }
@@ -415,7 +416,7 @@ mod tests {
             .await
             .unwrap();
         let body = String::from_utf8(body.to_vec()).unwrap();
-        check_reply("POST", "/v1/market-data/chat", status, &body);
+        check_reply("POST", "/v1/equity-research", status, &body);
         body
     }
 

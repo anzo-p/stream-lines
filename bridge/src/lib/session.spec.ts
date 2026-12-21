@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const config = {
 	signInUrl: 'https://sign-in.test',
 	clientId: 'bridge-test',
-	scopes: 'openid email brook/chat'
+	scopes: 'openid email brook/conversations'
 };
 const tokenWith = (claims: object) =>
 	`e30.${btoa(JSON.stringify(claims)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}.sig`;

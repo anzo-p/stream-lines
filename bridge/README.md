@@ -1,6 +1,6 @@
 # Bridge
 
-The web page for [Brook](../brook/README.md): ask Tug about market data, or chat with a model, and watch the answers stream in.
+The web page for [Brook](../brook/README.md): ask the equity research agent, or a language model, and watch the answers stream in.
 
 ## Run
 

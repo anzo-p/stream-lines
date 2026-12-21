@@ -15,7 +15,7 @@ from tug.model_context.catalog import load_catalog
 from tug.model_context.partitions import PartitionPeriod, Partitions
 from tug.model_context.sql.guard import read_only_sql
 from tug.model_context.sql.tables import AthenaTables
-from tug.workflow import MarketDataWorkflow
+from tug.workflow import EquityResearchWorkflow
 
 MONTHLY = Partitions(PartitionPeriod.parse("P1M"), date(2026, 6, 1), date(2026, 12, 1))
 
@@ -172,7 +172,7 @@ class PartitionTests(unittest.TestCase):
         bedrock = Bedrock(bedrock_client)
         guardrails = Mock(spec=Guardrails)
         guardrails.prompt_injection_score.return_value = 0
-        workflow = MarketDataWorkflow(
+        workflow = EquityResearchWorkflow(
             athena=athena,
             glue=glue,
             bedrock=bedrock,

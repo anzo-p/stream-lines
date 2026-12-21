@@ -14,14 +14,16 @@ def listing(default: str, **models: dict[str, Any]) -> dict[str, Any]:
 
 class ModelsTests(unittest.TestCase):
     def test_reads_the_models_in_use_and_the_default_from_the_shared_file(self) -> None:
-        tug_models = CONVERSATION["tugModels"]
+        equity_research_models = CONVERSATION["equityResearchModels"]
         in_use = {
-            alias for alias, model in tug_models["models"].items() if model["status"] == "inUse"
+            alias
+            for alias, model in equity_research_models["models"].items()
+            if model["status"] == "inUse"
         }
         models = bedrock_models()
 
         self.assertEqual(set(models), {*in_use, "default"})
-        self.assertIs(models["default"], models[tug_models["default"]])
+        self.assertIs(models["default"], models[equity_research_models["default"]])
 
     def test_maps_each_setting_to_the_model(self) -> None:
         settings = {
@@ -54,7 +56,7 @@ class ModelsTests(unittest.TestCase):
     def test_names_each_model_and_its_version(self) -> None:
         names = {
             alias: BedrockModel(model["modelId"]).name
-            for alias, model in CONVERSATION["tugModels"]["models"].items()
+            for alias, model in CONVERSATION["equityResearchModels"]["models"].items()
         }
 
         self.assertEqual(
@@ -72,13 +74,13 @@ class ModelsTests(unittest.TestCase):
         self.assertEqual(BedrockModel("fixture").name, "fixture")
 
     def test_rejects_unknown_statuses_and_settings_and_a_default_not_in_use(self) -> None:
-        for tug_models, problem in (
+        for equity_research_models, problem in (
             (listing("x", x={"status": "maybe", "modelId": "x"}), "status maybe"),
             (listing("x", x={"status": "inUse", "modelId": "x", "max_tokens": 1}), "max_tokens"),
             (listing("x", x={"status": "pending", "modelId": "x"}), "not one of the models in use"),
         ):
             with self.subTest(problem=problem), self.assertRaisesRegex(ValueError, problem):
-                bedrock_models(tug_models)
+                bedrock_models(equity_research_models)
 
 
 if __name__ == "__main__":

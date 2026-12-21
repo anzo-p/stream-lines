@@ -1,18 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import brookApi from '../../../protocol/conversations/brook-api.v1.json';
-import {
-	askBedrockConverseStreamChat,
-	type ChatTurn,
-	type ReplyUpdate,
-	type AnswerIds
-} from './brook/client.ts';
+import { askLanguageModel, type Turn, type ReplyUpdate, type AnswerIds } from './brook/client.ts';
 import {
 	messagesIn,
 	putConversation,
 	toSent,
 	type SentConversation
 } from './brook/conversations.ts';
-import { answerPatienceMs, chatLimits } from './conversation.ts';
+import { answerPatienceMs, languageModelLimits } from './conversation.ts';
 import type { Conversation } from './conversations.svelte.ts';
 import { completedTurns, recentTurns, storeFitting } from './conversations.svelte.ts';
 import { branchesOf, pathTo, type Message } from './message-tree.ts';
@@ -25,7 +20,7 @@ vi.mock('./session.svelte.ts', () => ({
 }));
 vi.mock('./brook/client.ts', async (original) => ({
 	...(await original<typeof import('./brook/client.ts')>()),
-	askBedrockConverseStreamChat: vi.fn((turns: ChatTurn[]) => [
+	askLanguageModel: vi.fn((turns: Turn[]) => [
 		{ kind: 'text', text: `answer to ${turns.at(-1)?.content}` }
 	])
 }));
@@ -94,14 +89,14 @@ describe('completedTurns', () => {
 	});
 });
 
-const pair = (question: string, answer: string): ChatTurn[] => [
+const pair = (question: string, answer: string): Turn[] => [
 	{ role: 'user', content: question },
 	{ role: 'assistant', content: answer }
 ];
 
 describe('recentTurns', () => {
 	it("leaves out the oldest turns past Brook's limit on characters", () => {
-		const half = chatLimits.maxChars / 2;
+		const half = languageModelLimits.maxChars / 2;
 		const turns = [
 			...pair('one', 'a'.repeat(half)),
 			...pair('two', 'b'.repeat(half)),
@@ -112,8 +107,10 @@ describe('recentTurns', () => {
 	});
 
 	it("leaves out the oldest turns past Brook's limit on messages, with the question", () => {
-		const turns = Array.from({ length: chatLimits.maxMessages }, (_, i) => pair(`q${i}`, `a${i}`));
-		const pairsThatFit = Math.floor((chatLimits.maxMessages - 1) / 2);
+		const turns = Array.from({ length: languageModelLimits.maxMessages }, (_, i) =>
+			pair(`q${i}`, `a${i}`)
+		);
+		const pairsThatFit = Math.floor((languageModelLimits.maxMessages - 1) / 2);
 
 		expect(recentTurns(turns.flat(), 'next')).toEqual(turns.slice(-pairsThatFit).flat());
 	});
@@ -123,7 +120,7 @@ describe('storeFitting', () => {
 	const conversation = (id: string, updatedAt: number, needsSaving = false): Conversation => ({
 		id,
 		title: id,
-		mode: 'chat',
+		mode: 'language-model',
 		messages: [message('user', id)],
 		shownMessageId: id,
 		updatedAt,
@@ -189,7 +186,7 @@ function browser(stored = new Map<string, string>()) {
 			use();
 			vi.resetModules();
 			const { conversations } = await import('./conversations.svelte.ts');
-			conversations.newMode = 'chat';
+			conversations.newMode = 'language-model';
 			return {
 				conversations,
 				/** Syncs, and so also waits for the saves before it. */
@@ -222,7 +219,7 @@ describe('asking', () => {
 
 		await conversations.edit(question, 'two again');
 
-		expect(vi.mocked(askBedrockConverseStreamChat).mock.lastCall?.[0]).toEqual([
+		expect(vi.mocked(askLanguageModel).mock.lastCall?.[0]).toEqual([
 			{ role: 'user', content: 'one' },
 			{ role: 'assistant', content: 'answer to one' },
 			{ role: 'user', content: 'two again' }
@@ -277,7 +274,7 @@ function heldAnswer() {
 	let answerIds: AnswerIds | undefined;
 	let go: (then: 'finish' | 'lose connection') => void;
 	const decided = new Promise<'finish' | 'lose connection'>((resolve) => (go = resolve));
-	vi.mocked(askBedrockConverseStreamChat).mockImplementationOnce(
+	vi.mocked(askLanguageModel).mockImplementationOnce(
 		async function* (_turns, to): AsyncGenerator<ReplyUpdate> {
 			answerIds = to;
 			yield { kind: 'text', text: 'answer' };

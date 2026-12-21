@@ -11,7 +11,7 @@ use crate::{app_error::AppError, auth::Authorizer};
 
 use super::error_response::HttpError;
 
-pub(crate) struct ChatAccess {
+pub(crate) struct ConversationAccess {
     pub(crate) authorizer: Authorizer,
     pub(crate) token_header: HeaderName,
 }
@@ -38,8 +38,8 @@ pub(super) async fn add_security_headers(request: Request, next: Next) -> Respon
     response
 }
 
-pub(super) async fn require_chat_access(
-    State(access): State<Arc<ChatAccess>>,
+pub(super) async fn require_conversation_access(
+    State(access): State<Arc<ConversationAccess>>,
     mut request: Request,
     next: Next,
 ) -> Result<Response, HttpError> {
@@ -71,14 +71,14 @@ pub(super) mod tests {
 
     use crate::{
         auth::tests::{TOKEN, fixed_key},
-        clients::bedrock::BedrockChat,
+        clients::bedrock::LanguageModel,
         http::router,
     };
 
     use super::*;
 
-    pub(crate) fn bedrock() -> BedrockChat {
-        BedrockChat::new(
+    pub(crate) fn language_model() -> LanguageModel {
+        LanguageModel::new(
             aws_sdk_bedrockruntime::Client::from_conf(
                 aws_sdk_bedrockruntime::Config::builder()
                     .behavior_version(BehaviorVersion::latest())
@@ -89,15 +89,15 @@ pub(super) mod tests {
         )
     }
 
-    fn access_with_token_in(header_name: &'static str) -> ChatAccess {
-        ChatAccess {
+    fn access_with_token_in(header_name: &'static str) -> ConversationAccess {
+        ConversationAccess {
             authorizer: fixed_key(),
             token_header: HeaderName::from_static(header_name),
         }
     }
 
-    fn ask_market_data() -> axum::http::request::Builder {
-        axum::http::Request::post("/v1/market-data/chat")
+    fn ask_equity_research() -> axum::http::request::Builder {
+        axum::http::Request::post("/v1/equity-research")
             .header(header::CONTENT_TYPE, "application/json")
     }
 
@@ -106,14 +106,14 @@ pub(super) mod tests {
     #[tokio::test]
     async fn reads_the_token_only_from_the_configured_header() {
         let app = router(
-            bedrock(),
+            language_model(),
             None,
             None,
             access_with_token_in("x-viewer-authorization"),
         );
         let bearer = format!("Bearer {TOKEN}");
-        let in_authorization = ask_market_data().header(header::AUTHORIZATION, &bearer);
-        let in_configured = ask_market_data()
+        let in_authorization = ask_equity_research().header(header::AUTHORIZATION, &bearer);
+        let in_configured = ask_equity_research()
             .header(header::AUTHORIZATION, "AWS4-HMAC-SHA256 Credential=fixture")
             .header("x-viewer-authorization", &bearer);
 
@@ -133,9 +133,14 @@ pub(super) mod tests {
 
     #[tokio::test]
     async fn marks_every_reply_as_data() {
-        let app = router(bedrock(), None, None, access_with_token_in("authorization"));
+        let app = router(
+            language_model(),
+            None,
+            None,
+            access_with_token_in("authorization"),
+        );
         let health = axum::http::Request::get("/healthz").body(Body::empty());
-        let unauthorized = ask_market_data().body(Body::from(PROMPT));
+        let unauthorized = ask_equity_research().body(Body::from(PROMPT));
         for request in [health.unwrap(), unauthorized.unwrap()] {
             let response = app.clone().oneshot(request).await.unwrap();
             let headers = response.headers();

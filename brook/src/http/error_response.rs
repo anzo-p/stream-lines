@@ -34,19 +34,19 @@ impl From<AppError> for HttpError {
             AppError::InvalidRequest(_)
             | AppError::InvalidMessages(_)
             | AppError::InvalidPrompt(_)
-            | AppError::ChatTooLong { .. }
+            | AppError::QuestionTooLong { .. }
             | AppError::InvalidConversation(_)
-            | AppError::UnsupportedTugModel => StatusCode::BAD_REQUEST,
+            | AppError::UnsupportedEquityResearchModel => StatusCode::BAD_REQUEST,
             AppError::ConversationTooLong(_) => StatusCode::PAYLOAD_TOO_LARGE,
             AppError::ConversationNotFound => StatusCode::NOT_FOUND,
             AppError::ConversationOutdated => StatusCode::CONFLICT,
             AppError::Unauthorized => StatusCode::UNAUTHORIZED,
             AppError::InsufficientScope(_) => StatusCode::FORBIDDEN,
             AppError::Busy(_)
-            | AppError::TugNotConfigured
+            | AppError::EquityResearchNotConfigured
             | AppError::ConversationsNotConfigured
-            | AppError::TugOffline
-            | AppError::TugModelUnavailable => StatusCode::SERVICE_UNAVAILABLE,
+            | AppError::EquityResearchOffline
+            | AppError::EquityResearchModelUnavailable => StatusCode::SERVICE_UNAVAILABLE,
             AppError::EncodeError => StatusCode::INTERNAL_SERVER_ERROR,
             AppError::UpstreamTimeout(_) => StatusCode::GATEWAY_TIMEOUT,
             AppError::UpstreamError(_)

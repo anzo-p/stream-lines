@@ -1,1 +1,1 @@
-"""Tug's market-data agent for Amazon Bedrock AgentCore."""
+"""Tug, the equity research agent, for Amazon Bedrock AgentCore."""

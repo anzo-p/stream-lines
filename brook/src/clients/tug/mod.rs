@@ -23,13 +23,13 @@ const EVENT_STREAM: &str = "text/event-stream";
 const SESSION_START_RETRY_DELAYS_MS: [u64; 6] = [100, 200, 400, 800, 1600, 3200];
 
 #[derive(Clone)]
-pub struct MarketDataChat {
+pub struct EquityResearchAgent {
     client: Client,
     runtime: TugRuntime,
     session_key: Arc<hmac::Key>,
 }
 
-impl MarketDataChat {
+impl EquityResearchAgent {
     pub fn new(client: Client, runtime: TugRuntime, session_key: hmac::Key) -> Self {
         Self {
             client,
@@ -253,7 +253,7 @@ mod tests {
         );
         let invocations = OnlyNewTugFixture::default();
         let agentcore_connector = invocations.clone();
-        let chat = MarketDataChat::new(
+        let agent = EquityResearchAgent::new(
             Client::from_conf(
                 aws_sdk_bedrockagentcore::Config::builder()
                     .behavior_version(BehaviorVersion::latest())
@@ -272,7 +272,7 @@ mod tests {
             subject: "user-1".into(),
         };
 
-        let Ok(mut replies) = chat.start(&user, "Test question", None).await else {
+        let Ok(mut replies) = agent.start(&user, "Test question", None).await else {
             panic!("the new Tug should answer");
         };
         let Ok(ReplyEvent::Delta(delta)) = replies.next_event().await else {

@@ -6,7 +6,7 @@ type Shapes = components['schemas'];
 
 const keepAliveDeadlineMs = 3 * streamKeepaliveMs;
 
-export type ChatTurn = Shapes['ChatTurn'];
+export type Turn = Shapes['Turn'];
 export type BrookFailure = Shapes['Failure'];
 export type ReplyUpdate =
 	| { kind: 'progress'; message: string }
@@ -21,25 +21,29 @@ export class BrookError extends Error {
 	}
 }
 
-export function askBedrockConverseStreamChat(
-	turns: ChatTurn[],
+export function askLanguageModel(
+	turns: Turn[],
 	answerIds: AnswerIds,
 	token: string,
 	signal: AbortSignal
 ): AsyncGenerator<ReplyUpdate> {
-	const question: Shapes['ChatQuestion'] = { messages: turns, answerIds };
-	return reply('/v1/chat', question, token, signal);
+	const question: Shapes['LanguageModelQuestion'] = { messages: turns, answerIds };
+	return reply('/v1/language-model', question, token, signal);
 }
 
-export function askMarketDataAgent(
+export function askEquityResearchAgent(
 	prompt: string,
 	model: string | undefined,
 	answerIds: AnswerIds,
 	token: string,
 	signal: AbortSignal
 ): AsyncGenerator<ReplyUpdate> {
-	const question: Shapes['MarketDataQuestion'] = { prompt, answerIds, ...(model ? { model } : {}) };
-	return reply('/v1/market-data/chat', question, token, signal);
+	const question: Shapes['EquityResearchQuestion'] = {
+		prompt,
+		answerIds,
+		...(model ? { model } : {})
+	};
+	return reply('/v1/equity-research', question, token, signal);
 }
 
 async function* reply(

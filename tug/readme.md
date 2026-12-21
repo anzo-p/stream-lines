@@ -20,7 +20,7 @@ export AWS_REGION=eu-north-1 AWS_DEFAULT_REGION=eu-north-1
 export TUG_ATHENA_WORKGROUP=athenaWorkGroup
 # optional, for the Python sandbox
 export TUG_CODE_INTERPRETER_ID="$(aws bedrock-agentcore-control list-code-interpreters \
-  --query 'codeInterpreterSummaries[?name==`tug_market_data_python`].codeInterpreterId' --output text)"
+  --query 'codeInterpreterSummaries[?name==`tug_equity_research_python`].codeInterpreterId' --output text)"
 
 flask --app tug.app run --port 8081
 ```
@@ -59,7 +59,7 @@ Start [Brook](../brook/README.md), which calls the Tug on AWS and streams the st
 ```bash
 TOKEN="$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/brook/dev-auth/access-token")"
 
-curl -N http://127.0.0.1:8080/v1/market-data/chat \
+curl -N http://127.0.0.1:8080/v1/equity-research \
   -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
   --data '{"prompt":"Which companies drove the index this month?"}'

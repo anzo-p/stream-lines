@@ -86,7 +86,9 @@ def register_routes(
         except Exception:
             status = 500
             app.logger.exception("Tug failed (request_id=%s)", invocation.request_id)
-            name, data, _ = failed("tug_failed", "Tug failed. Check its runtime logs.", status)
+            name, data, _ = failed(
+                "equity_research_failed", "Tug failed. Check its runtime logs.", status
+            )
             yield server_sent(name, data)
         finally:
             log_completion(invocation, status)
@@ -122,7 +124,7 @@ def register_routes(
             yield failed("guardrail_unavailable", screening, 503)
         except RequestDeadlineExceeded:
             invocation.outcome = "timeout"
-            timed_out = "The market-data request timed out. Try a more specific question."
+            timed_out = "The equity research request timed out. Try a more specific question."
             yield from answered(timed_out)
         except (BotoCoreError, ClientError) as error:
             invocation.outcome = "aws_error"

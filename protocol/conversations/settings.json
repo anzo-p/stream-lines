@@ -1,10 +1,10 @@
 {
   "maxPromptChars": 4000,
-  "chat": {
+  "languageModelLimits": {
     "maxMessages": 40,
     "maxChars": 24000
   },
-  "chatModel": {
+  "languageModel": {
     "modelId": "eu.amazon.nova-2-lite-v1:0",
     "maxTokens": 1024,
     "name": "Amazon Nova 2 Lite",
@@ -25,11 +25,11 @@
       "plusSeconds": 50,
       "description": "How long Lambda lets Brook run, so that Brook's own timeout reply still gets out."
     },
-    "bedrockChatStart": { "seconds": 30, "description": "How long Brook waits for Bedrock to start a chat reply." },
-    "bedrockChatPause": { "seconds": 60, "description": "The longest pause Brook allows within a chat reply." },
-    "bedrockChatStream": { "seconds": 300, "description": "How long a chat reply can stream once it has started." }
+    "languageModelStart": { "seconds": 30, "description": "How long Brook waits for the language model to start its reply." },
+    "languageModelPause": { "seconds": 60, "description": "The longest pause Brook allows within the language model's reply." },
+    "languageModelStream": { "seconds": 300, "description": "How long the language model's reply can stream once it has started." }
   },
-  "tugModels": {
+  "equityResearchModels": {
     "statuses": {
       "inUse": "Tug answers with it, and Bridge offers it.",
       "pending": "Waiting for access to it in Bedrock.",

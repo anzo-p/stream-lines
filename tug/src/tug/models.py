@@ -17,15 +17,15 @@ _SETTINGS = {
 
 
 def bedrock_models(
-    tug_models: Mapping[str, Any] = CONVERSATION["tugModels"],
+    equity_research_models: Mapping[str, Any] = CONVERSATION["equityResearchModels"],
 ) -> dict[str, BedrockModel]:
     """The models in use by alias, and the default one also as "default"."""
     models = {}
-    for alias, settings in tug_models["models"].items():
+    for alias, settings in equity_research_models["models"].items():
         status = settings.get("status")
-        if status not in tug_models["statuses"]:
+        if status not in equity_research_models["statuses"]:
             raise ValueError(
-                f"The model {alias} has the status {status}, not one of {sorted(tug_models['statuses'])}."
+                f"The model {alias} has the status {status}, not one of {sorted(equity_research_models['statuses'])}."
             )
         model_settings = {name: value for name, value in settings.items() if name != "status"}
         if unknown := set(model_settings) - set(_SETTINGS):
@@ -34,7 +34,7 @@ def bedrock_models(
             models[alias] = BedrockModel(
                 **{_SETTINGS[name]: value for name, value in model_settings.items()}
             )
-    default = tug_models["default"]
+    default = equity_research_models["default"]
     if default not in models:
         raise ValueError(
             f"The default model {default} is not one of the models in use, {sorted(models)}."

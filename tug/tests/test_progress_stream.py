@@ -76,7 +76,7 @@ class ProgressStreamTests(unittest.TestCase):
     def test_a_late_failure_is_the_last_message(self) -> None:
         for error, code in (
             (ModelUnavailable("AccessDeniedException"), "model_unavailable"),
-            (RuntimeError("secret detail"), "tug_failed"),
+            (RuntimeError("secret detail"), "equity_research_failed"),
         ):
 
             def answer(

@@ -45,10 +45,13 @@ export function addAuth(stack: cdk.Stack, settings: BrookSettings): { tokens: To
   codeEmail.emailAuthenticationSubject = `Your code to ${settings.bridgeDomainName}`;
   codeEmail.emailAuthenticationMessage = "Fill {####} as your 'Verification code' and enter.";
 
-  const chat = new cognito.ResourceServerScope({ scopeName: 'chat', scopeDescription: 'Ask Brook' });
-  const brook = users.addResourceServer('Brook', { identifier: 'brook', scopes: [chat] });
-  const chatScope = cognito.OAuthScope.resourceServer(brook, chat);
-  const scopes = [cognito.OAuthScope.OPENID, cognito.OAuthScope.EMAIL, chatScope];
+  const conversations = new cognito.ResourceServerScope({
+    scopeName: 'conversations',
+    scopeDescription: 'Ask Brook and keep the conversations'
+  });
+  const brook = users.addResourceServer('Brook', { identifier: 'brook', scopes: [conversations] });
+  const conversationsScope = cognito.OAuthScope.resourceServer(brook, conversations);
+  const scopes = [cognito.OAuthScope.OPENID, cognito.OAuthScope.EMAIL, conversationsScope];
 
   const domain = users.addDomain('SignInPages', {
     cognitoDomain: { domainPrefix: settings.signInDomainPrefix },
@@ -90,6 +93,10 @@ export function addAuth(stack: cdk.Stack, settings: BrookSettings): { tokens: To
       scopes: scopes.map((scope) => scope.scopeName).join(' '),
       url: domain.baseUrl()
     },
-    tokens: { clientId: bridge.userPoolClientId, issuer: users.userPoolProviderUrl, scope: chatScope.scopeName }
+    tokens: {
+      clientId: bridge.userPoolClientId,
+      issuer: users.userPoolProviderUrl,
+      scope: conversationsScope.scopeName
+    }
   };
 }

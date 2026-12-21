@@ -121,7 +121,7 @@ class PromptScreeningTests(unittest.TestCase):
                     "delta",
                     {
                         "text": "I couldn't process that prompt. "
-                        "Try rephrasing it as a market-data question."
+                        "Try rephrasing it as an equity research question."
                     },
                 ),
                 ("done", {}),

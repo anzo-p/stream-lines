@@ -11,7 +11,7 @@ use tokio::sync::mpsc;
 use crate::{
     answer_recorder::AnswerRecorder,
     app_error::AppError,
-    clients::{bedrock::ChatStream, tug::TugReplies},
+    clients::{bedrock::ConverseStream, tug::TugReplies},
     config::CONVERSATION_SETTINGS,
     conversation::MessageFailure,
     reply_events::ReplyEvent,
@@ -20,8 +20,8 @@ use crate::{
 use super::error_response::HttpError;
 
 pub(super) enum Replies {
-    Chat(ChatStream),
-    Tug(TugReplies),
+    LanguageModel(ConverseStream),
+    EquityResearch(TugReplies),
 }
 
 impl Replies {
@@ -35,8 +35,8 @@ impl Replies {
 
     async fn next_event(&mut self) -> Result<ReplyEvent, AppError> {
         Ok(match self {
-            Self::Chat(stream) => stream.next_event().await?,
-            Self::Tug(replies) => replies.next_event().await?,
+            Self::LanguageModel(stream) => stream.next_event().await?,
+            Self::EquityResearch(replies) => replies.next_event().await?,
         })
     }
 

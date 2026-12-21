@@ -8,7 +8,7 @@ from typing import Any, NamedTuple
 import boto3
 from flask.testing import FlaskClient
 
-RUNTIME = "tug_market_data"
+RUNTIME = "tug_equity_research"
 
 
 class Summaries(logging.Handler):

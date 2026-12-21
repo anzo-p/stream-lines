@@ -1,18 +1,18 @@
-import { chatModel } from './conversation.ts';
+import { languageModel } from './conversation.ts';
 import type { Mode } from './conversations.svelte.ts';
 
 export const modes: { value: Mode; label: string; placeholder: string; note: string }[] = [
 	{
-		value: 'market-data',
-		label: 'Market research',
+		value: 'equity-research',
+		label: 'Equity research',
 		placeholder: 'Ask about the market',
 		note: 'Research on prices and fundamentals of top 200 companies of the S&P 500. AI can make mistakes, data can have errors.'
 	},
 	{
-		value: 'chat',
-		label: 'Bedrock chat',
+		value: 'language-model',
+		label: 'Language model',
 		placeholder: 'Message',
-		note: `Chats with ${chatModel.name} on AWS Bedrock. No market data. AI can make mistakes.`
+		note: `${languageModel.name} on AWS Bedrock. No equity research data. AI can make mistakes.`
 	}
 ];
 

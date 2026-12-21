@@ -13,7 +13,7 @@ from .http.api import register_routes
 from .model_context.catalog import load_catalog
 from .model_context.sql.tables import AthenaTables
 from .models import bedrock_models
-from .workflow import MarketDataWorkflow
+from .workflow import EquityResearchWorkflow
 
 
 def create_app() -> Flask:
@@ -61,7 +61,7 @@ def create_app() -> Flask:
             interpreter_id,
             app.logger,
         )
-    workflow = MarketDataWorkflow(
+    workflow = EquityResearchWorkflow(
         athena=athena,
         glue=boto3.client("glue", region_name=region, config=aws_config),
         bedrock=bedrock,
