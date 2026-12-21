@@ -30,15 +30,13 @@ The agent sees only the data that is published to it. Every prompt is screened f
 - **Defence in depth**: firewall rate limits, the prompt screening, the read-only query check and the sandbox, each a layer of its own.
 
 ```mermaid
-%%{init: {"flowchart": {"htmlLabels": false}} }%%
+%%{init: {"flowchart": {"htmlLabels": false, "nodeSpacing": 30, "rankSpacing": 35}} }%%
 flowchart LR
   %% data sources
   alpacaWebSocket[/"Alpaca WebSocket"/]
   alpacaRestApi[/"Alpaca Rest API"/]
   fredRestApi[/"Fred Rest API"/]
   alphaVantageRestApi[/"Alpha Vantage Rest API"/]
-
-  kinesis[AWS Kinesis]
 
   %% persistence
   influxDb[(InfluxDB)]
@@ -100,23 +98,22 @@ flowchart LR
     alphaVantageRestApi
   end
 
-  alpacaWebSocket --> ingest
-  ingest --> kinesis
-  kinesis --> ripples
-  ripples --> influxDb
-
   alpacaRestApi --> gather
   fredRestApi --> gather
   gather --> influxDb
   influxDb <--> currents
 
-  alphaVantageRestApi --> beacons
+  alpacaWebSocket --> ingest
+  ingest --kinesis--> ripples
+  ripples --> influxDb
 
   subgraph "Analytics"
-    ripples
     currents
+    ripples
   end
-  
+
+  alphaVantageRestApi --> beacons
+
   subgraph ml["Machine Learning"]
     direction TB
     narwhal --AWS EventBridge--> sagemaker
@@ -137,7 +134,8 @@ flowchart LR
   influxDb --> floorist
   floorist --> bedrock
   beacons --> bedrock
-  bedrock <--> webEdge
+
+  webEdge <--> bedrock
 ```
 
 ## Services
