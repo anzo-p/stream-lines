@@ -52,13 +52,14 @@ export function toSent(conversation: Conversation): SentConversation {
 		...(equityResearchModel ? { equityResearchModel } : {}),
 		updatedAt: new Date(conversation.updatedAt).toISOString(),
 		shownMessageId,
-		messages: messages.map(({ id, parentId, role, text, progress, failure }) => ({
+		messages: messages.map(({ id, parentId, role, text, progress, failure, answeredAt }) => ({
 			id,
 			parentId,
 			role,
 			text,
 			...(progress.length > 0 ? { progress } : {}),
-			...(failure ? { failure } : {})
+			...(failure ? { failure } : {}),
+			...(answeredAt !== null ? { answeredAt: new Date(answeredAt).toISOString() } : {})
 		}))
 	};
 }
@@ -80,6 +81,7 @@ export function messagesIn(sent: SentConversation): Message[] {
 		...message,
 		progress: message.progress ?? [],
 		failure: message.failure ?? null,
-		pending: false
+		pending: false,
+		answeredAt: message.answeredAt ? Date.parse(message.answeredAt) : null
 	}));
 }

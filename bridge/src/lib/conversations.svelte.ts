@@ -19,6 +19,7 @@ import {
 import { answerPatienceMs, languageModelLimits } from './conversation.ts';
 import {
 	branchesOf,
+	endAnswer,
 	mergeMessages,
 	newestEndAfter,
 	newMessage,
@@ -45,7 +46,7 @@ export type Conversation = {
 	needsSaving: boolean;
 };
 
-const storageKey = 'bridge.conversations.v2';
+const storageKey = 'bridge.conversations.v3';
 const deletedKey = 'bridge.deletedConversations';
 const ownerKey = 'bridge.conversationsOwner';
 const titleLength = 60;
@@ -236,13 +237,13 @@ class Conversations {
 			const questionIsSaved = conversation.version > 0 && !conversation.needsSaving;
 			const nothingElseSaved = savedVersion === conversation.version + 1;
 			if (signedOutMeanwhile) {
-				reply.pending = false;
+				endAnswer(reply);
 			} else if (lostMidReply && questionIsSaved) {
 				Object.assign(conversation, withoutPending(conversation));
 				this.#store();
 				void this.#waitForAnswer();
 			} else {
-				reply.pending = false;
+				endAnswer(reply);
 				conversation.updatedAt = Date.now();
 				if (savedVersion !== null && questionIsSaved && nothingElseSaved) {
 					conversation.version = savedVersion;

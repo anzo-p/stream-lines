@@ -292,7 +292,8 @@ export interface components {
          *           "failure": {
          *             "code": "busy",
          *             "message": "Tug is busy"
-         *           }
+         *           },
+         *           "answeredAt": "2026-12-20T12:21:04Z"
          *         },
          *         {
          *           "id": "3c6f1a80-5b2d-4e94-8a17-d0f9e6b5c333",
@@ -307,7 +308,8 @@ export interface components {
          *           "text": "Apple's shares rose **4.2%** in November 2026.",
          *           "progress": [
          *             "Running query 1"
-         *           ]
+         *           ],
+         *           "answeredAt": "2026-12-20T12:30:00Z"
          *         }
          *       ]
          *     }
@@ -350,6 +352,11 @@ export interface components {
             /** @description The status lines shown while the answer was worked on. */
             progress?: string[];
             failure?: components["schemas"]["error"];
+            /**
+             * Format: date-time
+             * @description When the answer ended, whether it finished or failed. Every answer has it, and no question does.
+             */
+            answeredAt?: string;
         };
         Failure: components["schemas"]["error"];
         /**

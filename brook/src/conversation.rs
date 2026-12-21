@@ -43,6 +43,8 @@ struct Message {
     progress: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     failure: Option<MessageFailure>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    answered_at: Option<String>,
 }
 
 #[derive(Clone, Copy, Deserialize, PartialEq, Serialize)]
@@ -131,6 +133,18 @@ impl Conversation {
             if !follows_its_parent {
                 return Err("Questions and answers must alternate, starting with a question");
             }
+            let is_answer = message.role == Role::Assistant;
+            match &message.answered_at {
+                Some(time) if is_answer => {
+                    if OffsetDateTime::parse(time, &Rfc3339).is_err() {
+                        return Err(
+                            "answeredAt must be a date and time, such as 2026-12-20T12:30:00Z",
+                        );
+                    }
+                }
+                None if !is_answer => {}
+                _ => return Err("Each answer needs answeredAt, and no question can have it"),
+            }
             if roles.insert(message.id, message.role).is_some() {
                 return Err("Each message needs an ID of its own");
             }
@@ -160,11 +174,12 @@ impl Conversation {
         if self.shown_message_id == question_id {
             self.shown_message_id = answer.id;
         }
-        self.updated_at = OffsetDateTime::now_utc()
+        let now = OffsetDateTime::now_utc()
             .replace_nanosecond(0)
             .expect("zero nanoseconds are valid")
             .format(&Rfc3339)
             .expect("the current time has an RFC 3339 form");
+        self.updated_at = now.clone();
         let message = Message {
             id: answer.id,
             parent_id: Some(question_id),
@@ -172,6 +187,7 @@ impl Conversation {
             text: answer.text,
             progress: answer.progress,
             failure: answer.failure,
+            answered_at: Some(now),
         };
         match self.messages.iter_mut().find(|old| old.id == message.id) {
             Some(failed_answer) => *failed_answer = message,
@@ -269,12 +285,26 @@ pub(crate) mod tests {
             ("/shownMessageId", json!(unknown_id)),
             ("/title", json!(" ")),
             ("/updatedAt", json!("yesterday")),
+            ("/messages/3/answeredAt", json!("yesterday")),
             ("/mode", json!("other")),
         ] {
             let mut conversation = example();
             *conversation.pointer_mut(pointer).unwrap() = value;
             assert!(check(conversation).is_err(), "{pointer}");
         }
+    }
+
+    #[test]
+    fn requires_answered_at_on_answers_only() {
+        let mut unanswered_time = example();
+        let answer = unanswered_time["messages"][3].as_object_mut().unwrap();
+        answer.remove("answeredAt").unwrap();
+        assert!(check(unanswered_time).is_err());
+
+        let mut question_with_time = example();
+        let question = question_with_time["messages"][0].as_object_mut().unwrap();
+        question.insert("answeredAt".into(), json!("2026-12-20T12:30:00Z"));
+        assert!(check(question_with_time).is_err());
     }
 
     #[test]
