@@ -14,7 +14,7 @@ INCOME_STATEMENTS = "company-income-statements"
 def test_income_statements_are_described_for_parquet_and_glue() -> None:
     dataset = load_dataset(INCOME_STATEMENTS)
 
-    assert dataset.database == "stream_lines_market_data"
+    assert dataset.database == "stream_lines_equity_research"
     assert dataset.table == "company_income_statements"
     assert dataset.key == ("ticker", "fiscalPeriodType", "fiscalDateEnding")
     assert dataset.partition_property == "fiscalDateEnding"
@@ -31,7 +31,7 @@ def test_income_statements_are_described_for_parquet_and_glue() -> None:
 def test_balance_sheets_are_described_for_parquet_and_glue() -> None:
     dataset = load_dataset("company-balance-sheets")
 
-    assert dataset.database == "stream_lines_market_data"
+    assert dataset.database == "stream_lines_equity_research"
     assert dataset.table == "company_balance_sheets"
     assert dataset.key == ("ticker", "fiscalPeriodType", "fiscalDateEnding")
     assert dataset.partition_property == "fiscalDateEnding"
@@ -48,7 +48,7 @@ def test_balance_sheets_are_described_for_parquet_and_glue() -> None:
 def test_cash_flows_are_described_for_parquet_and_glue() -> None:
     dataset = load_dataset("company-cash-flows")
 
-    assert dataset.database == "stream_lines_market_data"
+    assert dataset.database == "stream_lines_equity_research"
     assert dataset.table == "company_cash_flows"
     assert dataset.key == ("ticker", "fiscalPeriodType", "fiscalDateEnding")
     assert dataset.partition_property == "fiscalDateEnding"

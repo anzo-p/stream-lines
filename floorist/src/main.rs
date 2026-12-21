@@ -16,7 +16,7 @@ use clap::Parser;
 use crate::{
     cli::{Cli, Command, configured_output},
     clients::{
-        glue::{DEFAULT_DATABASE, ManifestTable, TableDefinition},
+        glue::{ManifestTable, TableDefinition},
         influx::Influx,
         s3::Archive,
     },
@@ -101,7 +101,7 @@ async fn publish(
 ) -> Result<()> {
     let (database, require_table) = match env::var("FLOORIST_ATHENA_DATABASE") {
         Ok(database) => (database, true),
-        Err(env::VarError::NotPresent) => (DEFAULT_DATABASE.to_owned(), require_table),
+        Err(env::VarError::NotPresent) => (definition.database().to_owned(), require_table),
         Err(error) => return Err(error).context("read FLOORIST_ATHENA_DATABASE"),
     };
     let table = definition.name().to_owned();

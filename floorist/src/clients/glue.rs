@@ -14,8 +14,6 @@ use crate::{
 
 use super::s3::{Archive, SNAPSHOTS};
 
-pub const DEFAULT_DATABASE: &str = "stream_lines_market_data";
-
 const TABLE_TYPE: &str = "EXTERNAL_TABLE";
 const INPUT_FORMAT: &str = "org.apache.hadoop.hive.ql.io.SymlinkTextInputFormat";
 const OUTPUT_FORMAT: &str = "org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat";
@@ -68,6 +66,7 @@ impl Projection {
 /// The Glue table of a dataset, as protocol/datasets/datasets.json describe it.
 /// Floorist owns the table: each publication writes all of it.
 pub struct TableDefinition {
+    database: String,
     name: String,
     description: String,
     columns: Vec<Column>,
@@ -88,10 +87,15 @@ impl TableDefinition {
             })
             .collect::<Result<_>>()?;
         Ok(Self {
+            database: dataset.database.clone(),
             name: dataset.table.clone(),
             description: dataset.description.clone(),
             columns,
         })
+    }
+
+    pub fn database(&self) -> &str {
+        &self.database
     }
 
     pub fn name(&self) -> &str {

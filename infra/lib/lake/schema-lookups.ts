@@ -5,31 +5,33 @@ type AthenaSection = { database: string; owner?: string; table: string };
 type DatasetRegistry = { datasets: Record<string, { athena?: AthenaSection }> };
 
 export type ProtocolGlueTable = { datasetId: string; name: string; owner: string };
+export type ProtocolGlueDatabase = { name: string; tables: ProtocolGlueTable[] };
 
 const datasetsJson = join(__dirname, '../../../protocol/datasets/datasets.json');
-const glueTableName = /^[a-z0-9_]+$/;
+const glueName = /^[a-z0-9_]+$/;
 
-export function protocolGlueTables(databaseName: string): ProtocolGlueTable[] {
+export function protocolGlueDatabase(): ProtocolGlueDatabase {
   const { datasets } = JSON.parse(readFileSync(datasetsJson, 'utf8')) as DatasetRegistry;
-  const tables = Object.entries(datasets).flatMap(([datasetId, { athena }]) =>
-    athena ? [glueTableOf(datasetId, athena, databaseName)] : []
+  const athenaSections = Object.entries(datasets).flatMap(([datasetId, { athena }]) =>
+    athena ? [{ athena, datasetId }] : []
   );
-  if (tables.length === 0) {
+  if (athenaSections.length === 0) {
     throw new Error('datasets.json has no dataset with an athena section');
   }
-  return tables;
+  const databases = new Set(athenaSections.map(({ athena }) => athena.database));
+  if (databases.size !== 1) {
+    throw new Error(`datasets.json must use one athena.database, not ${[...databases].join(', ')}`);
+  }
+  const [name] = databases;
+  if (!glueName.test(name)) {
+    throw new Error(`athena.database ${name} must use lowercase letters, digits and underscores`);
+  }
+  return { name, tables: athenaSections.map(({ athena, datasetId }) => glueTableOf(datasetId, athena)) };
 }
 
-function glueTableOf(
-  datasetId: string,
-  { database, owner, table }: AthenaSection,
-  databaseName: string
-): ProtocolGlueTable {
-  if (!glueTableName.test(table)) {
+function glueTableOf(datasetId: string, { owner, table }: AthenaSection): ProtocolGlueTable {
+  if (!glueName.test(table)) {
     throw new Error(`athena.table ${table} must use lowercase letters, digits and underscores`);
-  }
-  if (database !== databaseName) {
-    throw new Error(`athena.database of ${datasetId} must be ${databaseName}, not ${database}`);
   }
   if (!owner) {
     throw new Error(`athena.owner of ${datasetId} is missing`);

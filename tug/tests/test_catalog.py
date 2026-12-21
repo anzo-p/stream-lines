@@ -34,7 +34,7 @@ class CatalogTests(unittest.TestCase):
     def test_reads_every_athena_table_from_the_protocol(self) -> None:
         catalog = load_catalog()
         self.assertEqual(
-            (catalog.catalog, catalog.database), ("AwsDataCatalog", "stream_lines_market_data")
+            (catalog.catalog, catalog.database), ("AwsDataCatalog", "stream_lines_equity_research")
         )
         self.assertEqual(
             {

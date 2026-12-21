@@ -12,7 +12,7 @@ from beacons.glue import GlueTable, GlueTableError
 from beacons.release import Snapshot
 
 DATASET = load_dataset("company-income-statements")
-DATABASE = "stream_lines_market_data"
+DATABASE = "stream_lines_equity_research"
 ARCHIVE_URL = "s3://market-data/parquet/company_income_statements/"
 SNAPSHOT = Snapshot("snapshots/new/", date(2006, 1, 1), date(2026, 1, 1))
 

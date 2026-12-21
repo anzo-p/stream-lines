@@ -38,7 +38,7 @@ class PublicationTests(unittest.TestCase):
     def test_stops_on_a_missing_table(self) -> None:
         self.mismatch(
             served(**{INDEX.name: None}),
-            f"Glue has no table stream_lines_market_data.{INDEX.name}. Publish it with floorist.",
+            f"Glue has no table stream_lines_equity_research.{INDEX.name}. Publish it with floorist.",
         )
 
     def test_stops_on_missing_extra_or_retyped_columns(self) -> None:
