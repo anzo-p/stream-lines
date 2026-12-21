@@ -16,7 +16,7 @@
 		<svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2">
 			<path d="M12 5v14M5 12h14" stroke-linecap="round" />
 		</svg>
-		New chat
+		New conversation
 	</a>
 
 	<ul class="flex-1 space-y-0.5 overflow-y-auto">

@@ -2,7 +2,7 @@ import * as wafv2 from 'aws-cdk-lib/aws-wafv2';
 import { Construct } from 'constructs';
 
 const conversationsRoute = '/v1/conversations';
-export const brookPublicRoutes = ['/v1/chat', '/v1/market-data/chat'];
+export const brookPublicRoutes = ['/v1/language-model', '/v1/equity-research'];
 export const signInRoutes = ['/oauth2/token', '/oauth2/revoke'];
 const requestsPerIpPerFiveMinutes = 30;
 const conversationRequestsPerIpPerFiveMinutes = 300;

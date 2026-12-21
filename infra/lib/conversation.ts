@@ -3,18 +3,26 @@ import { join } from 'node:path';
 
 const sharedConversationFile = join(__dirname, '../../protocol/conversations/settings.json');
 
-type ChatModel = { modelId: string };
+type LanguageModel = { modelId: string };
 type Patience = { seconds: number } | { after: string; plusSeconds: number };
-type TugModel = { status: string; modelId: string; maxTokens: number };
-type TugModels = { statuses: Record<string, string>; default: string; models: Record<string, TugModel> };
-type Conversation = { chatModel: ChatModel; patience: Record<string, Patience>; tugModels: TugModels };
+type EquityResearchModel = { status: string; modelId: string; maxTokens: number };
+type EquityResearchModels = {
+  statuses: Record<string, string>;
+  default: string;
+  models: Record<string, EquityResearchModel>;
+};
+type Conversation = {
+  equityResearchModels: EquityResearchModels;
+  languageModel: LanguageModel;
+  patience: Record<string, Patience>;
+};
 
 const conversation = JSON.parse(readFileSync(sharedConversationFile, 'utf8')) as Conversation;
 
-export function bedrockChatModelId(): string {
-  const { modelId } = conversation.chatModel;
+export function languageModelId(): string {
+  const { modelId } = conversation.languageModel;
   if (typeof modelId !== 'string' || modelId.trim() === '')
-    throw new Error(`${sharedConversationFile}: chatModel needs a modelId`);
+    throw new Error(`${sharedConversationFile}: languageModel needs a modelId`);
   return modelId;
 }
 
@@ -30,8 +38,8 @@ export function patienceSeconds(name: string): number {
   throw new Error(`${sharedConversationFile}: the patience of ${name} depends on itself`);
 }
 
-export function tugModelsInUse(): Record<string, TugModel> {
-  const { statuses, default: defaultModel, models } = conversation.tugModels;
+export function equityResearchModelsInUse(): Record<string, EquityResearchModel> {
+  const { statuses, default: defaultModel, models } = conversation.equityResearchModels;
   const problems = Object.entries(models)
     .filter(([, model]) => !(model.status in statuses))
     .map(([alias, model]) => `${alias} has the status ${model.status}, not one of ${Object.keys(statuses)}`);

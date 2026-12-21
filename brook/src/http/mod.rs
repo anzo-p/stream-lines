@@ -1,8 +1,8 @@
-mod bedrock_chat;
 mod conversations;
+mod equity_research;
 mod error_response;
 mod guards;
-mod market_data_chat;
+mod language_model;
 mod replies;
 
 use std::{future::Future, io, sync::Arc};
@@ -10,38 +10,44 @@ use std::{future::Future, io, sync::Arc};
 use axum::{Router, extract::DefaultBodyLimit, http::StatusCode, middleware, routing::get};
 use tokio::net::TcpListener;
 
-pub(crate) use guards::ChatAccess;
+pub(crate) use guards::ConversationAccess;
 
 use crate::{
-    clients::{bedrock::BedrockChat, dynamodb::ConversationStore, tug::MarketDataChat},
+    clients::{bedrock::LanguageModel, dynamodb::ConversationStore, tug::EquityResearchAgent},
     config::CONVERSATION_SETTINGS,
 };
 
 pub(crate) async fn serve(
     listener: TcpListener,
-    chat: BedrockChat,
-    tug: Option<MarketDataChat>,
+    language_model: LanguageModel,
+    equity_research_agent: Option<EquityResearchAgent>,
     conversations: Option<ConversationStore>,
-    access: ChatAccess,
+    access: ConversationAccess,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> io::Result<()> {
-    axum::serve(listener, router(chat, tug, conversations, access))
-        .with_graceful_shutdown(shutdown)
-        .await
+    axum::serve(
+        listener,
+        router(language_model, equity_research_agent, conversations, access),
+    )
+    .with_graceful_shutdown(shutdown)
+    .await
 }
 
 fn router(
-    chat: BedrockChat,
-    tug: Option<MarketDataChat>,
+    language_model: LanguageModel,
+    equity_research_agent: Option<EquityResearchAgent>,
     conversations: Option<ConversationStore>,
-    access: ChatAccess,
+    access: ConversationAccess,
 ) -> Router {
-    let api = bedrock_chat::router(chat, conversations.clone())
-        .merge(market_data_chat::router(tug, conversations.clone()))
+    let api = language_model::router(language_model, conversations.clone())
+        .merge(equity_research::router(
+            equity_research_agent,
+            conversations.clone(),
+        ))
         .merge(conversations::router(conversations))
         .route_layer(middleware::from_fn_with_state(
             Arc::new(access),
-            guards::require_chat_access,
+            guards::require_conversation_access,
         ));
     api.layer(DefaultBodyLimit::max(
         CONVERSATION_SETTINGS.max_request_bytes(),

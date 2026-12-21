@@ -4,15 +4,15 @@ export const answerPatienceMs = patienceSeconds('brookLambda') * 1000;
 
 // FIXME this one might be poorly named if it means conversation history
 // limits would be correct word for config values that contain limits
-export const chatLimits = conversation.chat;
+export const languageModelLimits = conversation.languageModelLimits;
 
-export const chatModel = conversation.chatModel;
+export const languageModel = conversation.languageModel;
 export const maxPromptChars = conversation.maxPromptChars;
 export const streamKeepaliveMs = conversation.streamKeepaliveSeconds * 1000;
 
-export const tugModels = {
-	default: conversation.tugModels.default,
-	inUse: Object.entries(conversation.tugModels.models)
+export const equityResearchModels = {
+	default: conversation.equityResearchModels.default,
+	inUse: Object.entries(conversation.equityResearchModels.models)
 		.filter(([, model]) => model.status === 'inUse')
 		.map(([alias, model]) => ({ alias, name: modelName(model.modelId) }))
 };

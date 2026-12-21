@@ -7,7 +7,7 @@ import {
 	expectCallAsDescribed,
 	expectToFit
 } from './api-contract.ts';
-import { askBedrockConverseStreamChat, askMarketDataAgent, BrookError } from './client.ts';
+import { askLanguageModel, askEquityResearchAgent, BrookError } from './client.ts';
 import {
 	deleteConversation,
 	getConversation,
@@ -28,8 +28,8 @@ const answered = () => streamOf(`event: done\ndata: ${JSON.stringify(done.data)}
 /** Brook as the API describes it: it checks each call and replies with the API's own example. */
 function describedBrook() {
 	const replies: Record<string, () => Response> = {
-		'POST /v1/chat': () => new Response(answered()),
-		'POST /v1/market-data/chat': () => new Response(answered()),
+		'POST /v1/language-model': () => new Response(answered()),
+		'POST /v1/equity-research': () => new Response(answered()),
 		'GET /v1/conversations': () => Response.json(schemas.ConversationList.examples[0]),
 		'GET /v1/conversations/{id}': () => Response.json(conversation),
 		'PUT /v1/conversations/{id}': () => Response.json(schemas.SavedVersion.examples[0]),
@@ -58,8 +58,8 @@ describe('Brook API', () => {
 	it('is called by Bridge for each call it describes, as it describes it', async () => {
 		const made = describedBrook();
 		const question = [{ role: 'user' as const, content: 'What is a stock index?' }];
-		await finish(askBedrockConverseStreamChat(question, answerIds, 'token', signal));
-		await finish(askMarketDataAgent('How did Apple do?', 'nova', answerIds, 'token', signal));
+		await finish(askLanguageModel(question, answerIds, 'token', signal));
+		await finish(askEquityResearchAgent('How did Apple do?', 'nova', answerIds, 'token', signal));
 		expect(await listConversations('token', signal)).toEqual(
 			schemas.ConversationList.examples[0].conversations
 		);

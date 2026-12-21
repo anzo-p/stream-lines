@@ -8,7 +8,7 @@ from sqlglot.optimizer.qualify import qualify
 
 from tug.aws.bedrock import tool_config, tool_result
 from tug.model_context.catalog import Catalog, load_catalog
-from tug.model_context.context import market_data_context
+from tug.model_context.context import equity_research_context
 from tug.model_context.partitions import PartitionPeriod, Partitions
 from tug.model_context.recipes import INDEX, RECIPES, example_queries
 from tug.model_context.schemas import QUERY_ATHENA_OUTPUT, RUN_PYTHON_OUTPUT
@@ -16,7 +16,7 @@ from tug.model_context.sql.guard import read_only_sql
 from tug.model_context.tools import (
     QUERY_ATHENA_TOOL,
     RUN_PYTHON_TOOL,
-    market_data_tools,
+    equity_research_tools,
 )
 
 TODAY = date(2026, 12, 14)
@@ -24,7 +24,7 @@ TODAY = date(2026, 12, 14)
 
 class ModelContextTests(unittest.TestCase):
     def test_tool_definitions_and_bedrock_envelopes(self) -> None:
-        tools = market_data_tools(bars_catalog())
+        tools = equity_research_tools(bars_catalog())
         self.assertEqual([tool["name"] for tool in tools], ["query_athena"])
         self.assertEqual(
             tools[0]["inputSchema"],
@@ -59,7 +59,7 @@ class ModelContextTests(unittest.TestCase):
         )
 
     def test_tools_advertise_result_schemas(self) -> None:
-        tools = market_data_tools(bars_catalog(), python_enabled=True)
+        tools = equity_research_tools(bars_catalog(), python_enabled=True)
         output_schemas = {
             tool["name"]: tool["outputSchema"] for tool in tools if "outputSchema" in tool
         }
@@ -78,10 +78,10 @@ class ModelContextTests(unittest.TestCase):
             table.name: Partitions(table.partition_period, date(2016, 1, 1), date(2026, 1, 1))
             for table in catalog.tables
         }
-        return market_data_context(
+        return equity_research_context(
             catalog,
             published,
-            tools=market_data_tools(catalog),
+            tools=equity_research_tools(catalog),
             max_rows=75,
             max_query_attempts=8,
             today=TODAY,
@@ -176,8 +176,8 @@ class ModelContextTests(unittest.TestCase):
     def test_python_guidance_follows_the_advertised_tools(self) -> None:
         for python_enabled in (False, True):
             with self.subTest(python_enabled=python_enabled):
-                tools = market_data_tools(bars_catalog(), python_enabled=python_enabled)
-                context = market_data_context(
+                tools = equity_research_tools(bars_catalog(), python_enabled=python_enabled)
+                context = equity_research_context(
                     bars_catalog(),
                     {
                         "bars": Partitions(

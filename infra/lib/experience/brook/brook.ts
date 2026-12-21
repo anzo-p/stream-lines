@@ -9,7 +9,7 @@ import * as logs from 'aws-cdk-lib/aws-logs';
 import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { bedrockChatModelId, patienceSeconds } from '../../conversation';
+import { languageModelId, patienceSeconds } from '../../conversation';
 import { imageTagFromContext } from '../../image-tag';
 import { TokenIssuer } from '../auth';
 import { tugRuntimeArnParameterName, tugRuntimeName } from '../tug';
@@ -105,7 +105,7 @@ export function addBrook(stack: cdk.Stack, { tokens }: BrookProps): cloudfront.B
       resources: [tugRuntimes, tugRuntimes + '/runtime-endpoint/*']
     })
   );
-  for (const statement of modelStatements(stack, bedrockChatModelId())) {
+  for (const statement of modelStatements(stack, languageModelId())) {
     brook.addToRolePolicy(statement);
   }
 

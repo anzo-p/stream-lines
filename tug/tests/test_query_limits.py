@@ -17,7 +17,7 @@ from tug.model_context.instructions import FINAL_ANSWER, MARKDOWN_ONLY, PYTHON_A
 from tug.model_context.publication import CatalogMismatch
 from tug.model_context.sql.tables import AthenaTables
 from tug.model_context.tools import QUERY_ATHENA_TOOL, RUN_PYTHON_TOOL
-from tug.workflow import MarketDataWorkflow
+from tug.workflow import EquityResearchWorkflow
 
 
 def tool_turn(*queries: str) -> dict[str, Any]:
@@ -94,8 +94,8 @@ class QueryLimitsTests(unittest.TestCase):
         max_model_turns: int = 3,
         max_python_sessions: int = 2,
         interpreter: CodeInterpreter | None = None,
-    ) -> MarketDataWorkflow:
-        return MarketDataWorkflow(
+    ) -> EquityResearchWorkflow:
+        return EquityResearchWorkflow(
             athena=cast(Athena, self.athena),
             glue=self.glue,
             bedrock=Bedrock(self.client),

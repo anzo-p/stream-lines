@@ -130,7 +130,7 @@ mod tests {
         auth::tests::{OTHER_USER_TOKEN, REFRESHED_TOKEN, TOKEN, fixed_key},
         clients::dynamodb::tests::DynamoDbFixture,
         conversation::tests::example,
-        http::{ChatAccess, guards::tests::bedrock, router},
+        http::{ConversationAccess, guards::tests::language_model, router},
     };
 
     const LIST: &str = "/v1/conversations";
@@ -141,11 +141,11 @@ mod tests {
 
     impl Brook {
         fn with(store: Option<ConversationStore>) -> Self {
-            let access = ChatAccess {
+            let access = ConversationAccess {
                 authorizer: fixed_key(),
                 token_header: header::AUTHORIZATION,
             };
-            Self(router(bedrock(), None, store, access))
+            Self(router(language_model(), None, store, access))
         }
 
         async fn call(

@@ -1,9 +1,9 @@
 import {
-	askBedrockConverseStreamChat,
-	askMarketDataAgent,
+	askLanguageModel,
+	askEquityResearchAgent,
 	BrookError,
 	type BrookFailure,
-	type ChatTurn
+	type Turn
 } from './brook/client.ts';
 import {
 	deleteConversation,
@@ -16,7 +16,7 @@ import {
 	type ConversationSummary,
 	type SentConversation
 } from './brook/conversations.ts';
-import { answerPatienceMs, chatLimits } from './conversation.ts';
+import { answerPatienceMs, languageModelLimits } from './conversation.ts';
 import {
 	branchesOf,
 	mergeMessages,
@@ -29,13 +29,13 @@ import {
 } from './message-tree.ts';
 import { freshAccessToken, refresh, session } from './session.svelte.ts';
 
-export type Mode = 'chat' | 'market-data';
+export type Mode = 'language-model' | 'equity-research';
 
 export type Conversation = {
 	id: string;
 	title: string;
 	mode: Mode;
-	tugModel?: string;
+	equityResearchModel?: string;
 	messages: Message[];
 	shownMessageId: string;
 	updatedAt: number;
@@ -58,8 +58,8 @@ class Conversations {
 	#isAnswering = $state(false);
 	#waitingForId = $state<string | null>(null);
 	/** For the next new conversation. */
-	newMode = $state<Mode>('market-data');
-	newTugModel = $state<string | undefined>(undefined);
+	newMode = $state<Mode>('equity-research');
+	newEquityResearchModel = $state<string | undefined>(undefined);
 	firstSyncDone = $state(false);
 	syncProblem = $state('');
 	#answering: AbortController | null = null;
@@ -86,16 +86,16 @@ class Conversations {
 		return this.active ? this.active.mode : this.newMode;
 	}
 
-	get tugModel(): string | undefined {
-		return this.active ? this.active.tugModel : this.newTugModel;
+	get equityResearchModel(): string | undefined {
+		return this.active ? this.active.equityResearchModel : this.newEquityResearchModel;
 	}
 
-	chooseTugModel(tugModel: string | undefined) {
+	chooseEquityResearchModel(equityResearchModel: string | undefined) {
 		if (this.active) {
-			this.active.tugModel = tugModel;
+			this.active.equityResearchModel = equityResearchModel;
 			this.#changed(this.active);
 		} else {
-			this.newTugModel = tugModel;
+			this.newEquityResearchModel = equityResearchModel;
 		}
 	}
 
@@ -198,14 +198,20 @@ class Conversations {
 		try {
 			const token = await freshAccessToken();
 			const updates =
-				conversation.mode === 'chat'
-					? askBedrockConverseStreamChat(
+				conversation.mode === 'language-model'
+					? askLanguageModel(
 							[...recentTurns(history, prompt), { role: 'user', content: prompt }],
 							answerIds,
 							token,
 							controller.signal
 						)
-					: askMarketDataAgent(prompt, conversation.tugModel, answerIds, token, controller.signal);
+					: askEquityResearchAgent(
+							prompt,
+							conversation.equityResearchModel,
+							answerIds,
+							token,
+							controller.signal
+						);
 			for await (const update of updates) {
 				replyBegan = true;
 				if (update.kind === 'progress') reply.progress.push(update.message);
@@ -417,7 +423,7 @@ class Conversations {
 		if (signal.aborted) return;
 		if (conversation && isFailure(error, 'conversation_too_long')) {
 			this.#tooLong.add(conversation.id);
-			this.syncProblem = `“${conversation.title}” is too long to save. Start a new chat`;
+			this.syncProblem = `“${conversation.title}” is too long to save. Start a new conversation`;
 		} else {
 			this.syncProblem = 'Could not sync your conversations. They are still in this browser';
 		}
@@ -435,7 +441,7 @@ class Conversations {
 			id: crypto.randomUUID(),
 			title,
 			mode: this.newMode,
-			tugModel: this.newTugModel,
+			equityResearchModel: this.newEquityResearchModel,
 			messages: [],
 			shownMessageId: '',
 			updatedAt: Date.now(),
@@ -497,15 +503,15 @@ export function takeFromBrook(conversation: Conversation, newer: SentConversatio
 	} else {
 		conversation.messages = messagesIn(newer);
 		conversation.shownMessageId = newer.shownMessageId;
-		conversation.tugModel = newer.tugModel;
+		conversation.equityResearchModel = newer.equityResearchModel;
 		conversation.updatedAt = Date.parse(newer.updatedAt);
 	}
 	conversation.version = newer.version;
 	conversation.needsLoading = false;
 }
 
-export function completedTurns(messages: Message[]): ChatTurn[] {
-	const turns: ChatTurn[] = [];
+export function completedTurns(messages: Message[]): Turn[] {
+	const turns: Turn[] = [];
 	for (let i = 0; i + 1 < messages.length; i += 2) {
 		const [question, answer] = [messages[i], messages[i + 1]];
 		if (answer.failure || answer.pending || !answer.text) continue;
@@ -517,8 +523,8 @@ export function completedTurns(messages: Message[]): ChatTurn[] {
 	return turns;
 }
 
-/** The newest turns that fit Brook's limits for a chat, together with the next question. */
-export function recentTurns(turns: ChatTurn[], question: string): ChatTurn[] {
+/** The newest turns that fit Brook's limits for the language model, together with the next question. */
+export function recentTurns(turns: Turn[], question: string): Turn[] {
 	// Brook counts characters as code points.
 	const length = (text: string) => [...text].length;
 	let chars = length(question);
@@ -526,7 +532,11 @@ export function recentTurns(turns: ChatTurn[], question: string): ChatTurn[] {
 	while (start >= 2) {
 		const pairChars = length(turns[start - 2].content) + length(turns[start - 1].content);
 		const messages = turns.length - start + 3;
-		if (messages > chatLimits.maxMessages || chars + pairChars > chatLimits.maxChars) break;
+		if (
+			messages > languageModelLimits.maxMessages ||
+			chars + pairChars > languageModelLimits.maxChars
+		)
+			break;
 		chars += pairChars;
 		start -= 2;
 	}

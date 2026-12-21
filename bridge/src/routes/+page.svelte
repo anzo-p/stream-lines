@@ -9,12 +9,14 @@
 
 <div class="flex flex-1 flex-col items-center gap-6 overflow-y-auto px-4 pt-[22vh] pb-8">
 	<h1 class="text-center text-3xl font-semibold tracking-tight">
-		{conversations.mode === 'chat' ? 'What is on your mind?' : 'What would you like to know?'}
+		{conversations.mode === 'language-model'
+			? 'What is on your mind?'
+			: 'What would you like to know?'}
 	</h1>
 	<div class="w-full max-w-3xl">
 		<ModeComposer />
 	</div>
-	{#if conversations.mode === 'market-data' && starters.length > 0}
+	{#if conversations.mode === 'equity-research' && starters.length > 0}
 		<div class="flex max-w-3xl flex-col items-center gap-2">
 			<button
 				type="button"

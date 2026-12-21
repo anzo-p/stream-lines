@@ -39,7 +39,7 @@ def write_token(issuer, signing_key, access_token):
         "sub": issuer.subject,
         "client_id": issuer.client_id,
         "token_use": "access",
-        "scope": "brook/chat",
+        "scope": "brook/conversations",
         "iat": issued_at,
         "exp": issued_at + issuer.lifetime_seconds,
     }

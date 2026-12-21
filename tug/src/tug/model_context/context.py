@@ -14,7 +14,7 @@ from .tools import RUN_PYTHON_TOOL
 PERIODS = {"MONTHS": "calendar month", "YEARS": "calendar year"}
 
 
-def market_data_context(
+def equity_research_context(
     catalog: Catalog,
     published: Mapping[str, Partitions],
     *,

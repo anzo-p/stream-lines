@@ -7,13 +7,13 @@
   },
   "security": [{ "accessToken": [] }],
   "paths": {
-    "/v1/chat": {
+    "/v1/language-model": {
       "post": {
-        "summary": "Ask the chat model",
+        "summary": "Ask the language model",
         "parameters": [{ "$ref": "#/components/parameters/BodyHash" }],
         "requestBody": {
           "required": true,
-          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ChatQuestion" } } }
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LanguageModelQuestion" } } }
         },
         "responses": {
           "200": {
@@ -25,14 +25,14 @@
         }
       }
     },
-    "/v1/market-data/chat": {
+    "/v1/equity-research": {
       "post": {
-        "summary": "Ask Tug about market data",
+        "summary": "Ask the equity research agent",
         "parameters": [{ "$ref": "#/components/parameters/BodyHash" }],
         "requestBody": {
           "required": true,
           "content": {
-            "application/json": { "schema": { "$ref": "#/components/schemas/MarketDataQuestion" } }
+            "application/json": { "schema": { "$ref": "#/components/schemas/EquityResearchQuestion" } }
           }
         },
         "responses": {
@@ -160,9 +160,9 @@
             "description": "Goes up by one at each save. Bridge sends the version it last got from Brook, or 0 for a new conversation, and Brook refuses to save over a newer one."
           },
           "title": { "type": "string", "minLength": 1 },
-          "mode": { "enum": ["chat", "market-data"] },
-          "tugModel": {
-            "description": "The model chosen for market-data questions.",
+          "mode": { "enum": ["language-model", "equity-research"] },
+          "equityResearchModel": {
+            "description": "The model chosen for equity research questions.",
             "$ref": "./tug-api.v1.json#/components/schemas/Question/properties/model"
           },
           "updatedAt": { "type": "string", "format": "date-time" },
@@ -185,8 +185,8 @@
             "id": "0b9f6a52-7c1e-4d38-8a44-5e2f9d1c7b10",
             "version": 2,
             "title": "How did Apple do in October?",
-            "mode": "market-data",
-            "tugModel": "nova",
+            "mode": "equity-research",
+            "equityResearchModel": "nova",
             "updatedAt": "2026-12-20T12:30:00Z",
             "shownMessageId": "4d7e2b91-6a3c-4f05-9b28-c1e8f7a60d44",
             "messages": [
@@ -263,7 +263,7 @@
                 "id": "0b9f6a52-7c1e-4d38-8a44-5e2f9d1c7b10",
                 "version": 2,
                 "title": "How did Apple do in October?",
-                "mode": "market-data",
+                "mode": "equity-research",
                 "updatedAt": "2026-12-20T12:30:00Z"
               }
             ]
@@ -291,15 +291,15 @@
         "additionalProperties": false,
         "examples": [{ "version": 3 }]
       },
-      "ChatQuestion": {
-        "description": "A question to the chat model, with the turns before it.",
+      "LanguageModelQuestion": {
+        "description": "A question to the language model, with the turns before it.",
         "type": "object",
         "properties": {
           "messages": {
             "type": "array",
             "minItems": 1,
-            "description": "User and assistant take turns, and the user is first and last. The limits are under `chat` in settings.json.",
-            "items": { "$ref": "#/components/schemas/ChatTurn" }
+            "description": "User and assistant take turns, and the user is first and last. The limits are under `languageModelLimits` in settings.json.",
+            "items": { "$ref": "#/components/schemas/Turn" }
           },
           "answerIds": { "$ref": "#/components/schemas/AnswerIds" }
         },
@@ -316,7 +316,7 @@
           }
         ]
       },
-      "ChatTurn": {
+      "Turn": {
         "type": "object",
         "properties": {
           "role": { "$ref": "#/components/schemas/Message/properties/role" },
@@ -325,8 +325,8 @@
         "required": ["role", "content"],
         "additionalProperties": false
       },
-      "MarketDataQuestion": {
-        "description": "A question to Tug, the market data agent.",
+      "EquityResearchQuestion": {
+        "description": "A question to the equity research agent.",
         "type": "object",
         "properties": {
           "prompt": { "$ref": "./tug-api.v1.json#/components/schemas/Question/properties/prompt" },

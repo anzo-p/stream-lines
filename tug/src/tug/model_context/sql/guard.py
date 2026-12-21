@@ -46,7 +46,7 @@ def read_only_sql(
             scans_by_scope.append((scope, scans))
 
         if not any(scans for _, scans in scans_by_scope):
-            raise ValueError(f"Query {allowed} to access market data.")
+            raise ValueError(f"Query {allowed} to access the equity research data.")
 
         if published is not None:
             layouts = {

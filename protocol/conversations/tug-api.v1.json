@@ -8,7 +8,7 @@
   "paths": {
     "/invocations": {
       "post": {
-        "summary": "Ask Tug about market data",
+        "summary": "Ask Tug, the equity research agent",
         "requestBody": {
           "required": true,
           "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Question" } } }
@@ -41,7 +41,7 @@
           "model": {
             "type": "string",
             "minLength": 1,
-            "description": "The model to use, as named under `tugModels` in settings.json. Left out for the default."
+            "description": "The model to use, as named under `equityResearchModels` in settings.json. Left out for the default."
           }
         },
         "required": ["prompt"],

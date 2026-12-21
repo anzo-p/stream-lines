@@ -19,7 +19,7 @@ const methodsWithBodyHash = methodsOf(describedCalls.filter(needsBodyHash));
 const methodsWithoutBodyHash = methodsOf(describedCalls.filter((call) => !needsBodyHash(call)));
 
 function call(headers, method = 'POST') {
-  return handler({ request: { method, uri: '/v1/chat', headers } });
+  return handler({ request: { method, uri: '/v1/language-model', headers } });
 }
 
 test('the API names the methods with a body hash, and only those', () => {

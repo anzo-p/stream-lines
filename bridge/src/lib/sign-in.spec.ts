@@ -11,7 +11,7 @@ import {
 const config = {
 	signInUrl: 'https://sign-in.test',
 	clientId: 'bridge-test',
-	scopes: 'openid email brook/chat'
+	scopes: 'openid email brook/conversations'
 };
 const tokenWith = (claims: object) =>
 	`e30.${btoa(JSON.stringify(claims)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}.sig`;
@@ -30,7 +30,7 @@ describe('signing in', () => {
 			response_type: 'code',
 			client_id: 'bridge-test',
 			redirect_uri: 'https://bridge.test/',
-			scope: 'openid email brook/chat',
+			scope: 'openid email brook/conversations',
 			state: 'the-state',
 			code_challenge: 'the-challenge',
 			code_challenge_method: 'S256'

@@ -4,7 +4,7 @@
  */
 
 export interface paths {
-    "/v1/chat": {
+    "/v1/language-model": {
         parameters: {
             query?: never;
             header?: never;
@@ -13,7 +13,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Ask the chat model */
+        /** Ask the language model */
         post: {
             parameters: {
                 query?: never;
@@ -26,7 +26,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["ChatQuestion"];
+                    "application/json": components["schemas"]["LanguageModelQuestion"];
                 };
             };
             responses: {
@@ -49,7 +49,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/market-data/chat": {
+    "/v1/equity-research": {
         parameters: {
             query?: never;
             header?: never;
@@ -58,7 +58,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Ask Tug about market data */
+        /** Ask the equity research agent */
         post: {
             parameters: {
                 query?: never;
@@ -71,7 +71,7 @@ export interface paths {
             };
             requestBody: {
                 content: {
-                    "application/json": components["schemas"]["MarketDataQuestion"];
+                    "application/json": components["schemas"]["EquityResearchQuestion"];
                 };
             };
             responses: {
@@ -273,8 +273,8 @@ export interface components {
          *       "id": "0b9f6a52-7c1e-4d38-8a44-5e2f9d1c7b10",
          *       "version": 2,
          *       "title": "How did Apple do in October?",
-         *       "mode": "market-data",
-         *       "tugModel": "nova",
+         *       "mode": "equity-research",
+         *       "equityResearchModel": "nova",
          *       "updatedAt": "2026-12-20T12:30:00Z",
          *       "shownMessageId": "4d7e2b91-6a3c-4f05-9b28-c1e8f7a60d44",
          *       "messages": [
@@ -322,9 +322,9 @@ export interface components {
             version: number;
             title: string;
             /** @enum {unknown} */
-            mode: "chat" | "market-data";
-            /** @description The model chosen for market-data questions. */
-            tugModel?: components["schemas"]["model"];
+            mode: "language-model" | "equity-research";
+            /** @description The model chosen for equity research questions. */
+            equityResearchModel?: components["schemas"]["model"];
             /** Format: date-time */
             updatedAt: string;
             /**
@@ -360,7 +360,7 @@ export interface components {
          *           "id": "0b9f6a52-7c1e-4d38-8a44-5e2f9d1c7b10",
          *           "version": 2,
          *           "title": "How did Apple do in October?",
-         *           "mode": "market-data",
+         *           "mode": "equity-research",
          *           "updatedAt": "2026-12-20T12:30:00Z"
          *         }
          *       ]
@@ -387,7 +387,7 @@ export interface components {
             version: components["schemas"]["Conversation"]["version"];
         };
         /**
-         * @description A question to the chat model, with the turns before it.
+         * @description A question to the language model, with the turns before it.
          * @example {
          *       "messages": [
          *         {
@@ -402,17 +402,17 @@ export interface components {
          *       }
          *     }
          */
-        ChatQuestion: {
-            /** @description User and assistant take turns, and the user is first and last. The limits are under `chat` in settings.json. */
-            messages: components["schemas"]["ChatTurn"][];
+        LanguageModelQuestion: {
+            /** @description User and assistant take turns, and the user is first and last. The limits are under `languageModelLimits` in settings.json. */
+            messages: components["schemas"]["Turn"][];
             answerIds?: components["schemas"]["AnswerIds"];
         };
-        ChatTurn: {
+        Turn: {
             role: components["schemas"]["Message"]["role"];
             content: string;
         };
         /**
-         * @description A question to Tug, the market data agent.
+         * @description A question to the equity research agent.
          * @example {
          *       "prompt": "How did Apple do in November?",
          *       "model": "nova",
@@ -423,7 +423,7 @@ export interface components {
          *       }
          *     }
          */
-        MarketDataQuestion: {
+        EquityResearchQuestion: {
             prompt: components["schemas"]["prompt"];
             model?: components["schemas"]["model"];
             answerIds?: components["schemas"]["AnswerIds"];
@@ -522,7 +522,7 @@ export interface components {
         });
         /** @description At most `maxPromptChars` in settings.json. */
         prompt: string;
-        /** @description The model to use, as named under `tugModels` in settings.json. Left out for the default. */
+        /** @description The model to use, as named under `equityResearchModels` in settings.json. Left out for the default. */
         model: string;
     };
     responses: {

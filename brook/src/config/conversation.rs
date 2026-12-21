@@ -6,8 +6,8 @@ use serde::Deserialize;
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ConversationSettings {
     pub(crate) max_prompt_chars: usize,
-    pub(crate) chat: ChatLimits,
-    pub(crate) chat_model: ChatModel,
+    pub(crate) language_model_limits: LanguageModelLimits,
+    pub(crate) language_model: LanguageModelSettings,
     pub(crate) saved_conversation: SavedConversationLimits,
     stream_keepalive_seconds: u64,
     patience: HashMap<String, Patience>,
@@ -29,14 +29,14 @@ enum Patience {
 /// The history Bridge sends with each question. It leaves out the oldest turns to fit.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ChatLimits {
+pub(crate) struct LanguageModelLimits {
     pub(crate) max_messages: usize,
     pub(crate) max_chars: usize,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ChatModel {
+pub(crate) struct LanguageModelSettings {
     pub(crate) model_id: String,
     pub(crate) max_tokens: i32,
 }
@@ -53,10 +53,10 @@ const JSON_BYTES_PER_MESSAGE: usize = 64;
 const JSON_BYTES_AROUND_MESSAGES: usize = 1024;
 
 impl ConversationSettings {
-    /// The largest request body that a chat within the limits can need.
+    /// The largest request body that a conversation within the limits can need.
     pub(crate) fn max_request_bytes(&self) -> usize {
-        self.chat.max_chars * MAX_JSON_BYTES_PER_CHAR
-            + self.chat.max_messages * JSON_BYTES_PER_MESSAGE
+        self.language_model_limits.max_chars * MAX_JSON_BYTES_PER_CHAR
+            + self.language_model_limits.max_messages * JSON_BYTES_PER_MESSAGE
             + JSON_BYTES_AROUND_MESSAGES
     }
 
@@ -68,16 +68,16 @@ impl ConversationSettings {
         self.patience("brook")
     }
 
-    pub(crate) fn chat_start_patience(&self) -> Duration {
-        self.patience("bedrockChatStart")
+    pub(crate) fn language_model_start_patience(&self) -> Duration {
+        self.patience("languageModelStart")
     }
 
-    pub(crate) fn chat_pause_patience(&self) -> Duration {
-        self.patience("bedrockChatPause")
+    pub(crate) fn language_model_pause_patience(&self) -> Duration {
+        self.patience("languageModelPause")
     }
 
-    pub(crate) fn chat_stream_patience(&self) -> Duration {
-        self.patience("bedrockChatStream")
+    pub(crate) fn language_model_stream_patience(&self) -> Duration {
+        self.patience("languageModelStream")
     }
 
     fn patience(&self, name: &str) -> Duration {
@@ -121,16 +121,25 @@ mod tests {
     #[test]
     fn reads_the_shared_file() {
         assert!(CONVERSATION_SETTINGS.max_prompt_chars > 0);
-        assert!(CONVERSATION_SETTINGS.chat.max_chars >= 2 * CONVERSATION_SETTINGS.max_prompt_chars);
-        assert!(CONVERSATION_SETTINGS.chat.max_messages >= 3);
-        assert!(!CONVERSATION_SETTINGS.chat_model.model_id.trim().is_empty());
-        assert!(CONVERSATION_SETTINGS.chat_model.max_tokens > 0);
+        assert!(
+            CONVERSATION_SETTINGS.language_model_limits.max_chars
+                >= 2 * CONVERSATION_SETTINGS.max_prompt_chars
+        );
+        assert!(CONVERSATION_SETTINGS.language_model_limits.max_messages >= 3);
+        assert!(
+            !CONVERSATION_SETTINGS
+                .language_model
+                .model_id
+                .trim()
+                .is_empty()
+        );
+        assert!(CONVERSATION_SETTINGS.language_model.max_tokens > 0);
         assert!(CONVERSATION_SETTINGS.stream_keepalive() > Duration::ZERO);
     }
 
     #[test]
-    fn fits_the_longest_chat_in_one_request() {
-        let limits = &CONVERSATION_SETTINGS.chat;
+    fn fits_the_longest_conversation_in_one_request() {
+        let limits = &CONVERSATION_SETTINGS.language_model_limits;
         let content = "\\ud83d\\ude00".repeat(limits.max_chars / limits.max_messages);
         let message = format!(r#"{{"role":"assistant","content":"{content}"}}"#);
         let messages = vec![message; limits.max_messages].join(",");
@@ -156,14 +165,14 @@ mod tests {
     }
 
     #[test]
-    fn lets_a_chat_reply_finish_before_lambda_stops_brook() {
-        let chat = CONVERSATION_SETTINGS.chat_start_patience()
-            + CONVERSATION_SETTINGS.chat_stream_patience();
-        assert!(CONVERSATION_SETTINGS.chat_pause_patience() > Duration::ZERO);
+    fn lets_a_language_model_reply_finish_before_lambda_stops_brook() {
+        let reply = CONVERSATION_SETTINGS.language_model_start_patience()
+            + CONVERSATION_SETTINGS.language_model_stream_patience();
+        assert!(CONVERSATION_SETTINGS.language_model_pause_patience() > Duration::ZERO);
         assert!(
-            CONVERSATION_SETTINGS.chat_pause_patience()
-                < CONVERSATION_SETTINGS.chat_stream_patience()
+            CONVERSATION_SETTINGS.language_model_pause_patience()
+                < CONVERSATION_SETTINGS.language_model_stream_patience()
         );
-        assert!(CONVERSATION_SETTINGS.patience("brookLambda") > chat);
+        assert!(CONVERSATION_SETTINGS.patience("brookLambda") > reply);
     }
 }

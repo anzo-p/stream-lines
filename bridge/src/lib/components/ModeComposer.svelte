@@ -13,13 +13,14 @@
 	placeholder={details.placeholder}
 	onsend={ask}
 	onstop={() => conversations.stop()}
-	beforeSend={conversations.mode === 'market-data' ? modelPicker : undefined}
+	beforeSend={conversations.mode === 'equity-research' ? modelPicker : undefined}
 />
 <p class="mt-2 text-center text-xs text-zinc-500">{details.note}</p>
 
 {#snippet modelPicker()}
 	<ModelPicker
-		tugModel={conversations.tugModel}
-		onchoose={(tugModel: string | undefined) => conversations.chooseTugModel(tugModel)}
+		equityResearchModel={conversations.equityResearchModel}
+		onchoose={(equityResearchModel: string | undefined) =>
+			conversations.chooseEquityResearchModel(equityResearchModel)}
 	/>
 {/snippet}

@@ -9,8 +9,8 @@ from tug.aws.bedrock import BedrockModel
 
 from .pool import MAX_CHARS, Pool
 
-_RULES = f"""You write conversation starters for a chat that answers questions about US stock \
-market data, by querying the tables below with SQL. A starter is a question a curious investor \
+_RULES = f"""You write conversation starters for an equity research agent that answers questions about US \
+stocks, by querying the tables below with SQL. A starter is a question a curious investor \
 might ask, which the tables can answer.
 
 Rules:

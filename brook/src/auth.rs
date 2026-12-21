@@ -230,58 +230,59 @@ pub(crate) mod tests {
 
     pub(crate) const ISSUER: &str = "https://brook.test";
     pub(crate) const CLIENT_ID: &str = "brook-test";
-    const SCOPE: &str = "brook/chat";
+    const SCOPE: &str = "brook/conversations";
     // The test tokens were signed with a disposable key.
     pub(crate) const PUBLIC_KEY: &[u8] = br"-----BEGIN PUBLIC KEY-----
-MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtPVACaK1MwVGlpdCif1c
-9dttewkLNH+djcgSADH30Ssmk8H6AgH1ZNA/YQKIPosQHhKAvKkL5V2Cxmah1as3
-TWhzHqcbzVbUfIu3uURTsWtQ1ZQwhLxaB+945Ki0YBngVGHKQwWrB8R1h6lRsPq1
-7N1yEpciwr+Y4UjJ43iDyQddPk+uNmbv7+I6c6CvPFJjp5hwUEpOWGJKaCB29Xqt
-YLF8I/Aw/lULTF2ErCSw43JaxPq9Eu3OYEPX98HVYj1gZ8Rd+VE/i5UlOacoRO38
-p5pig8hRO6s7dzijx9fjya3CS4zgvnoIRnY8J61s2jnpIO+njfUpey+w9IiYB3wI
-zwIDAQAB
+MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA29reA4yXA1oA4EltY5Fs
+i/cmPNohCiblkOAAVvhf1u1xw1Tf0j3HOXRtfrj/m72CB+qZhEbZ/9rrQZ7J/732
+rUbt9YnSx40YvUfW99MzdOzpGyjPoM7Ikil+WBqfz1PCSUcjGFKo9yVD6Qqp1cFu
+zK22r4tjm5mXmQQWVOsEbUO+Ohw1AdVnNCXHDDFG9iT934zQ7xpKHWut8xRlmyWu
+1TGWCBCN3XYxIjjVjRRNMJ+EcyJJEN74LKSlY0uPl8D3gKJDTyZIr6olpTtetWKs
+7HICkorAKCwj3PErM5V3WyW/7EClR77VTWEHwpv6IEpX264dctp3a7RN3FyZz9Cw
+ewIDAQAB
 -----END PUBLIC KEY-----
 ";
-    pub(crate) const PUBLIC_KEY_AS_JWKS: &str = r#"{"keys":[{"kty":"RSA","alg":"RS256","use":"sig","kid":"test-key","e":"AQAB","n":"tPVACaK1MwVGlpdCif1c9dttewkLNH-djcgSADH30Ssmk8H6AgH1ZNA_YQKIPosQHhKAvKkL5V2Cxmah1as3TWhzHqcbzVbUfIu3uURTsWtQ1ZQwhLxaB-945Ki0YBngVGHKQwWrB8R1h6lRsPq17N1yEpciwr-Y4UjJ43iDyQddPk-uNmbv7-I6c6CvPFJjp5hwUEpOWGJKaCB29XqtYLF8I_Aw_lULTF2ErCSw43JaxPq9Eu3OYEPX98HVYj1gZ8Rd-VE_i5UlOacoRO38p5pig8hRO6s7dzijx9fjya3CS4zgvnoIRnY8J61s2jnpIO-njfUpey-w9IiYB3wIzw"}]}"#;
+    pub(crate) const PUBLIC_KEY_AS_JWKS: &str = r#"{"keys":[{"kty":"RSA","alg":"RS256","use":"sig","kid":"test-key","e":"AQAB","n":"29reA4yXA1oA4EltY5Fsi_cmPNohCiblkOAAVvhf1u1xw1Tf0j3HOXRtfrj_m72CB-qZhEbZ_9rrQZ7J_732rUbt9YnSx40YvUfW99MzdOzpGyjPoM7Ikil-WBqfz1PCSUcjGFKo9yVD6Qqp1cFuzK22r4tjm5mXmQQWVOsEbUO-Ohw1AdVnNCXHDDFG9iT934zQ7xpKHWut8xRlmyWu1TGWCBCN3XYxIjjVjRRNMJ-EcyJJEN74LKSlY0uPl8D3gKJDTyZIr6olpTtetWKs7HICkorAKCwj3PErM5V3WyW_7EClR77VTWEHwpv6IEpX264dctp3a7RN3FyZz9Cwew"}]}"#;
     pub(crate) const TOKEN: &str = concat!(
         "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6InRlc3Qta2V5In0.eyJpc3MiOiJodHRw",
         "czovL2Jyb29rLnRlc3QiLCJjbGllbnRfaWQiOiJicm9vay10ZXN0Iiwic3ViIjoidGVzdC1zdWJq",
-        "ZWN0IiwidG9rZW5fdXNlIjoiYWNjZXNzIiwic2NvcGUiOiJicm9vay9jaGF0IGJyb29rL3JlYWQi",
-        "LCJleHAiOjQxMDI0NDQ4MDB9.dbn5ZG9-J7wiEV3CGn2WqwIMWxhapj-190cPqdRbytBc4SuEIRY",
-        "IZG-42vb3xTpHP5YHDqNcKISKFlE-NVmGlK2F9PsTgSRlJWqkJBlUl_lQwAPTvIstpGn04Fm5Zq8",
-        "OSXUsM2PGXwqapfdkfrkJwKEYwGPZIMZBUMIKiO2v2zGFKED8ph-cBNKGmdzSFnI64vZVYg7LTeS",
-        "5ilQIiXLBgch3w4n9xRKALwBFdRX2-ZMiV8uRZp7mXJBcChX-cffzi1ll7KGrkenYAZcO8TStvmX",
-        "mXbGz1D-DsPUx_oYsUGhg9w0InRs6Lh0Kyef2cT_2YOAX7p-q5VpbcxErLg5GSw",
+        "ZWN0IiwidG9rZW5fdXNlIjoiYWNjZXNzIiwic2NvcGUiOiJicm9vay9jb252ZXJzYXRpb25zIGJy",
+        "b29rL3JlYWQiLCJleHAiOjQxMDI0NDQ4MDB9.n90rdk4dyh5D6-x46u5PFSNANegQyM_wi_m9qjZ",
+        "gixP16SD6Zz6_b4hxBiCosPhejoZGCKFkGH78XDUAxYH1pOnPgvo_4adNH_SOgkbUKBmrcV_a0VQ",
+        "pvyD7_nrJedMLF5dzbT2klm5m6U7rOwomHOHpMnHk2cfZdQBA7xr-NNrCj0HE57OKNCLwDQUPYE_",
+        "J7B5lJakcWzzP5YVSzCy2Dwy7pvztsnRIgflbTcEiHrQZoX0APif_MjcWAv63L6ukhE8gj6m3vkA",
+        "DkuXfjpy1Exjpe5fOHAa8N9OFFB_OCz9lXj9Q5wyjh1x6xFVDhDHsyzqHPtowl4_THrT5fk5vQw",
     );
     pub(crate) const REFRESHED_TOKEN: &str = concat!(
         "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6InRlc3Qta2V5In0.eyJpc3MiOiJodHRw",
         "czovL2Jyb29rLnRlc3QiLCJjbGllbnRfaWQiOiJicm9vay10ZXN0Iiwic3ViIjoidGVzdC1zdWJq",
-        "ZWN0IiwidG9rZW5fdXNlIjoiYWNjZXNzIiwic2NvcGUiOiJicm9vay9jaGF0IGJyb29rL3JlYWQi",
-        "LCJleHAiOjQxMDI1MzEyMDB9.GrxJSfYTj1ydDbLxTQYVt6x6PXRkCVxDYzA4_4ccfRA_JKkHx4k",
-        "SD_OjhvV69LY9uif88o9qg_F2I0KKWEZ2IaK0Ou4YV71ByHZnxbH2pRF2N8fwDKsecHQOSKC71LG",
-        "VdIOlQIICb-WE6QfM0yoRZu5Dajt_hmudXafUolV55sr8SHPRSzmjDqX6DUm7uGNFQC68w0Qtgo4",
-        "JnEvFJLstq6oEP7GU50fZQBA-fS5kI4nIs2KgFDjW40AJ68FbSGo3uhdpeb8U7ytmdykEBH4QcZC",
-        "xoAWxa3ubXVVKnQjAWvmQJjhdVoT4OU7dZ5q5BtsHc2ZgIYmgIdJupa-mfvS1mA",
+        "ZWN0IiwidG9rZW5fdXNlIjoiYWNjZXNzIiwic2NvcGUiOiJicm9vay9jb252ZXJzYXRpb25zIGJy",
+        "b29rL3JlYWQiLCJleHAiOjQxMDI1MzEyMDB9.ZUeRIaHMA2yDbVa1w-_5xpQTTtcUdZ7zHGM6JSE",
+        "2dJVY_meOuch7V6CevRErQ0Yy-HuXnyTtvcP7FW8cZtGwMP-zOQzJZbDBsA-NJfzKV511ErtH9h8",
+        "kQPbjh_3a4VPpw3-tggWE50In3YlgUBXwlauHpls8270h5Kv0Am9oDgU5Q4AcZRBUNuj9huQoFd2",
+        "4h94dfjtM0DErmnklYa7JhIot4i8pMRGTpzjBtZMSCdcGXeZoZdl7b87Tu53GpObpbOp53gG61hu",
+        "tw_KRowfEYiMRRGrDnWtXIoAVWsCNQAEiSj9g-1vn7ugXIDntSI0JTrbV0hNnc7xcVtYbQT8upw",
     );
     pub(crate) const OTHER_USER_TOKEN: &str = concat!(
         "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6InRlc3Qta2V5In0.eyJpc3MiOiJodHRw",
         "czovL2Jyb29rLnRlc3QiLCJjbGllbnRfaWQiOiJicm9vay10ZXN0Iiwic3ViIjoiYW5vdGhlci10",
-        "ZXN0LXN1YmplY3QiLCJ0b2tlbl91c2UiOiJhY2Nlc3MiLCJzY29wZSI6ImJyb29rL2NoYXQgYnJv",
-        "b2svcmVhZCIsImV4cCI6NDEwMjQ0NDgwMH0.WHLGenJZW6zPBiCjegKtNw5SySCrCnsdDAyMttUJ",
-        "OMywUV2zC6FmxGhHdmynRu4bD33Zj1cwUWjaIdDcKe_yHOTWRHqv0_bOJ-rp7UnY5nl7-eU5gbvb",
-        "HB6KDDT5bV-bJcc8F_TVu6ZjMw4EUgSHw-Wzahhi2y47HwnbaYWIBtOjE4wnawePGLqAuQTQbs7_",
-        "YB4lzHj1rKCBVgnvC4tXTW0O0jMaqLBIOr_ZgJ-_z6j5YBPoH3kvQLybqyRywl7wTbEsAc8ZBmEo",
-        "p2-OYdHYszASkMXP4FsmFxQVNHSFoNfREsdXifFh6KYMi0de8zCfqTGy4-83Dbjw4blpThMqRA",
+        "ZXN0LXN1YmplY3QiLCJ0b2tlbl91c2UiOiJhY2Nlc3MiLCJzY29wZSI6ImJyb29rL2NvbnZlcnNh",
+        "dGlvbnMgYnJvb2svcmVhZCIsImV4cCI6NDEwMjQ0NDgwMH0.CXTcD7r9ws7dUI53f-aXmFJt8ewa",
+        "oeipVCnWvKJ4LIGCAQrzUy1MlKnI3i1RC5Ak_wJ8fe8CNZqp-S6GDZoGi3BlsFN_NGnlbE1YshQN",
+        "9N5k4HLf5TXuJyo9HOvXH8wNmzYw9DrbudvX8R0c_ycOHJBT1og-Qv3AVGRx225bPdcByPCXyDPf",
+        "Lqjcqjjtm7Y-K0zpnUmp1GlZKtxcG-0R9wrCbU85Fc6QKHTO1QvrRiPA1pVUO1SUX6Idb-ImdGjN",
+        "FOoCODccbiNYKQqFq0nHnIkaSj5m35oGq2Oq-2dtjxZ1u4E66gns0EtTFh49ZW1uVS5o5sdP0lr-",
+        "InTvCqVUPA",
     );
     pub(crate) const UNKNOWN_KEY_TOKEN: &str = concat!(
         "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6Im90aGVyLWtleSJ9.eyJpc3MiOiJodHR",
         "wczovL2Jyb29rLnRlc3QiLCJjbGllbnRfaWQiOiJicm9vay10ZXN0Iiwic3ViIjoidGVzdC1zdWJ",
-        "qZWN0IiwidG9rZW5fdXNlIjoiYWNjZXNzIiwic2NvcGUiOiJicm9vay9jaGF0IGJyb29rL3JlYWQ",
-        "iLCJleHAiOjQxMDI0NDQ4MDB9.YyPUD_4Wxl0n1S_twRfQ9Hai1qPyx9KL737DIvjOBmPdaN1hrq",
-        "LxfiYkYfYYjNBHCIMP72ueUnp-opTbZFWcpk0A1hTZ9oV6QkJ_7IRfVZmu2aJM0mEGL7jCEsKeVC",
-        "u0X_nTIfRGTtF7fPvFL1VcJ63o0zX43-O0cFm5Zl2hqvc7YdOTbC8tvti2VZKTvebXVuUSZfHkxw",
-        "8HLmux7sFejc3iy2PpKrae56O1FwuOpOiZkcgk0_UT_NV1S8oFoqp7qqlOfVwoBkQPIqiCXlgFDN",
-        "I7M5JQq5S4ar-AdyFCCdezKiNk13wD0Xsd5FpXrqWqIjhQWIQsQZwdLt4JkC03eg",
+        "qZWN0IiwidG9rZW5fdXNlIjoiYWNjZXNzIiwic2NvcGUiOiJicm9vay9jb252ZXJzYXRpb25zIGJ",
+        "yb29rL3JlYWQiLCJleHAiOjQxMDI0NDQ4MDB9.GmIcjzHlkDWgnQmvoh4vZbADfp154JF0HylRjR",
+        "4dmcTdvtb2xdHbGB8Dbr1NB0wgI27mrqBWy1V8A8u2N-ieoZf1QGJkAq-BaL8J0RJNZ6hACQUDkU",
+        "8LKob-0sp2cq3LfKRiAcndhlDjsT37JDGx_fBg_2eH9sQRFAzSYPgCf-pc-74r9BqSdpltEcqvkm",
+        "1OH1C1lnjBIPzgPRDn8_5zmUB7aYdYs3Z9LfM9t6dETwoK2rVpJR16e-R5sXhHdn7HUt6S7jtmMf",
+        "7j7nNDMkyTu4X7V2jpgPgpNxqOlvQaUcQOj1RD7h7x6SAddRnhHI6LJ8WLyNg-oskBLyRXXmiIgA",
     );
 
     pub(crate) fn fixed_key() -> Authorizer {

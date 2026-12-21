@@ -16,7 +16,7 @@ from .aws.guardrails import PROMPT_INJECTION, Guardrails, GuardrailUnavailable
 from .deadline import RequestStopped, require_time_remaining
 from .invocation import Invocation
 from .markup import has_markup, without_markup
-from .model_context.context import market_data_context
+from .model_context.context import equity_research_context
 from .model_context.instructions import FINAL_ANSWER, MARKDOWN_ONLY, PYTHON_AFTER_SQL_LIMIT
 from .model_context.partitions import Partitions
 from .model_context.publication import published_partitions
@@ -25,7 +25,7 @@ from .model_context.sql.tables import MAX_SHOWN_ROWS, AthenaTables
 from .model_context.tools import (
     QUERY_ATHENA_TOOL,
     RUN_PYTHON_TOOL,
-    market_data_tools,
+    equity_research_tools,
 )
 
 # Glue changes only when a service publishes, so a read serves the requests of a few minutes.
@@ -58,7 +58,7 @@ class _ResearchState:
     asked_for_markdown: bool = False
 
 
-class MarketDataWorkflow:
+class EquityResearchWorkflow:
     def __init__(
         self,
         *,
@@ -93,7 +93,7 @@ class MarketDataWorkflow:
         self.tables = tables
         self.logger = logger
         self.interpreter = interpreter
-        self.tools = market_data_tools(tables.catalog, python_enabled=interpreter is not None)
+        self.tools = equity_research_tools(tables.catalog, python_enabled=interpreter is not None)
         self._published: dict[str, Partitions] = {}
         self._published_read_at: float | None = None
         self._published_lock = Lock()
@@ -103,7 +103,7 @@ class MarketDataWorkflow:
     ) -> tuple[str, dict[str, Any]]:
         if not self._prompt_is_allowed(prompt, deadline, invocation):
             return "prompt_blocked", {
-                "answer": "I couldn't process that prompt. Try rephrasing it as a market-data question.",
+                "answer": "I couldn't process that prompt. Try rephrasing it as an equity research question.",
                 "query_ids": [],
             }
 
@@ -376,7 +376,7 @@ class MarketDataWorkflow:
             return model_outcome, {"answer": model_answer, "query_ids": list(state.evidence)}
         if state.empty_query_ids:
             return "no_data", {
-                "answer": "No matching rows were found in the published market data.",
+                "answer": "No matching rows were found in the published equity research data.",
                 "query_ids": state.empty_query_ids,
             }
         last_failure = state.last_failure
@@ -410,7 +410,7 @@ class MarketDataWorkflow:
         self, prompt: str, invocation: Invocation, *, model: BedrockModel
     ) -> tuple[Conversation, dict[str, Partitions]]:
         published = self._published_partitions(invocation)
-        instructions = market_data_context(
+        instructions = equity_research_context(
             self.tables.catalog,
             published,
             tools=self.tools,

@@ -12,7 +12,7 @@ QUERY_ATHENA_TOOL = "query_athena"
 RUN_PYTHON_TOOL = "run_python"
 
 
-def market_data_tools(
+def equity_research_tools(
     catalog: Catalog, *, python_enabled: bool = False
 ) -> tuple[dict[str, Any], ...]:
     tables = ", ".join(f"{catalog.database}.{table.name}" for table in catalog.tables)
@@ -20,7 +20,7 @@ def market_data_tools(
         {
             "name": QUERY_ATHENA_TOOL,
             "description": (
-                f"Run one read-only Athena SQL query over the market-data tables: {tables}. "
+                f"Run one read-only Athena SQL query over the equity research tables: {tables}. "
                 "Returns columns, rows in column order, a query_id and truncated, which is true "
                 "when the result has more rows than the ones returned. Every value is a string or null, also numbers and dates."
             ),

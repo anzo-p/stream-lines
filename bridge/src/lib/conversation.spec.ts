@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import conversation from '../../../protocol/conversations/settings.json';
-import { answerPatienceMs, modelName, tugModels } from './conversation.ts';
+import { answerPatienceMs, modelName, equityResearchModels } from './conversation.ts';
 
-describe('tugModels', () => {
+describe('equityResearchModels', () => {
 	it('offers only the models in use, the default among them', () => {
-		const models: Record<string, { status: string }> = conversation.tugModels.models;
+		const models: Record<string, { status: string }> = conversation.equityResearchModels.models;
 
-		const aliases = tugModels.inUse.map(({ alias }) => alias);
+		const aliases = equityResearchModels.inUse.map(({ alias }) => alias);
 
 		expect(aliases.length).toBeGreaterThan(0);
 		expect(aliases.every((alias) => models[alias].status === 'inUse')).toBe(true);
-		expect(aliases).toContain(tugModels.default);
+		expect(aliases).toContain(equityResearchModels.default);
 	});
 });
 
