@@ -15,10 +15,10 @@ from tug.invocation import Invocation
 from tug.model_context.publication import CatalogMismatch
 
 REPLY_STREAM = protocol_file("reply-stream.v1.schema.json")
-TUG_API = protocol_file("tug-api.v1.json")
-(PATH,) = TUG_API["paths"]
-QUESTION = TUG_API["components"]["schemas"]["Question"]["examples"][0]
-REFUSAL = f"tug-api.v1.json#/paths/{PATH.replace('/', '~1')}/post/responses/400/content/application~1json/schema"
+EQUITY_RESEARCH_AGENT_API = protocol_file("equity-research-agent-api.v1.json")
+(PATH,) = EQUITY_RESEARCH_AGENT_API["paths"]
+QUESTION = EQUITY_RESEARCH_AGENT_API["components"]["schemas"]["Question"]["examples"][0]
+REFUSAL = f"equity-research-agent-api.v1.json#/paths/{PATH.replace('/', '~1')}/post/responses/400/content/application~1json/schema"
 
 
 def example(event: str, fields: set[str]) -> tuple[str, Any]:

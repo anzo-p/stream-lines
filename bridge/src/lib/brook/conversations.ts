@@ -1,6 +1,6 @@
 import type { Conversation } from '../conversations.svelte.ts';
 import type { Message } from '../message-tree.ts';
-import type { components } from './brook-api.ts';
+import type { components } from './conversations-api.ts';
 import { request } from './client.ts';
 
 type Shapes = components['schemas'];

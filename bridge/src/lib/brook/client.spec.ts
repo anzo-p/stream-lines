@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import replyStream from '../../../../protocol/conversations/reply-stream.v1.schema.json';
-import brookApi from '../../../../protocol/conversations/brook-api.v1.json';
+import conversationsApi from '../../../../protocol/conversations/conversations-api.v1.json';
 import { streamKeepaliveMs } from '../conversation.ts';
 import { askLanguageModel, askEquityResearchAgent, BrookError } from './client.ts';
 import { streamOf } from './test-fixtures.ts';
@@ -41,7 +41,7 @@ async function failureOf(updates: AsyncGenerator<unknown>) {
 }
 
 const signal = new AbortController().signal;
-const [answerIds] = brookApi.components.schemas.AnswerIds.examples;
+const [answerIds] = conversationsApi.components.schemas.AnswerIds.examples;
 
 afterEach(() => {
 	vi.unstubAllGlobals();

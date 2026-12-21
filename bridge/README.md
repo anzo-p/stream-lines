@@ -23,9 +23,9 @@ Deploying StreamLines-Experience uploads `build/`: see [Infra](../infra/readme.m
 
 The starters on the first page come from [protocol/conversations/starters.json](../protocol/conversations/starters.json). To change them, see [Tug's starters](../tug/starters/readme.md).
 
-## Brook's API
+## The conversations API
 
-The types of what Bridge and Brook send each other are generated from [protocol/conversations/brook-api.v1.json](../protocol/conversations/brook-api.v1.json). After a change there, run `npm run api-types`.
+The types of what Bridge and Brook send each other are generated from [protocol/conversations/conversations-api.v1.json](../protocol/conversations/conversations-api.v1.json). After a change there, run `npm run api-types`.
 
 ## Check
 

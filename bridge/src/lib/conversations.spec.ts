@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import brookApi from '../../../protocol/conversations/brook-api.v1.json';
+import conversationsApi from '../../../protocol/conversations/conversations-api.v1.json';
 import { askLanguageModel, type Turn, type ReplyUpdate, type AnswerIds } from './brook/client.ts';
 import {
 	messagesIn,
@@ -400,7 +400,8 @@ describe('answers that Brook saves', () => {
 
 describe('syncing', () => {
 	it('sends and reads the example of the protocol unchanged', () => {
-		const example = brookApi.components.schemas.Conversation.examples[0] as SentConversation;
+		const example = conversationsApi.components.schemas.Conversation
+			.examples[0] as SentConversation;
 		const { updatedAt, ...rest } = example;
 
 		const sent = toSent({

@@ -126,7 +126,7 @@ mod tests {
     use tower::ServiceExt;
 
     use crate::{
-        api_contract::{brook_api, check_reply},
+        api_contract::{check_reply, conversations_api},
         auth::tests::{OTHER_USER_TOKEN, REFRESHED_TOKEN, TOKEN, fixed_key},
         clients::dynamodb::tests::DynamoDbFixture,
         conversation::tests::example,
@@ -362,7 +362,7 @@ mod tests {
     #[tokio::test]
     async fn serves_every_call_that_the_protocol_describes_and_only_with_a_token() {
         let brook = Brook::with(Some(DynamoDbFixture::default().store()));
-        let api = brook_api();
+        let api = conversations_api();
         let mut calls = 0;
         for (path, operations) in api["paths"].as_object().unwrap() {
             let path = path.replace("{id}", example()["id"].as_str().unwrap());

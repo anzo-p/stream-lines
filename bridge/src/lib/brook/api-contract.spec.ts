@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import brookApi from '../../../../protocol/conversations/brook-api.v1.json';
+import conversationsApi from '../../../../protocol/conversations/conversations-api.v1.json';
 import replyStream from '../../../../protocol/conversations/reply-stream.v1.schema.json';
 import {
 	describedCallOf,
@@ -17,7 +17,7 @@ import {
 } from './conversations.ts';
 import { streamOf } from './test-fixtures.ts';
 
-const schemas = brookApi.components.schemas;
+const schemas = conversationsApi.components.schemas;
 const conversation = schemas.Conversation.examples[0] as SentConversation;
 const [answerIds] = schemas.AnswerIds.examples;
 const signal = new AbortController().signal;

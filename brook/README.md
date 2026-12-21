@@ -66,11 +66,11 @@ Users' conversations are saved in DynamoDB, when `BROOK_CONVERSATIONS_TABLE` nam
 
 With `answerIds` in the body of a question, Brook adds the answer to a saved conversation before it sends `done`, even if the caller has left.
 
-Every call, with what it takes and returns, is in [brook-api.v1.json](../protocol/conversations/brook-api.v1.json), in the OpenAPI format. The tests of Brook, Bridge and the CloudFront guard check them against it.
+Every call, with what it takes and returns, is in [conversations-api.v1.json](../protocol/conversations/conversations-api.v1.json), in the OpenAPI format. The tests of Brook, Bridge and the CloudFront guard check them against it.
 
 The language model, the longest prompt and the longest conversation with the language model are in [settings.json](../protocol/conversations/settings.json), which Bridge, Brook and Tug all read. Bridge leaves out a conversation's oldest turns to fit.
 
-Both answer with server-sent events, described in [reply-stream.v1.schema.json](../protocol/conversations/reply-stream.v1.schema.json). Brook calls Tug as [tug-api.v1.json](../protocol/conversations/tug-api.v1.json) describes.
+Both answer with server-sent events, described in [reply-stream.v1.schema.json](../protocol/conversations/reply-stream.v1.schema.json). Brook calls Tug as [equity-research-agent-api.v1.json](../protocol/conversations/equity-research-agent-api.v1.json) describes.
 
 ## Ask the deployed Brook
 
