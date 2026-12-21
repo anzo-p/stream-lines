@@ -49,7 +49,7 @@ export function addBrook(stack: cdk.Stack, { tokens }: BrookProps): cloudfront.B
     partitionKey: { name: 'userId', type: dynamodb.AttributeType.STRING },
     removalPolicy: cdk.RemovalPolicy.RETAIN,
     sortKey: { name: 'conversationId', type: dynamodb.AttributeType.STRING },
-    tableName: 'StreamLines-LLM-Conversations',
+    tableName: 'StreamLines-Conversations',
     timeToLiveAttribute: 'expiresAt'
   });
 

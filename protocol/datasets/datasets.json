@@ -19,7 +19,7 @@
       "athena": {
         "catalog": "AwsDataCatalog",
         "catalogService": "AWS Glue",
-        "database": "stream_lines_market_data",
+        "database": "stream_lines_equity_research",
         "table": "securities_semi_hourly_prices",
         "owner": "floorist",
         "partitionPeriod": "P1M",
@@ -153,7 +153,7 @@
       "athena": {
         "catalog": "AwsDataCatalog",
         "catalogService": "AWS Glue",
-        "database": "stream_lines_market_data",
+        "database": "stream_lines_equity_research",
         "table": "securities_daily_change_regular_hours",
         "owner": "floorist",
         "partitionPeriod": "P1Y",
@@ -309,7 +309,7 @@
       "athena": {
         "catalog": "AwsDataCatalog",
         "catalogService": "AWS Glue",
-        "database": "stream_lines_market_data",
+        "database": "stream_lines_equity_research",
         "table": "index_daily_change_regular_hours",
         "owner": "floorist",
         "partitionPeriod": "P1Y",
@@ -447,7 +447,7 @@
       "athena": {
         "catalog": "AwsDataCatalog",
         "catalogService": "AWS Glue",
-        "database": "stream_lines_market_data",
+        "database": "stream_lines_equity_research",
         "table": "company_income_statements",
         "owner": "beacons",
         "partitionPeriod": "P1Y",
@@ -684,7 +684,7 @@
       "athena": {
         "catalog": "AwsDataCatalog",
         "catalogService": "AWS Glue",
-        "database": "stream_lines_market_data",
+        "database": "stream_lines_equity_research",
         "table": "company_balance_sheets",
         "owner": "beacons",
         "partitionPeriod": "P1Y",
@@ -1005,7 +1005,7 @@
       "athena": {
         "catalog": "AwsDataCatalog",
         "catalogService": "AWS Glue",
-        "database": "stream_lines_market_data",
+        "database": "stream_lines_equity_research",
         "table": "company_cash_flows",
         "owner": "beacons",
         "partitionPeriod": "P1Y",

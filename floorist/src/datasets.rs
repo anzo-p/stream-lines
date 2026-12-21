@@ -31,6 +31,7 @@ const SCHEMAS: &[(&str, &str)] = &[
 pub(crate) struct Dataset {
     pub(crate) id: String,
     pub(crate) measurement: String,
+    pub(crate) database: String,
     /// The Glue table, which also names the dataset's S3 archive.
     pub(crate) table: String,
     /// The Glue table's description: the dataset's grain and the schema's description.
@@ -152,7 +153,8 @@ impl Dataset {
         }
         check_coverage(&columns, schema, mapping)?;
 
-        let table = table(&dataset["athena"]["table"])?;
+        let database = glue_name(&dataset["athena"]["database"], "athena.database")?;
+        let table = glue_name(&dataset["athena"]["table"], "athena.table")?;
         let description = format!(
             "{} {}",
             text(&dataset["grain"], "grain")?,
@@ -166,6 +168,7 @@ impl Dataset {
         Ok(Self {
             id: id.to_owned(),
             measurement: text(&dataset["influx"]["measurement"], "influx.measurement")?.to_owned(),
+            database: database.to_owned(),
             table: table.to_owned(),
             description,
             partition_period: text(
@@ -461,16 +464,15 @@ fn owned_dataset_ids(registry: &Value) -> Result<Vec<&str>> {
         .collect())
 }
 
-/// A Glue table name, which is also a component of S3 paths.
-fn table(value: &Value) -> Result<&str> {
-    let table = text(value, "athena.table")?;
+/// A Glue database or table name. A table name is also a component of S3 paths.
+fn glue_name<'a>(value: &'a Value, what: &str) -> Result<&'a str> {
+    let name = text(value, what)?;
     ensure!(
-        table
-            .bytes()
+        name.bytes()
             .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_'),
-        "athena.table {table} must use lowercase letters, digits and underscores"
+        "{what} {name} must use lowercase letters, digits and underscores"
     );
-    Ok(table)
+    Ok(name)
 }
 
 fn text<'a>(value: &'a Value, what: &str) -> Result<&'a str> {
