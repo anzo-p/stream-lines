@@ -2,10 +2,7 @@ import conversation from '../../../protocol/conversations/settings.json';
 
 export const answerPatienceMs = patienceSeconds('brookLambda') * 1000;
 
-// FIXME this one might be poorly named if it means conversation history
-// limits would be correct word for config values that contain limits
 export const languageModelLimits = conversation.languageModelLimits;
-
 export const languageModel = conversation.languageModel;
 export const maxPromptChars = conversation.maxPromptChars;
 export const streamKeepaliveMs = conversation.streamKeepaliveSeconds * 1000;
@@ -16,6 +13,11 @@ export const equityResearchModels = {
 		.filter(([, model]) => model.status === 'inUse')
 		.map(([alias, model]) => ({ alias, name: modelName(model.modelId) }))
 };
+
+export function isSuggestActionablePhrase(draft: string): boolean {
+	const words = draft.split(/\s+/).filter(Boolean);
+	return words.length >= conversation.questionHelper.minDraftWords;
+}
 
 function patienceSeconds(name: string): number {
 	const patiences: Record<string, { seconds?: number; after?: string; plusSeconds?: number }> =

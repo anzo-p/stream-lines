@@ -1,4 +1,5 @@
-"""The data in brief, for a model that writes questions about it: the date, the companies and the tables."""
+"""The data in brief, for a model that writes questions about it: the date, the companies, the
+tables and the measures calculated from them."""
 
 import re
 from datetime import date
@@ -7,13 +8,16 @@ from pathlib import Path
 from .catalog import protocol_directory
 
 
-def describe_data(tables: list[str], companies: list[str], today: date) -> str:
+def describe_data(
+    tables: list[str], measures: str | None, companies: list[str], today: date
+) -> str:
     return "\n\n".join(
         [
             f"Today's date is {today.isoformat()}.",
             "# Companies\n\n" + "; ".join(companies),
             "# Tables",
             *tables,
+            *([measures] if measures else []),
         ]
     )
 

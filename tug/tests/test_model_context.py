@@ -90,6 +90,8 @@ class ModelContextTests(unittest.TestCase):
     def test_system_context_describes_every_table_from_the_protocol(self) -> None:
         catalog = load_catalog()
         context = self.context(catalog)
+        measures = context.split("# Calculated measures\n")[1].split("# Writing SQL")[0]
+        self.assertIn("- price_to_book (P/B, market to book) = market_value / book_value", measures)
         for table in catalog.tables:
             section = context.split(f"## {catalog.database}.{table.name}\n")[1].split("\n\n")[0]
             self.assertIn(f"Key: {', '.join(table.key)}.", section)

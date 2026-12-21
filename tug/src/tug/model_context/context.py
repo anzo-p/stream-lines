@@ -6,7 +6,7 @@ from datetime import date, datetime, timezone
 from typing import Any
 
 from . import instructions
-from .catalog import Catalog, Derivation, Table
+from .catalog import Catalog, Derivation, Measure, Table
 from .partitions import Partitions
 from .recipes import example_queries
 from .tools import RUN_PYTHON_TOOL
@@ -30,6 +30,8 @@ def equity_research_context(
         sections.append(instructions.python_analysis(max_python_sessions))
     sections.append("# Tables")
     sections.extend(describe_tables(catalog, published))
+    if measures := describe_measures(catalog):
+        sections.append(measures)
     sections.append(f"# Writing SQL\n\nToday's UTC date is {today.isoformat()}.")
     date_columns = sorted({table.partition_date_column for table in catalog.tables})
     sections.append(
@@ -46,6 +48,34 @@ def equity_research_context(
         sections.extend([f"# Example queries\n\n{instructions.EXAMPLES}", *examples])
     sections.append(f"# Answering\n\n{instructions.ANSWER}")
     return "\n\n".join(sections)
+
+
+def describe_measures(catalog: Catalog) -> str | None:
+    """The calculated measures that the catalog's columns can calculate, or None without any."""
+    if catalog.calculated_measures is None:
+        return None
+    available = {column.name for table in catalog.tables for column in table.columns}
+    calculable: list[Measure] = []
+    remaining = list(catalog.calculated_measures.measures)
+    while found := [measure for measure in remaining if measure.parts <= available]:
+        calculable.extend(found)
+        available |= {measure.name for measure in found}
+        remaining = [measure for measure in remaining if measure not in found]
+    if not calculable:
+        return None
+    order = [measure.name for measure in catalog.calculated_measures.measures]
+    lines = []
+    for measure in sorted(calculable, key=lambda measure: order.index(measure.name)):
+        line = f"- {measure.name}"
+        if measure.also_called:
+            line += f" ({', '.join(measure.also_called)})"
+        line += f" = {measure.formula}"
+        if measure.description:
+            line += f". {measure.description}"
+        lines.append(line)
+    return "\n\n".join(
+        ["# Calculated measures", catalog.calculated_measures.description, "\n".join(lines)]
+    )
 
 
 def describe_tables(catalog: Catalog, published: Mapping[str, Partitions]) -> list[str]:

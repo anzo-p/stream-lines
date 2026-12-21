@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { onDestroy, type Snippet } from 'svelte';
 	import type { QuestionSuggestions } from '#lib/brook/client.ts';
-	import { maxPromptChars } from '#lib/conversation.ts';
+	import { isSuggestActionablePhrase, maxPromptChars } from '#lib/conversation.ts';
+	import QuestionHelperIcon from './QuestionHelperIcon.svelte';
 
 	type Props = {
 		busy: boolean;
@@ -20,10 +21,11 @@
 	let suggestions = $state<QuestionSuggestions>();
 	let suggestionProblem = $state('');
 	let suggesting: AbortController | undefined = $state();
+	const helperReady = $derived(isSuggestActionablePhrase(prompt) && !busy);
 
 	async function askForSuggestions() {
 		const draft = prompt.trim();
-		if (!draft || !onsuggest || suggesting) return;
+		if (!isSuggestActionablePhrase(draft) || !onsuggest || suggesting) return;
 		clearSuggestions();
 		const controller = (suggesting = new AbortController());
 		try {
@@ -97,23 +99,16 @@
 		<button
 			type="button"
 			onclick={askForSuggestions}
-			disabled={!prompt.trim() || busy || !!suggesting}
+			disabled={!helperReady || !!suggesting}
+			aria-busy={!!suggesting}
 			aria-label="Suggest better questions"
-			title="Suggest better questions"
-			class="grid size-9 shrink-0 place-items-center rounded-full text-zinc-500 hover:bg-zinc-100 hover:text-amber-600 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-zinc-500 dark:hover:bg-zinc-700"
+			title={isSuggestActionablePhrase(prompt)
+				? 'Suggest better questions'
+				: 'Write a few more words to get suggestions'}
+			class="grid size-9 shrink-0 place-items-center rounded-full text-zinc-500 transition-opacity"
+			class:opacity-30={!helperReady}
 		>
-			<svg
-				viewBox="0 0 24 24"
-				class="size-5"
-				class:animate-pulse={suggesting}
-				fill="none"
-				stroke="currentColor"
-				stroke-width="1.8"
-				stroke-linejoin="round"
-			>
-				<path d="M10 3l1.9 5.1L17 10l-5.1 1.9L10 17l-1.9-5.1L3 10l5.1-1.9z" />
-				<path d="M18 14l.9 2.1L21 17l-2.1.9L18 20l-.9-2.1L15 17l2.1-.9z" />
-			</svg>
+			<QuestionHelperIcon ready={helperReady} working={!!suggesting} />
 		</button>
 	{/if}
 	{@render beforeSend?.()}
