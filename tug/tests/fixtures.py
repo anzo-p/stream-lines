@@ -103,7 +103,7 @@ _PROTOCOL_FILES = (
     Registry()
     .with_resources(
         (PROTOCOL + name, DRAFT202012.create_resource(protocol_file(name)))
-        for name in ("reply-stream.v1.schema.json", "tug-api.v1.json")
+        for name in ("reply-stream.v1.schema.json", "equity-research-agent-api.v1.json")
     )
     .crawl()
 )
@@ -111,7 +111,7 @@ _PROTOCOL_FILES = (
 
 def check_fits(shape: str, value: Any) -> None:
     """Raises, naming what differs, if the value does not fit a shape of the protocol, such as
-    `tug-api.v1.json#/components/schemas/Question`."""
+    `equity-research-agent-api.v1.json#/components/schemas/Question`."""
     Draft202012Validator({"$ref": PROTOCOL + shape}, registry=_PROTOCOL_FILES).validate(value)
 
 

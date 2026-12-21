@@ -404,7 +404,7 @@ mod tests {
         format!("/v1/conversations/{id}")
     }
 
-    /// The body of a successful answer, checked against Brook's API.
+    /// The body of a successful answer, checked against the conversations API.
     async fn text(response: Response) -> String {
         assert_eq!(response.status(), StatusCode::OK);
         text_with_status(response).await

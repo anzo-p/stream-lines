@@ -6,10 +6,10 @@ const code = readFileSync(new URL('./cloudfront-guard.js', import.meta.url), 'ut
 const handler = new Function(`${code}\nreturn handler;`)();
 const token = 'Bearer aaa.bbb.ccc';
 const bodyHash = { value: 'a'.repeat(64) };
-const brookApi = JSON.parse(
-  readFileSync(new URL('../../../../protocol/conversations/brook-api.v1.json', import.meta.url), 'utf8')
+const conversationsApi = JSON.parse(
+  readFileSync(new URL('../../../../protocol/conversations/conversations-api.v1.json', import.meta.url), 'utf8')
 );
-const describedCalls = Object.values(brookApi.paths).flatMap((operations) =>
+const describedCalls = Object.values(conversationsApi.paths).flatMap((operations) =>
   Object.entries(operations).filter(([method]) => method !== 'parameters')
 );
 const methodsOf = (calls) => [...new Set(calls.map(([method]) => method.toUpperCase()))];
@@ -28,7 +28,7 @@ test('the API names the methods with a body hash, and only those', () => {
 });
 
 test('refuses any call of the API without a well-formed bearer token, as the API says', () => {
-  assert.deepEqual(brookApi.security, [{ accessToken: [] }]);
+  assert.deepEqual(conversationsApi.security, [{ accessToken: [] }]);
   for (const method of methodsOf(describedCalls)) {
     for (const authorization of [undefined, 'Bearer not-a-jwt', 'Basic aaa.bbb.ccc']) {
       const reply = call(authorization ? { authorization: { value: authorization } } : {}, method);

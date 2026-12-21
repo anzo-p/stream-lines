@@ -1,23 +1,25 @@
-//! Brook's API and Tug's, as the protocol describes them. The tests hold Brook to them.
+//! The conversations API and the equity research agent API, as the protocol describes them. The tests hold Brook to them.
 
 use jsonschema::Registry;
 use serde_json::{Value, json};
 
 const FOLDER: &str = "file:///protocol/conversations/";
-const BROOK_API: &str = "brook-api.v1.json";
-const TUG_API: &str = "tug-api.v1.json";
+const CONVERSATIONS_API: &str = "conversations-api.v1.json";
+const EQUITY_RESEARCH_AGENT_API: &str = "equity-research-agent-api.v1.json";
 const REPLY_STREAM: &str = "reply-stream.v1.schema.json";
 
-pub(crate) fn brook_api() -> Value {
+pub(crate) fn conversations_api() -> Value {
     serde_json::from_str(include_str!(
-        "../../protocol/conversations/brook-api.v1.json"
+        "../../protocol/conversations/conversations-api.v1.json"
     ))
-    .expect("Brook's API is JSON")
+    .expect("the conversations API is JSON")
 }
 
-fn tug_api() -> Value {
-    serde_json::from_str(include_str!("../../protocol/conversations/tug-api.v1.json"))
-        .expect("Tug's API is JSON")
+fn equity_research_agent_api() -> Value {
+    serde_json::from_str(include_str!(
+        "../../protocol/conversations/equity-research-agent-api.v1.json"
+    ))
+    .expect("the equity research agent API is JSON")
 }
 
 fn reply_stream() -> Value {
@@ -28,8 +30,8 @@ fn reply_stream() -> Value {
 }
 
 pub(crate) fn schema(name: &str) -> Value {
-    let schema = brook_api()["components"]["schemas"][name].take();
-    assert!(schema.is_object(), "Brook's API describes {name}");
+    let schema = conversations_api()["components"]["schemas"][name].take();
+    assert!(schema.is_object(), "the conversations API describes {name}");
     schema
 }
 
@@ -37,18 +39,21 @@ pub(crate) fn example(name: &str) -> Value {
     schema(name)["examples"][0].take()
 }
 
-/// What Brook's API says about one method at a path, such as `PUT /v1/conversations/<id>`.
+/// What the conversations API says about one method at a path, such as `PUT /v1/conversations/<id>`.
 pub(crate) fn operation(method: &str, path: &str) -> Value {
-    let mut api = brook_api();
+    let mut api = conversations_api();
     let template = api["paths"]
         .as_object()
         .unwrap()
         .keys()
         .find(|template| matches(template, path))
-        .unwrap_or_else(|| panic!("Brook's API has no path {path}"))
+        .unwrap_or_else(|| panic!("the conversations API has no path {path}"))
         .clone();
     let operation = api["paths"][&template][method.to_lowercase()].take();
-    assert!(operation.is_object(), "Brook's API has no {method} {path}");
+    assert!(
+        operation.is_object(),
+        "the conversations API has no {method} {path}"
+    );
     operation
 }
 
@@ -60,21 +65,21 @@ fn matches(template: &str, path: &str) -> bool {
             .all(|(expected, given)| expected == given || expected.starts_with('{'))
 }
 
-/// Fails if this reply of Brook's, with its body as sent, is not one that Brook's API describes.
+/// Fails if this reply of Brook's, with its body as sent, is not one that the conversations API describes.
 pub(crate) fn check_reply(method: &str, path: &str, status: u16, body: &str) {
     let responses = operation(method, path)["responses"].take();
     let mut response = responses
         .get(status.to_string())
         .or_else(|| responses.get("default"))
-        .unwrap_or_else(|| panic!("Brook's API has no reply {status} to {method} {path}"))
+        .unwrap_or_else(|| panic!("the conversations API has no reply {status} to {method} {path}"))
         .clone();
     if let Some(shared) = response["$ref"].as_str() {
         let name = shared.rsplit('/').next().unwrap();
-        response = brook_api()["components"]["responses"][name].take();
+        response = conversations_api()["components"]["responses"][name].take();
     }
     let content = &response["content"];
     let checked = |shape: &str, value: Value| {
-        if let Err(error) = fits(BROOK_API, shape, &value) {
+        if let Err(error) = fits(CONVERSATIONS_API, shape, &value) {
             panic!("{method} {path} replied {status} with {value}, which {error}");
         }
     };
@@ -89,9 +94,13 @@ pub(crate) fn check_reply(method: &str, path: &str, status: u16, body: &str) {
     }
 }
 
-/// Fails if a question that Brook sends Tug is not one that Tug's API describes.
+/// Fails if a question that Brook sends Tug is not one that the equity research agent API describes.
 pub(crate) fn check_tug_question(question: &Value) {
-    if let Err(error) = fits(TUG_API, "#/components/schemas/Question", question) {
+    if let Err(error) = fits(
+        EQUITY_RESEARCH_AGENT_API,
+        "#/components/schemas/Question",
+        question,
+    ) {
         panic!("Brook asked Tug {question}, which {error}");
     }
 }
@@ -114,15 +123,20 @@ fn server_sent_events(body: &str) -> Vec<Value> {
 }
 
 /// Checks a value against a shape that a file of the protocol names, such as
-/// `#/components/schemas/Failure` in Brook's API.
+/// `#/components/schemas/Failure` in the conversations API.
 fn fits(file: &str, shape: &str, value: &Value) -> Result<(), String> {
     let address = match shape.strip_prefix("./") {
         Some(other_file) => format!("{FOLDER}{other_file}"),
         None => format!("{FOLDER}{file}{shape}"),
     };
     let registry = Registry::new()
-        .add(format!("{FOLDER}{BROOK_API}"), brook_api())
-        .and_then(|registry| registry.add(format!("{FOLDER}{TUG_API}"), tug_api()))
+        .add(format!("{FOLDER}{CONVERSATIONS_API}"), conversations_api())
+        .and_then(|registry| {
+            registry.add(
+                format!("{FOLDER}{EQUITY_RESEARCH_AGENT_API}"),
+                equity_research_agent_api(),
+            )
+        })
         .and_then(|registry| registry.add(format!("{FOLDER}{REPLY_STREAM}"), reply_stream()))
         .and_then(|registry| registry.prepare())
         .expect("the protocol's files form one registry");
@@ -138,7 +152,10 @@ fn fits(file: &str, shape: &str, value: &Value) -> Result<(), String> {
 
 #[test]
 fn the_examples_fit_their_shapes_and_unknown_fields_do_not() {
-    for (file, api) in [(BROOK_API, brook_api()), (TUG_API, tug_api())] {
+    for (file, api) in [
+        (CONVERSATIONS_API, conversations_api()),
+        (EQUITY_RESEARCH_AGENT_API, equity_research_agent_api()),
+    ] {
         for (name, schema) in api["components"]["schemas"].as_object().unwrap() {
             let shape = format!("#/components/schemas/{name}");
             for example in schema["examples"].as_array().into_iter().flatten() {

@@ -1,16 +1,16 @@
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { createHash } from 'node:crypto';
-import brookApi from '../../../../protocol/conversations/brook-api.v1.json';
+import conversationsApi from '../../../../protocol/conversations/conversations-api.v1.json';
 import replyStream from '../../../../protocol/conversations/reply-stream.v1.schema.json';
-import tugApi from '../../../../protocol/conversations/tug-api.v1.json';
+import equityResearchAgentApi from '../../../../protocol/conversations/equity-research-agent-api.v1.json';
 
 const folder = 'file:///protocol/conversations/';
 const validator = new Ajv2020({ strict: false, allErrors: true });
 addFormats(validator);
 validator.addSchema(replyStream, `${folder}reply-stream.v1.schema.json`);
-validator.addSchema(tugApi, `${folder}tug-api.v1.json`);
-validator.addSchema(brookApi, `${folder}brook-api.v1.json`);
+validator.addSchema(equityResearchAgentApi, `${folder}equity-research-agent-api.v1.json`);
+validator.addSchema(conversationsApi, `${folder}conversations-api.v1.json`);
 
 type Operation = {
 	parameters?: { $ref: string }[];
@@ -19,10 +19,11 @@ type Operation = {
 };
 
 /** Each call that the API describes, as `METHOD /path/{id}`. */
-export const describedCalls = Object.entries(brookApi.paths).flatMap(([template, operations]) =>
-	Object.keys(operations)
-		.filter((method) => method !== 'parameters')
-		.map((method) => `${method.toUpperCase()} ${template}`)
+export const describedCalls = Object.entries(conversationsApi.paths).flatMap(
+	([template, operations]) =>
+		Object.keys(operations)
+			.filter((method) => method !== 'parameters')
+			.map((method) => `${method.toUpperCase()} ${template}`)
 );
 
 export function describedCallOf(method: string, path: string): string {
@@ -42,7 +43,7 @@ export function describedCallOf(method: string, path: string): string {
 
 function operationOf(call: string): Operation {
 	const [method, template] = call.split(' ');
-	const operations = brookApi.paths[template as keyof typeof brookApi.paths];
+	const operations = conversationsApi.paths[template as keyof typeof conversationsApi.paths];
 	const operation: Operation = operations[method.toLowerCase() as keyof typeof operations];
 	return operation;
 }
@@ -51,7 +52,7 @@ function operationOf(call: string): Operation {
 export function expectToFit(shape: string, value: unknown) {
 	const address = shape.startsWith('./')
 		? `${folder}${shape.slice(2)}`
-		: `${folder}brook-api.v1.json${shape}`;
+		: `${folder}conversations-api.v1.json${shape}`;
 	const check = validator.getSchema(address);
 	if (!check) throw new Error(`The API has no ${shape}`);
 	if (!check(value)) {

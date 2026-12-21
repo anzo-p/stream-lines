@@ -1,9 +1,9 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Tug API",
+    "title": "Equity Research Agent API",
     "version": "1",
-    "description": "The call that Brook makes to Tug, through AgentCore."
+    "description": "Ask the equity research agent. Tug implements it on AgentCore, and Brook calls it."
   },
   "paths": {
     "/invocations": {

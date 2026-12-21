@@ -1,9 +1,9 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Brook API",
+    "title": "Conversations API",
     "version": "1",
-    "description": "The calls that Bridge makes to Brook, and what Brook replies. Each user reaches only their own conversations, as Brook takes the user from the access token."
+    "description": "Ask the equity research agent or a language model, and keep the conversations. Brook implements it, as the gateway to the agent and the language model, and Bridge calls it. Each user reaches only their own conversations, as Brook takes the user from the access token."
   },
   "security": [{ "accessToken": [] }],
   "paths": {
@@ -163,7 +163,7 @@
           "mode": { "enum": ["language-model", "equity-research"] },
           "equityResearchModel": {
             "description": "The model chosen for equity research questions.",
-            "$ref": "./tug-api.v1.json#/components/schemas/Question/properties/model"
+            "$ref": "./equity-research-agent-api.v1.json#/components/schemas/Question/properties/model"
           },
           "updatedAt": { "type": "string", "format": "date-time" },
           "shownMessageId": {
@@ -329,8 +329,8 @@
         "description": "A question to the equity research agent.",
         "type": "object",
         "properties": {
-          "prompt": { "$ref": "./tug-api.v1.json#/components/schemas/Question/properties/prompt" },
-          "model": { "$ref": "./tug-api.v1.json#/components/schemas/Question/properties/model" },
+          "prompt": { "$ref": "./equity-research-agent-api.v1.json#/components/schemas/Question/properties/prompt" },
+          "model": { "$ref": "./equity-research-agent-api.v1.json#/components/schemas/Question/properties/model" },
           "answerIds": { "$ref": "#/components/schemas/AnswerIds" }
         },
         "required": ["prompt"],

@@ -18,7 +18,7 @@
 		"format": "prettier --write .",
 		"test:unit": "vitest",
 		"test": "npm run test:unit -- --run",
-		"api-types": "openapi-typescript ../protocol/conversations/brook-api.v1.json -o src/lib/brook/brook-api.ts"
+		"api-types": "openapi-typescript ../protocol/conversations/conversations-api.v1.json -o src/lib/brook/conversations-api.ts"
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",
