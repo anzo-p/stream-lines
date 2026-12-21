@@ -6,13 +6,13 @@ export const modes: { value: Mode; label: string; placeholder: string; note: str
 		value: 'equity-research',
 		label: 'Equity research',
 		placeholder: 'Ask about the market',
-		note: 'Research on prices and fundamentals of top 200 companies of the S&P 500. AI can make mistakes, data can have errors.'
+		note: 'Research on prices and fundamentals of top 200 companies of the S&P 500.\nAI can make mistakes, data can have errors.'
 	},
 	{
 		value: 'language-model',
 		label: 'Language model',
 		placeholder: 'Message',
-		note: `${languageModel.name} on AWS Bedrock. No equity research data. AI can make mistakes.`
+		note: `${languageModel.name} on AWS Bedrock. No equity research data.\nAI can make mistakes.`
 	}
 ];
 
