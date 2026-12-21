@@ -4,13 +4,7 @@
 	import Sidebar from '#lib/components/Sidebar.svelte';
 	import { conversations } from '#lib/conversations.svelte.ts';
 	import { modeDetails, modes } from '#lib/modes.ts';
-	import {
-		isReplyFromSignIn,
-		resumeSession,
-		session,
-		signIn,
-		signOut
-	} from '#lib/session.svelte.ts';
+	import { isReplyFromSignIn, resumeSession, session, signOut } from '#lib/session.svelte.ts';
 	import { goto, replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -76,14 +70,17 @@
 	<title>{conversations.active?.title ?? 'Bridge'}</title>
 </svelte:head>
 
-<div class="flex h-dvh bg-white text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100">
-	<aside
-		class="fixed inset-y-0 left-0 z-20 w-64 -translate-x-full bg-zinc-50 transition-transform md:static md:translate-x-0 dark:bg-zinc-950"
-		class:translate-x-0={sidebarOpen}
-	>
-		<Sidebar onpick={() => (sidebarOpen = false)}>
-			{#snippet account()}
-				{#if session.signedIn}
+<div
+	class="flex h-dvh bg-white text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100"
+	class:invisible={session.resuming}
+>
+	{#if session.signedIn}
+		<aside
+			class="fixed inset-y-0 left-0 z-20 w-64 -translate-x-full bg-zinc-50 transition-transform md:static md:translate-x-0 dark:bg-zinc-950"
+			class:translate-x-0={sidebarOpen}
+		>
+			<Sidebar onpick={() => (sidebarOpen = false)}>
+				{#snippet account()}
 					<div class="flex items-center gap-2 px-3 py-1 text-sm">
 						<span class="min-w-0 flex-1 truncate text-zinc-500" title={session.email}>
 							{session.email || 'Signed in'}
@@ -112,12 +109,10 @@
 							</svg>
 						</button>
 					</div>
-				{:else if !session.resuming}
-					{@render signInButton('w-full text-left')}
-				{/if}
-			{/snippet}
-		</Sidebar>
-	</aside>
+				{/snippet}
+			</Sidebar>
+		</aside>
+	{/if}
 	{#if sidebarOpen}
 		<button
 			type="button"
@@ -129,16 +124,24 @@
 
 	<main class="flex min-w-0 flex-1 flex-col">
 		<header class="flex items-center gap-3 px-4 py-3">
-			<button
-				type="button"
-				aria-label="Open the conversations"
-				onclick={() => (sidebarOpen = true)}
-				class="rounded-lg p-1.5 hover:bg-zinc-100 md:hidden dark:hover:bg-zinc-800"
-			>
-				<svg viewBox="0 0 24 24" class="size-5" fill="none" stroke="currentColor" stroke-width="2">
-					<path d="M4 7h16M4 12h16M4 17h16" stroke-linecap="round" />
-				</svg>
-			</button>
+			{#if session.signedIn}
+				<button
+					type="button"
+					aria-label="Open the conversations"
+					onclick={() => (sidebarOpen = true)}
+					class="rounded-lg p-1.5 hover:bg-zinc-100 md:hidden dark:hover:bg-zinc-800"
+				>
+					<svg
+						viewBox="0 0 24 24"
+						class="size-5"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="2"
+					>
+						<path d="M4 7h16M4 12h16M4 17h16" stroke-linecap="round" />
+					</svg>
+				</button>
+			{/if}
 
 			{#if conversations.active}
 				<span class="text-sm text-zinc-500">{modeDetails(conversations.mode).label}</span>
@@ -158,12 +161,6 @@
 				</div>
 			{/if}
 			<div class="ml-auto flex items-center gap-3 text-sm">
-				{#if !session.signedIn && !session.resuming}
-					{#if session.problem}
-						<span class="text-zinc-500" role="status">{session.problem}</span>
-					{/if}
-					{@render signInButton('')}
-				{/if}
 				{#each externalLinks as link (link.href)}
 					<a
 						href={link.href}
@@ -184,13 +181,3 @@
 		{@render children()}
 	</main>
 </div>
-
-{#snippet signInButton(extraClasses: string)}
-	<button
-		type="button"
-		onclick={() => void signIn()}
-		class="rounded-lg bg-amber-100 px-3 py-2 text-sm text-amber-900 dark:bg-amber-900 dark:text-amber-100 {extraClasses}"
-	>
-		Sign in
-	</button>
-{/snippet}
