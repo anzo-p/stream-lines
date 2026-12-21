@@ -3,7 +3,7 @@ mod equity_research;
 mod error_response;
 mod guards;
 mod language_model;
-mod replies;
+mod reply_stream;
 
 use std::{future::Future, io, sync::Arc};
 

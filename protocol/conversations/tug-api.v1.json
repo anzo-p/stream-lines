@@ -16,12 +16,12 @@
         "responses": {
           "200": {
             "description": "The answer, as server-sent events. A failure after this point is an `error` event.",
-            "content": { "text/event-stream": { "schema": { "$ref": "./reply-events.v1.schema.json" } } }
+            "content": { "text/event-stream": { "schema": { "$ref": "./reply-stream.v1.schema.json" } } }
           },
           "400": {
             "description": "`invalid_prompt`: Tug could not read the prompt, so no answer starts.",
             "content": {
-              "application/json": { "schema": { "$ref": "./reply-events.v1.schema.json#/$defs/error" } }
+              "application/json": { "schema": { "$ref": "./reply-stream.v1.schema.json#/$defs/error" } }
             }
           }
         }

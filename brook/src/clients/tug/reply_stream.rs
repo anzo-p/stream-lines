@@ -4,13 +4,13 @@ use aws_sdk_bedrockagentcore::{
 use tokio::time::{Instant, timeout_at};
 use tracing::{info, warn};
 
-use crate::reply_events::{Failure, ReplyEvent};
+use crate::reply_stream::{Failure, ReplyStreamEvent};
 
 use super::{TugError, log_failure};
 
 const MAX_REPLY_BYTES: usize = 64 * 1024;
 
-pub(crate) struct TugReplies {
+pub(crate) struct TugReplyStream {
     body: ByteStream,
     unread: Vec<u8>,
     user: String,
@@ -19,7 +19,7 @@ pub(crate) struct TugReplies {
     deadline: Instant,
 }
 
-impl TugReplies {
+impl TugReplyStream {
     pub(super) fn new(
         output: InvokeAgentRuntimeOutput,
         user: String,
@@ -37,12 +37,12 @@ impl TugReplies {
     }
 
     /// Stop after done or an error: either one ends the reply.
-    pub(crate) async fn next_event(&mut self) -> Result<ReplyEvent, TugError> {
+    pub(crate) async fn next_event(&mut self) -> Result<ReplyStreamEvent, TugError> {
         let result = timeout_at(self.deadline, self.read_event())
             .await
             .unwrap_or(Err(TugError::Timeout));
         match &result {
-            Ok(ReplyEvent::Done(_)) => info!(
+            Ok(ReplyStreamEvent::Done(_)) => info!(
                 user = self.user.as_str(),
                 elapsed_ms = self.started.elapsed().as_millis(),
                 response_headers_ms = self.response_headers_ms,
@@ -59,7 +59,7 @@ impl TugReplies {
         result
     }
 
-    async fn read_event(&mut self) -> Result<ReplyEvent, TugError> {
+    async fn read_event(&mut self) -> Result<ReplyStreamEvent, TugError> {
         loop {
             if let Some(event) = take_event(&mut self.unread) {
                 return parse_event(&event);
@@ -85,7 +85,7 @@ fn take_event(unread: &mut Vec<u8>) -> Option<Vec<u8>> {
 }
 
 /// Tug sends each event as an `event:` line with its name and a `data:` line with its data.
-fn parse_event(event: &[u8]) -> Result<ReplyEvent, TugError> {
+fn parse_event(event: &[u8]) -> Result<ReplyStreamEvent, TugError> {
     let event = std::str::from_utf8(event).map_err(|_| TugError::InvalidReply)?;
     let (mut name, mut data) = (None, None);
     for line in event.lines() {
@@ -99,8 +99,8 @@ fn parse_event(event: &[u8]) -> Result<ReplyEvent, TugError> {
         return Err(TugError::InvalidReply);
     };
     let data = serde_json::from_str(data).map_err(|_| TugError::InvalidReply)?;
-    match ReplyEvent::read(name, data).map_err(|_| TugError::InvalidReply)? {
-        ReplyEvent::Error(failure) => Err(reported(failure)),
+    match ReplyStreamEvent::read(name, data).map_err(|_| TugError::InvalidReply)? {
+        ReplyStreamEvent::Error(failure) => Err(reported(failure)),
         event => Ok(event),
     }
 }

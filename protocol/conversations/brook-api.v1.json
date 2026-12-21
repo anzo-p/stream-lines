@@ -18,7 +18,7 @@
         "responses": {
           "200": {
             "description": "The answer, as server-sent events.",
-            "content": { "text/event-stream": { "schema": { "$ref": "./reply-events.v1.schema.json" } } }
+            "content": { "text/event-stream": { "schema": { "$ref": "./reply-stream.v1.schema.json" } } }
           },
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "default": { "$ref": "#/components/responses/Refused" }
@@ -38,7 +38,7 @@
         "responses": {
           "200": {
             "description": "The answer, as server-sent events.",
-            "content": { "text/event-stream": { "schema": { "$ref": "./reply-events.v1.schema.json" } } }
+            "content": { "text/event-stream": { "schema": { "$ref": "./reply-stream.v1.schema.json" } } }
           },
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "default": { "$ref": "#/components/responses/Refused" }
@@ -244,7 +244,7 @@
         "required": ["id", "parentId", "role", "text"],
         "additionalProperties": false
       },
-      "Failure": { "$ref": "./reply-events.v1.schema.json#/$defs/error" },
+      "Failure": { "$ref": "./reply-stream.v1.schema.json#/$defs/error" },
       "ConversationList": {
         "description": "A user's conversations, newest first.",
         "type": "object",

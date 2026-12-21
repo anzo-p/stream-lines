@@ -7,7 +7,7 @@ from time import monotonic, sleep
 from typing import Any
 from unittest.mock import Mock, patch
 
-from fixtures import reply_events, server_sent_events
+from fixtures import reply_stream_events, server_sent_events
 from flask import Flask
 from werkzeug.test import TestResponse
 
@@ -95,7 +95,7 @@ class ProgressStreamTests(unittest.TestCase):
                 self.assertLogs("test-tug-stream", level=logging.WARNING),
                 self.assertLogs("tug.invocations", level="INFO"),
             ):
-                received = reply_events(self.post(answer))
+                received = reply_stream_events(self.post(answer))
                 self.assertEqual(len(received), 2)
                 self.assertEqual(received[0], ("progress", {"message": "Asking the model"}))
                 self.assertEqual((received[1][0], received[1][1]["code"]), ("error", code))
@@ -137,7 +137,7 @@ class ProgressStreamTests(unittest.TestCase):
             patch("tug.http.api.REQUEST_TIMEOUT", 0.2),
             self.assertLogs("tug.invocations", level="INFO") as logs,
         ):
-            received = reply_events(self.post(answer))
+            received = reply_stream_events(self.post(answer))
         release.set()
 
         self.assertIn("timed out", received[-2][1]["text"])

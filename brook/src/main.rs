@@ -7,7 +7,7 @@ mod clients;
 mod config;
 mod conversation;
 mod http;
-mod reply_events;
+mod reply_stream;
 
 use std::io::{IsTerminal, stdout};
 

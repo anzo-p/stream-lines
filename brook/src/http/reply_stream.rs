@@ -11,20 +11,20 @@ use tokio::sync::mpsc;
 use crate::{
     answer_recorder::AnswerRecorder,
     app_error::AppError,
-    clients::{bedrock::ConverseStream, tug::TugReplies},
+    clients::{bedrock::ConverseStream, tug::TugReplyStream},
     config::CONVERSATION_SETTINGS,
     conversation::MessageFailure,
-    reply_events::ReplyEvent,
+    reply_stream::ReplyStreamEvent,
 };
 
 use super::error_response::HttpError;
 
-pub(super) enum Replies {
+pub(super) enum ReplyStream {
     LanguageModel(ConverseStream),
-    EquityResearch(TugReplies),
+    EquityResearch(TugReplyStream),
 }
 
-impl Replies {
+impl ReplyStream {
     pub(super) fn respond(self, recorder: Option<AnswerRecorder>) -> Response {
         let mut response = server_sent(self.run(recorder));
         response
@@ -33,10 +33,10 @@ impl Replies {
         response
     }
 
-    async fn next_event(&mut self) -> Result<ReplyEvent, AppError> {
+    async fn next_event(&mut self) -> Result<ReplyStreamEvent, AppError> {
         Ok(match self {
             Self::LanguageModel(stream) => stream.next_event().await?,
-            Self::EquityResearch(replies) => replies.next_event().await?,
+            Self::EquityResearch(stream) => stream.next_event().await?,
         })
     }
 
@@ -49,7 +49,7 @@ impl Replies {
                 let mut event = self.next_event().await;
                 if let Some(recorder) = &mut recorder {
                     match &mut event {
-                        Ok(ReplyEvent::Done(done)) => {
+                        Ok(ReplyStreamEvent::Done(done)) => {
                             done.conversation_version = recorder.save(None).await;
                         }
                         Ok(event) => recorder.note(event),
@@ -63,7 +63,7 @@ impl Replies {
                         }
                     }
                 }
-                let last = matches!(event, Ok(ReplyEvent::Done(_)) | Err(_));
+                let last = matches!(event, Ok(ReplyStreamEvent::Done(_)) | Err(_));
                 let caller_left = sender.send(event).is_err();
                 if last || (caller_left && recorder.is_none()) {
                     break;
@@ -74,15 +74,15 @@ impl Replies {
     }
 }
 
-type Events = mpsc::UnboundedReceiver<Result<ReplyEvent, AppError>>;
+type Events = mpsc::UnboundedReceiver<Result<ReplyStreamEvent, AppError>>;
 
-fn server_sent(mut replies: Events) -> Response {
+fn server_sent(mut received: Events) -> Response {
     let events = async_stream::stream! {
-        while let Some(event) = replies.recv().await {
+        while let Some(event) = received.recv().await {
             let event = match event {
-                Ok(ReplyEvent::Unknown) => continue,
+                Ok(ReplyStreamEvent::Unknown) => continue,
                 Ok(event) => event,
-                Err(error) => ReplyEvent::Error(HttpError::from(error).into_payload()),
+                Err(error) => ReplyStreamEvent::Error(HttpError::from(error).into_payload()),
             };
             yield event
                 .name_and_data()

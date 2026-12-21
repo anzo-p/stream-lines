@@ -18,7 +18,7 @@ use crate::{
     conversation::AnswerIds,
 };
 
-use super::{error_response::HttpError, replies::Replies};
+use super::{error_response::HttpError, reply_stream::ReplyStream};
 
 pub(super) fn router(language_model: LanguageModel, store: Option<ConversationStore>) -> Router {
     Router::new()
@@ -50,7 +50,7 @@ async fn reply(
     let recorder = store
         .zip(request.answer_ids)
         .map(|(store, answer_ids)| AnswerRecorder::new(store, user, answer_ids));
-    Ok(Replies::LanguageModel(stream).respond(recorder))
+    Ok(ReplyStream::LanguageModel(stream).respond(recorder))
 }
 
 fn validate_messages(messages: &[Turn]) -> Result<(), AppError> {

@@ -15,7 +15,7 @@ use crate::{
     conversation::AnswerIds,
 };
 
-use super::{error_response::HttpError, replies::Replies};
+use super::{error_response::HttpError, reply_stream::ReplyStream};
 
 pub(super) fn router(
     agent: Option<EquityResearchAgent>,
@@ -57,14 +57,14 @@ async fn reply(
     {
         return Err(AppError::UnsupportedEquityResearchModel.into());
     }
-    let replies = agent
+    let stream = agent
         .start(&user, &request.prompt, request.model.as_deref())
         .await
         .map_err(AppError::from)?;
     let recorder = store
         .zip(request.answer_ids)
         .map(|(store, answer_ids)| AnswerRecorder::new(store, user, answer_ids));
-    Ok(Replies::EquityResearch(replies).respond(recorder))
+    Ok(ReplyStream::EquityResearch(stream).respond(recorder))
 }
 
 #[cfg(test)]
@@ -93,7 +93,7 @@ mod tests {
         clients::{bedrock::LanguageModel, dynamodb::tests::DynamoDbFixture, tug::TugRuntime},
         conversation::tests as conversation,
         http::{ConversationAccess, router},
-        reply_events::tests::example,
+        reply_stream::tests::example,
     };
 
     use super::*;

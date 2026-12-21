@@ -6,7 +6,7 @@ from evaluation.deployed import read_reply
 from evaluation.grading import numbers, problems
 from tug.http.api import server_sent
 
-EXAMPLES = protocol_file("reply-events.v1.schema.json")["examples"]
+EXAMPLES = protocol_file("reply-stream.v1.schema.json")["examples"]
 
 
 def first_example(event: str) -> dict[str, str]:

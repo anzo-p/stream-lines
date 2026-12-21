@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 const FOLDER: &str = "file:///protocol/conversations/";
 const BROOK_API: &str = "brook-api.v1.json";
 const TUG_API: &str = "tug-api.v1.json";
-const REPLY_EVENTS: &str = "reply-events.v1.schema.json";
+const REPLY_STREAM: &str = "reply-stream.v1.schema.json";
 
 pub(crate) fn brook_api() -> Value {
     serde_json::from_str(include_str!(
@@ -20,11 +20,11 @@ fn tug_api() -> Value {
         .expect("Tug's API is JSON")
 }
 
-fn reply_events() -> Value {
+fn reply_stream() -> Value {
     serde_json::from_str(include_str!(
-        "../../protocol/conversations/reply-events.v1.schema.json"
+        "../../protocol/conversations/reply-stream.v1.schema.json"
     ))
-    .expect("the reply events are JSON")
+    .expect("the reply stream is JSON")
 }
 
 pub(crate) fn schema(name: &str) -> Value {
@@ -123,7 +123,7 @@ fn fits(file: &str, shape: &str, value: &Value) -> Result<(), String> {
     let registry = Registry::new()
         .add(format!("{FOLDER}{BROOK_API}"), brook_api())
         .and_then(|registry| registry.add(format!("{FOLDER}{TUG_API}"), tug_api()))
-        .and_then(|registry| registry.add(format!("{FOLDER}{REPLY_EVENTS}"), reply_events()))
+        .and_then(|registry| registry.add(format!("{FOLDER}{REPLY_STREAM}"), reply_stream()))
         .and_then(|registry| registry.prepare())
         .expect("the protocol's files form one registry");
     let validator = jsonschema::options()
@@ -156,12 +156,12 @@ fn the_examples_fit_their_shapes_and_unknown_fields_do_not() {
 
 #[test]
 fn the_events_fit_and_an_unknown_one_does_not() {
-    for example in reply_events()["examples"].as_array().unwrap() {
+    for example in reply_stream()["examples"].as_array().unwrap() {
         assert_eq!(
-            fits(REPLY_EVENTS, "./reply-events.v1.schema.json", example),
+            fits(REPLY_STREAM, "./reply-stream.v1.schema.json", example),
             Ok(())
         );
     }
     let chart = json!({"event": "chart", "data": {"rows": []}});
-    assert!(fits(REPLY_EVENTS, "./reply-events.v1.schema.json", &chart).is_err());
+    assert!(fits(REPLY_STREAM, "./reply-stream.v1.schema.json", &chart).is_err());
 }

@@ -36,7 +36,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "text/event-stream": components["schemas"]["reply-events.v1.schema"];
+                        "text/event-stream": components["schemas"]["reply-stream.v1.schema"];
                     };
                 };
                 401: components["responses"]["Unauthorized"];
@@ -81,7 +81,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "text/event-stream": components["schemas"]["reply-events.v1.schema"];
+                        "text/event-stream": components["schemas"]["reply-stream.v1.schema"];
                     };
                 };
                 401: components["responses"]["Unauthorized"];
@@ -454,7 +454,7 @@ export interface components {
             message: string;
         };
         /**
-         * Reply Event
+         * Reply Stream Event
          * @description One event of a streamed reply. Tug sends these to Brook, and Brook sends them to Bridge. On the wire each is a server-sent event: `event:` with its name, then `data:` with its data as one line of JSON. A reply is any number of `progress` and `delta` events, then one `done`, or an `error` that ends it. Readers skip events they don't know, so a new event does not break older readers.
          * @example {
          *       "event": "progress",
@@ -486,7 +486,7 @@ export interface components {
          *       }
          *     }
          */
-        "reply-events.v1.schema": {
+        "reply-stream.v1.schema": {
             $defs: {
                 /** @description What went wrong. Brook and Tug also reply with it when they refuse a call, and Bridge keeps it with an answer that failed. */
                 error: {

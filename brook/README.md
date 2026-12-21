@@ -70,7 +70,7 @@ Every call, with what it takes and returns, is in [brook-api.v1.json](../protoco
 
 The language model, the longest prompt and the longest conversation with the language model are in [settings.json](../protocol/conversations/settings.json), which Bridge, Brook and Tug all read. Bridge leaves out a conversation's oldest turns to fit.
 
-Both answer with server-sent events, described in [reply-events.v1.schema.json](../protocol/conversations/reply-events.v1.schema.json). Brook calls Tug as [tug-api.v1.json](../protocol/conversations/tug-api.v1.json) describes.
+Both answer with server-sent events, described in [reply-stream.v1.schema.json](../protocol/conversations/reply-stream.v1.schema.json). Brook calls Tug as [tug-api.v1.json](../protocol/conversations/tug-api.v1.json) describes.
 
 ## Ask the deployed Brook
 

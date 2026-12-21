@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Reply Event",
+  "title": "Reply Stream Event",
   "description": "One event of a streamed reply. Tug sends these to Brook, and Brook sends them to Bridge. On the wire each is a server-sent event: `event:` with its name, then `data:` with its data as one line of JSON. A reply is any number of `progress` and `delta` events, then one `done`, or an `error` that ends it. Readers skip events they don't know, so a new event does not break older readers.",
   "type": "object",
   "required": ["event", "data"],

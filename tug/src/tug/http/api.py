@@ -16,7 +16,7 @@ from .validation import INVALID_PROMPT, MAX_BODY_BYTES, read_prompt
 
 
 class Event(NamedTuple):
-    """One event of protocol/conversations/reply-events.v1.schema.json."""
+    """One event of protocol/conversations/reply-stream.v1.schema.json."""
 
     name: str
     data: dict[str, Any]

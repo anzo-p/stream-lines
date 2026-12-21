@@ -1,4 +1,4 @@
-use crate::{app_error::AppError, reply_events::Failure};
+use crate::{app_error::AppError, reply_stream::Failure};
 use axum::{
     Json,
     extract::rejection::JsonRejection,
