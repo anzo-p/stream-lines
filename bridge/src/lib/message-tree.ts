@@ -10,6 +10,8 @@ export type Message = {
 	progress: string[];
 	failure: BrookFailure | null;
 	pending: boolean;
+	/** Milliseconds since 1970. Null for a question and for an answer still on its way. */
+	answeredAt: number | null;
 };
 
 export function newMessage(
@@ -18,7 +20,22 @@ export function newMessage(
 	parentId: string | null,
 	pending = false
 ): Message {
-	return { id: crypto.randomUUID(), parentId, role, text, progress: [], failure: null, pending };
+	const answeredAt = role === 'assistant' && !pending ? Date.now() : null;
+	return {
+		id: crypto.randomUUID(),
+		parentId,
+		role,
+		text,
+		progress: [],
+		failure: null,
+		pending,
+		answeredAt
+	};
+}
+
+export function endAnswer(answer: Message) {
+	answer.pending = false;
+	answer.answeredAt = Date.now();
 }
 
 /** The message and everything before it, from the first question on. */

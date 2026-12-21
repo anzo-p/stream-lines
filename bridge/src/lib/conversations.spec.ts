@@ -66,7 +66,8 @@ const message = (role: Message['role'], text: string, failed = false): Message =
 	text,
 	progress: [],
 	failure: failed ? { code: 'x', message: 'x' } : null,
-	pending: false
+	pending: false,
+	answeredAt: role === 'assistant' ? 0 : null
 });
 
 describe('completedTurns', () => {
@@ -412,7 +413,15 @@ describe('syncing', () => {
 			needsSaving: false
 		});
 
-		expect(sent).toEqual({ ...example, updatedAt: new Date(updatedAt).toISOString() });
+		const sameTime = (time: string) => new Date(time).toISOString();
+		expect(sent).toEqual({
+			...example,
+			updatedAt: sameTime(updatedAt),
+			messages: example.messages.map(({ answeredAt, ...message }) => ({
+				...message,
+				...(answeredAt ? { answeredAt: sameTime(answeredAt) } : {})
+			}))
+		});
 	});
 
 	it('shows a conversation in another browser, and loads it when opened', async () => {

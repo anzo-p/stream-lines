@@ -1,7 +1,9 @@
 <script lang="ts">
+	import { clock } from '#lib/clock.svelte.ts';
 	import { maxPromptChars } from '#lib/conversation.ts';
 	import type { Message } from '#lib/message-tree.ts';
 	import { renderMarkdown } from '#lib/markdown.ts';
+	import { timeAgo } from '#lib/time-ago.ts';
 
 	type Props = {
 		message: Message;
@@ -245,6 +247,15 @@
 						<path d="M20 12a8 8 0 1 1-8-8c2.2 0 4.3.9 5.9 2.4L20 8.5M20 4v4.5h-4.5" />
 					</svg>
 				</button>
+				{#if message.answeredAt !== null}
+					<time
+						class="ml-1"
+						datetime={new Date(message.answeredAt).toISOString()}
+						title={new Date(message.answeredAt).toLocaleString()}
+					>
+						{timeAgo(message.answeredAt, clock.now)}
+					</time>
+				{/if}
 			</div>
 		{/if}
 	</div>

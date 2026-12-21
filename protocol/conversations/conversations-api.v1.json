@@ -201,7 +201,8 @@
                 "parentId": "1a5c8e30-2f4b-4b96-8d17-a9b3c6d2e011",
                 "role": "assistant",
                 "text": "",
-                "failure": { "code": "busy", "message": "Tug is busy" }
+                "failure": { "code": "busy", "message": "Tug is busy" },
+                "answeredAt": "2026-12-20T12:21:04Z"
               },
               {
                 "id": "3c6f1a80-5b2d-4e94-8a17-d0f9e6b5c333",
@@ -214,7 +215,8 @@
                 "parentId": "3c6f1a80-5b2d-4e94-8a17-d0f9e6b5c333",
                 "role": "assistant",
                 "text": "Apple's shares rose **4.2%** in November 2026.",
-                "progress": ["Running query 1"]
+                "progress": ["Running query 1"],
+                "answeredAt": "2026-12-20T12:30:00Z"
               }
             ]
           }
@@ -239,9 +241,17 @@
             "type": "array",
             "items": { "type": "string", "minLength": 1 }
           },
-          "failure": { "$ref": "#/components/schemas/Failure" }
+          "failure": { "$ref": "#/components/schemas/Failure" },
+          "answeredAt": {
+            "description": "When the answer ended, whether it finished or failed. Every answer has it, and no question does.",
+            "type": "string",
+            "format": "date-time"
+          }
         },
         "required": ["id", "parentId", "role", "text"],
+        "if": { "properties": { "role": { "const": "assistant" } } },
+        "then": { "required": ["answeredAt"] },
+        "else": { "not": { "required": ["answeredAt"] } },
         "additionalProperties": false
       },
       "Failure": { "$ref": "./reply-stream.v1.schema.json#/$defs/error" },

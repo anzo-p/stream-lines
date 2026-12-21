@@ -430,8 +430,11 @@ mod tests {
         let saved = brook.conversation().await;
         assert_eq!(saved["version"], 2);
         assert_eq!(saved["shownMessageId"], answer_ids()["answerId"]);
+        let mut answer = saved["messages"][3].clone();
+        let answered_at = answer.as_object_mut().unwrap().remove("answeredAt");
+        assert_eq!(answered_at.as_ref(), Some(&saved["updatedAt"]));
         assert_eq!(
-            saved["messages"][3],
+            answer,
             json!({
                 "id": answer_ids()["answerId"],
                 "parentId": answer_ids()["questionId"],
