@@ -38,7 +38,8 @@
   "questionHelper": {
     "model": "nova",
     "maxSuggestions": 3,
-    "description": "Tug suggests better wordings of a draft question with this model, one of equityResearchModels in use."
+    "minDraftWords": 4,
+    "description": "Tug suggests better wordings of a draft question with this model, one of equityResearchModels in use. Bridge offers it once the draft has minDraftWords."
   },
   "equityResearchModels": {
     "statuses": {

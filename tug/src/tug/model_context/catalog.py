@@ -63,10 +63,31 @@ class Table:
 
 
 @dataclass(frozen=True)
+class Measure:
+    """A measure that no column holds, and its formula over columns and other measures."""
+
+    name: str
+    formula: str
+    also_called: tuple[str, ...] = ()
+    description: str | None = None
+
+    @property
+    def parts(self) -> set[str]:
+        return set(IDENTIFIER.findall(self.formula))
+
+
+@dataclass(frozen=True)
+class CalculatedMeasures:
+    description: str
+    measures: tuple[Measure, ...]
+
+
+@dataclass(frozen=True)
 class Catalog:
     catalog: str
     database: str
     tables: tuple[Table, ...]
+    calculated_measures: CalculatedMeasures | None = None
 
     def table(self, name: str) -> Table:
         return next(table for table in self.tables if table.name == name)
@@ -93,7 +114,37 @@ def load_catalog(directory: Path | None = None) -> Catalog:
         except (OSError, ValueError) as error:
             raise CatalogError(f"Cannot read {path}: {error}") from error
 
-    return catalog_from_protocol(read("datasets.json"), read)
+    catalog = catalog_from_protocol(read("datasets.json"), read)
+    measures = measures_from_protocol(read("calculated-measures.json"), catalog)
+    return replace(catalog, calculated_measures=measures)
+
+
+def measures_from_protocol(content: Any, catalog: Catalog) -> CalculatedMeasures:
+    """The measures of calculated-measures.json, each calculated only from columns and measures."""
+    try:
+        measures = tuple(
+            Measure(
+                name,
+                measure["formula"],
+                tuple(measure.get("alsoCalled", ())),
+                measure.get("description"),
+            )
+            for name, measure in content["measures"].items()
+        )
+        calculated = CalculatedMeasures(content["description"], measures)
+    except (AttributeError, KeyError, TypeError) as error:
+        raise CatalogError(f"calculated-measures.json is not as Tug reads it: {error}") from error
+    known = {column.name for table in catalog.tables for column in table.columns}
+    known |= {measure.name for measure in measures}
+    for measure in measures:
+        if unknown := measure.parts - known:
+            raise CatalogError(
+                f"calculated-measures.json: {measure.name} uses {', '.join(sorted(unknown))}, "
+                "which are neither columns nor measures."
+            )
+        if measure.name in measure.parts:
+            raise CatalogError(f"calculated-measures.json: {measure.name} uses itself.")
+    return calculated
 
 
 def catalog_from_protocol(registry: Mapping[str, Any], schema: Callable[[str], Any]) -> Catalog:

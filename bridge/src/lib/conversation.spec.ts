@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import conversation from '../../../protocol/conversations/settings.json';
-import { answerPatienceMs, modelName, equityResearchModels } from './conversation.ts';
+import {
+	answerPatienceMs,
+	isSuggestActionablePhrase,
+	modelName,
+	equityResearchModels
+} from './conversation.ts';
 
 describe('equityResearchModels', () => {
 	it('offers only the models in use, the default among them', () => {
@@ -11,6 +16,19 @@ describe('equityResearchModels', () => {
 		expect(aliases.length).toBeGreaterThan(0);
 		expect(aliases.every((alias) => models[alias].status === 'inUse')).toBe(true);
 		expect(aliases).toContain(equityResearchModels.default);
+	});
+});
+
+describe('canSuggestFor', () => {
+	it('needs the words that the settings ask for', () => {
+		const words = Array.from(
+			{ length: conversation.questionHelper.minDraftWords },
+			(_, i) => `word${i}`
+		);
+		expect(isSuggestActionablePhrase(words.join(' '))).toBe(true);
+		expect(isSuggestActionablePhrase(`  ${words.join(' \n ')}  `)).toBe(true);
+		expect(isSuggestActionablePhrase(words.slice(1).join(' '))).toBe(false);
+		expect(isSuggestActionablePhrase('   ')).toBe(false);
 	});
 });
 

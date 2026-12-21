@@ -7,7 +7,7 @@ import boto3
 
 from tug.aws.glue import get_tables
 from tug.model_context.catalog import load_catalog
-from tug.model_context.context import describe_tables
+from tug.model_context.context import describe_measures, describe_tables
 from tug.model_context.data_description import describe_data, load_companies
 from tug.model_context.publication import published_partitions
 from tug.models import bedrock_models
@@ -41,6 +41,7 @@ def main() -> None:
     )
     data = describe_data(
         describe_tables(catalog, published_partitions(catalog, glue_tables)),
+        describe_measures(catalog),
         load_companies(),
         datetime.now(timezone.utc).date(),
     )

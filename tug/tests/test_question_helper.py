@@ -20,13 +20,22 @@ from tug.http.api import register_routes
 from tug.invocation import Invocation
 from tug.model_context.catalog import load_catalog
 from tug.models import bedrock_models, question_helper_model
-from tug.question_helper import BLOCKED, MAX_SUGGESTIONS, RULES, read_suggestions
+from tug.question_helper import (
+    BLOCKED,
+    MAX_SUGGESTIONS,
+    ONLY_THE_JSON,
+    RULES,
+    WORK_IT_OUT,
+    WRITE_QUESTIONS,
+    read_suggestions,
+)
 
 API = "equity-research-agent-api.v1.json#/components"
 SCHEMAS = protocol_file("equity-research-agent-api.v1.json")["components"]["schemas"]
 DRAFT = SCHEMAS["QuestionDraft"]["examples"][0]
 SUGGESTIONS = SCHEMAS["QuestionSuggestions"]["examples"]
 ERROR = "reply-stream.v1.schema.json#/$defs/error"
+ANALYSIS = "Apple's closing prices are in the daily prices table, over the last year."
 
 
 def suggesting(outcome: str, suggestions: Any) -> Callable[..., Any]:
@@ -137,11 +146,17 @@ class QuestionHelperTests(unittest.TestCase):
                 "promptAttack": {"results": [{"category": "PROMPT_INJECTION", "severityScore": 0}]}
             }
         }
-        self.aws.model.converse.return_value = {
-            "stopReason": "end_turn",
-            "output": {"message": {"content": [{"text": json.dumps(SUGGESTIONS[1])}]}},
-            "usage": {"inputTokens": 5000, "outputTokens": 60},
-        }
+        self.model_replies(ANALYSIS, json.dumps(SUGGESTIONS[1]))
+
+    def model_replies(self, *texts: str) -> None:
+        self.aws.model.converse.side_effect = [
+            {
+                "stopReason": "end_turn",
+                "output": {"message": {"content": [{"text": text}]}},
+                "usage": {"inputTokens": 5000, "outputTokens": 60},
+            }
+            for text in texts
+        ]
 
     def client(self) -> FlaskClient:
         def sdk_client(service: str, *, region_name: str, config: Config) -> Mock:
@@ -161,25 +176,61 @@ class QuestionHelperTests(unittest.TestCase):
             response = self.client().post("/invocations", json=DRAFT)
         return response, json.loads(logs.records[0].getMessage())
 
-    def test_asks_the_helper_model_once_about_the_data_without_tools(self) -> None:
+    def requests(self) -> list[dict[str, Any]]:
+        return [call.kwargs for call in self.aws.model.converse.call_args_list]
+
+    def test_works_the_draft_out_then_writes_the_questions_without_tools(self) -> None:
         response, log = self.suggest()
 
         self.assertEqual(response.get_json(), SUGGESTIONS[1])
-        model = question_helper_model(bedrock_models())
-        request = self.aws.model.converse.call_args.kwargs
-        self.assertEqual(request["modelId"], model.model_id)
-        self.assertNotIn("toolConfig", request)
+        work_out, write = self.requests()
         self.assertEqual(
-            request["messages"], [{"role": "user", "content": [{"text": DRAFT["draft"]}]}]
+            work_out["messages"],
+            [{"role": "user", "content": [{"text": DRAFT["draft"]}, {"text": WORK_IT_OUT}]}],
         )
-        system = request["system"][0]["text"]
-        self.assertTrue(system.startswith(RULES))
-        self.assertIn("AAPL Apple", system)
-        for table in load_catalog().tables:
-            self.assertIn(table.name, system)
-        self.assertEqual(request["system"][1:], [{"cachePoint": {"type": "default"}}])
-        self.assertEqual((log["outcome"], log["bedrock_calls"]), ("suggested", 1))
+        self.assertEqual(
+            write["messages"],
+            [
+                {"role": "user", "content": [{"text": DRAFT["draft"]}]},
+                {"role": "assistant", "content": [{"text": ANALYSIS}]},
+                {"role": "user", "content": [{"text": WRITE_QUESTIONS}]},
+            ],
+        )
+        model = question_helper_model(bedrock_models())
+        for request in (work_out, write):
+            self.assertEqual(request["modelId"], model.model_id)
+            self.assertNotIn("toolConfig", request)
+            system = request["system"][0]["text"]
+            self.assertTrue(system.startswith(RULES))
+            self.assertIn("AAPL Apple", system)
+            self.assertIn("# Calculated measures", system)
+            self.assertIn("- price_to_earnings (P/E", system)
+            for table in load_catalog().tables:
+                self.assertIn(table.name, system)
+            self.assertEqual(request["system"][1:], [{"cachePoint": {"type": "default"}}])
+        self.assertEqual((log["outcome"], log["bedrock_calls"]), ("suggested", 2))
         self.assertEqual(log["guardrail_decision"], "allow")
+
+    def test_asks_once_more_for_questions_it_could_not_read(self) -> None:
+        self.model_replies(ANALYSIS, "Here they are.", json.dumps(SUGGESTIONS[0]))
+        response, log = self.suggest()
+
+        self.assertEqual(response.get_json(), SUGGESTIONS[0])
+        self.assertEqual(
+            self.requests()[2]["messages"][-2:],
+            [
+                {"role": "assistant", "content": [{"text": "Here they are."}]},
+                {"role": "user", "content": [{"text": ONLY_THE_JSON}]},
+            ],
+        )
+        self.assertEqual((log["outcome"], log["bedrock_calls"]), ("suggested", 3))
+
+    def test_gives_up_after_three_turns(self) -> None:
+        self.model_replies(ANALYSIS, "Here they are.", "Still no JSON.")
+        response, log = self.suggest()
+
+        self.assertEqual(response.status_code, 502)
+        self.assertEqual((log["outcome"], log["bedrock_calls"]), ("unreadable_suggestions", 3))
 
     def test_a_blocked_draft_gets_a_note_and_no_model_call(self) -> None:
         self.aws.screening.invoke_guardrail_checks.return_value["results"]["promptAttack"][

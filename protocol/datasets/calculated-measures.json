@@ -1,0 +1,121 @@
+{
+  "description": "No column holds these measures. Calculate them from the columns, in SQL, as each formula says: a formula names columns and other measures. Join statements to each other on ticker, fiscal_period_type and fiscal_date_ending, and to prices on company, because a statement covers the whole company. When a measure puts a statement together with a price, use the closing price of the last regular session on or before the statement's fiscal_date_ending, or the latest close with the latest statement. For an amount over a year, such as net income, revenue or dividends, use an annual row or add up the last four quarters, never both.",
+  "measures": {
+    "book_value": {
+      "alsoCalled": [
+        "shareholder equity",
+        "net asset value"
+      ],
+      "description": "What the balance sheet says the company is worth to its shareholders.",
+      "formula": "total_shareholder_equity"
+    },
+    "book_value_per_share": {
+      "formula": "total_shareholder_equity / common_stock_shares_outstanding"
+    },
+    "current_ratio": {
+      "formula": "total_current_assets / total_current_liabilities"
+    },
+    "debt_to_equity": {
+      "alsoCalled": [
+        "D/E",
+        "gearing"
+      ],
+      "formula": "short_long_term_debt_total / total_shareholder_equity"
+    },
+    "dividend_per_share": {
+      "alsoCalled": [
+        "DPS"
+      ],
+      "formula": "dividend_payout_common_stock / common_stock_shares_outstanding"
+    },
+    "dividend_yield": {
+      "description": "Price to dividend is its inverse: closing_price / dividend_per_share.",
+      "formula": "dividend_per_share / closing_price"
+    },
+    "earnings_per_share": {
+      "alsoCalled": [
+        "EPS"
+      ],
+      "formula": "net_income / common_stock_shares_outstanding"
+    },
+    "enterprise_value": {
+      "alsoCalled": [
+        "EV"
+      ],
+      "formula": "market_value + short_long_term_debt_total - cash_and_short_term_investments"
+    },
+    "ev_to_ebitda": {
+      "alsoCalled": [
+        "EV/EBITDA"
+      ],
+      "formula": "enterprise_value / ebitda"
+    },
+    "free_cash_flow": {
+      "alsoCalled": [
+        "FCF"
+      ],
+      "formula": "operating_cashflow - capital_expenditures"
+    },
+    "gross_margin": {
+      "formula": "gross_profit / total_revenue"
+    },
+    "liabilities_to_equity": {
+      "formula": "total_liabilities / total_shareholder_equity"
+    },
+    "market_value": {
+      "alsoCalled": [
+        "market capitalization",
+        "market cap"
+      ],
+      "formula": "closing_price * common_stock_shares_outstanding"
+    },
+    "net_margin": {
+      "alsoCalled": [
+        "profit margin"
+      ],
+      "formula": "net_income / total_revenue"
+    },
+    "operating_margin": {
+      "formula": "operating_income / total_revenue"
+    },
+    "payout_ratio": {
+      "alsoCalled": [
+        "dividend payout ratio"
+      ],
+      "formula": "dividend_payout_common_stock / net_income"
+    },
+    "price_to_book": {
+      "alsoCalled": [
+        "P/B",
+        "market to book"
+      ],
+      "description": "The market value against the book value.",
+      "formula": "market_value / book_value"
+    },
+    "price_to_earnings": {
+      "alsoCalled": [
+        "P/E",
+        "price-earnings ratio"
+      ],
+      "formula": "closing_price / earnings_per_share"
+    },
+    "price_to_sales": {
+      "alsoCalled": [
+        "P/S"
+      ],
+      "formula": "market_value / total_revenue"
+    },
+    "return_on_assets": {
+      "alsoCalled": [
+        "ROA"
+      ],
+      "formula": "net_income / total_assets"
+    },
+    "return_on_equity": {
+      "alsoCalled": [
+        "ROE"
+      ],
+      "formula": "net_income / total_shareholder_equity"
+    }
+  }
+}
