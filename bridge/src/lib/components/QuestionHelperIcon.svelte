@@ -86,7 +86,7 @@
 	<span
 		class="pointer-events-none absolute top-1/2 left-1/2 size-9 -translate-x-1/2 -translate-y-1/2 rounded-full transition-opacity duration-300 ease-out"
 		class:opacity-0={!working}
-		style:background="radial-gradient(circle, {gold}66 0%, {dollarGreen}2e 50%, transparent 70%)"
+		style:background="radial-gradient(circle, {gold}33 0%, {dollarGreen}17 45%, transparent 60%)"
 	></span>
 	<svg
 		bind:this={icon}

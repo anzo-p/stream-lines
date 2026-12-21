@@ -188,7 +188,7 @@ export function readSettings(environment: NodeJS.ProcessEnv = process.env): Sett
     region: read.required('AWS_REGION'),
     tug: {
       maxModelTurns: read.withDefault('TUG_MAX_MODEL_TURNS', '20'),
-      maxPythonSessions: read.withDefault('TUG_MAX_PYTHON_SESSIONS', '4'),
+      maxPythonSessions: read.withDefault('TUG_MAX_PYTHON_SESSIONS', '6'),
       maxQueryAttempts: read.withDefault('TUG_MAX_QUERY_ATTEMPTS', '12'),
       promptInjectionThreshold: read.withDefault('TUG_PROMPT_INJECTION_THRESHOLD', '0.6')
     }
