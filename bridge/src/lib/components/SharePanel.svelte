@@ -13,11 +13,18 @@
 		{ kind: 'sharing' } | { kind: 'shared'; id: string } | { kind: 'failed'; message: string };
 
 	let step = $state<Step>({ kind: 'sharing' });
+	let panel: HTMLDivElement;
 	const controller = new AbortController();
 
 	onMount(() => {
 		void start();
 		return () => controller.abort();
+	});
+
+	$effect(() => {
+		void step;
+		const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+		panel.scrollIntoView({ block: 'nearest', behavior: still ? 'instant' : 'smooth' });
 	});
 
 	async function start() {
@@ -32,7 +39,8 @@
 </script>
 
 <div
-	class="flex items-start gap-2 rounded-2xl border border-zinc-200 px-3 py-2 text-sm dark:border-zinc-700"
+	bind:this={panel}
+	class="flex scroll-mb-8 items-start gap-2 rounded-2xl border border-zinc-200 px-3 py-2 text-sm dark:border-zinc-700"
 >
 	<div class="flex-1">
 		{#if step.kind === 'sharing'}
