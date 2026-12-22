@@ -94,7 +94,7 @@
 		rows="1"
 		maxlength={maxPromptChars}
 		aria-label="Prompt"
-		class="max-h-60 flex-1 resize-none bg-transparent py-2 leading-6 outline-none placeholder:text-zinc-400"
+		class="max-h-60 min-w-0 flex-1 resize-none bg-transparent py-2 leading-6 outline-none placeholder:text-zinc-400"
 	></textarea>
 	{#if onsuggest}
 		<button
