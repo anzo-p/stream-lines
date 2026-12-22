@@ -96,24 +96,30 @@ class PromptScreeningTests(unittest.TestCase):
 
     def test_screens_the_turns_with_the_prompt_and_asks_with_them_before_it(self) -> None:
         self.aws.screening.invoke_guardrail_checks.return_value = screening_response(0)
+        client = self.client()
+        self.invoke(client)
+        first_question = self.aws.model.converse.call_args.kwargs
+        self.aws.reset_mock()
         turns = [
             {"role": "user", "content": "How did Apple do in November?"},
             {"role": "assistant", "content": "Apple (AAPL) rose 4.12% in November."},
         ]
-        messages = [
-            *({"role": turn["role"], "content": [{"text": turn["content"]}]} for turn in turns),
-            {"role": "user", "content": [{"text": PROMPT}]},
-        ]
-        events, log = self.invoke(self.client(), turns=turns)
+        earlier = [{"role": turn["role"], "content": [{"text": turn["content"]}]} for turn in turns]
+        events, log = self.invoke(client, turns=turns)
 
         self.assertEqual(events[-1][0], "done")
         self.aws.screening.invoke_guardrail_checks.assert_called_once_with(
-            messages=messages,
+            messages=[*earlier, {"role": "user", "content": [{"text": PROMPT}]}],
             checks={"promptAttack": {"categories": [{"category": "PROMPT_INJECTION"}]}},
         )
-        request = self.aws.model.converse.call_args.kwargs
-        self.assertEqual(request["messages"], messages)
-        self.assertIn(EARLIER_TURNS, request["system"][0]["text"])
+        follow_up = self.aws.model.converse.call_args.kwargs
+        self.assertEqual(
+            follow_up["messages"],
+            [*earlier, {"role": "user", "content": [{"text": PROMPT}, {"text": EARLIER_TURNS}]}],
+        )
+        self.assertEqual(
+            follow_up["system"], first_question["system"], "one system prompt for Bedrock to cache"
+        )
         self.assertEqual(log["earlier_turns"], 2)
         self.assertNotIn(turns[0]["content"], json.dumps(log))
 

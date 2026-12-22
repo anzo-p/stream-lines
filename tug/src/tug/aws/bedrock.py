@@ -76,12 +76,19 @@ class Bedrock:
         *,
         model: BedrockModel,
         turns: Sequence[Turn] = (),
+        prompt_instruction: str | None = None,
     ) -> "Conversation":
+        """A conversation that asks the prompt after the turns, with the instruction in the prompt's
+        message."""
         pacer = None
         if model.calls_per_minute is not None:
             # Shared by every conversation with the model, because Bedrock counts them together.
             pacer = self._pacers.setdefault(model.model_id, CallPacer(model.calls_per_minute))
-        return Conversation(self._client, model, prompt, instructions, tools, pacer, turns)
+        question = Turn("user", prompt).message()
+        if prompt_instruction is not None:
+            question["content"].append({"text": prompt_instruction})
+        messages = [*(turn.message() for turn in turns), question]
+        return Conversation(self._client, model, messages, instructions, tools, pacer)
 
 
 class Conversation:
@@ -89,11 +96,10 @@ class Conversation:
         self,
         client: Any,
         model: BedrockModel,
-        prompt: str,
+        messages: list[dict[str, Any]],
         instructions: str,
         tools: Sequence[dict[str, Any]],
         pacer: CallPacer | None,
-        turns: Sequence[Turn],
     ) -> None:
         self._client = client
         self._pacer = pacer
@@ -107,9 +113,7 @@ class Conversation:
             # Covers the tool definitions too, which Bedrock reads before the instructions.
             self._system.append({"cachePoint": {"type": "default"}})
         self._tool_config = tool_config(tools) if tools else None
-        self._messages: list[dict[str, Any]] = [
-            turn.message() for turn in [*turns, Turn("user", prompt)]
-        ]
+        self._messages = messages
 
     def next_turn(
         self,
