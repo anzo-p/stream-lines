@@ -1,6 +1,9 @@
 import type { Turn } from '../brook/client.ts';
-import { languageModelLimits } from '../protocol/settings.ts';
+import type { languageModelLimits } from '../protocol/settings.ts';
 import type { Message } from './message-tree.ts';
+
+/** How many messages, and characters in them, Brook takes with a question in a mode. */
+export type TurnLimits = typeof languageModelLimits;
 
 export function completedTurns(messages: Message[]): Turn[] {
 	const turns: Turn[] = [];
@@ -15,8 +18,8 @@ export function completedTurns(messages: Message[]): Turn[] {
 	return turns;
 }
 
-/** The newest turns that fit Brook's limits for the language model, together with the next question. */
-export function recentTurns(turns: Turn[], question: string): Turn[] {
+/** The newest turns that fit Brook's limits, together with the next question. */
+export function recentTurns(turns: Turn[], question: string, limits: TurnLimits): Turn[] {
 	// Brook counts characters as code points.
 	const length = (text: string) => [...text].length;
 	let chars = length(question);
@@ -24,11 +27,7 @@ export function recentTurns(turns: Turn[], question: string): Turn[] {
 	while (start >= 2) {
 		const pairChars = length(turns[start - 2].content) + length(turns[start - 1].content);
 		const messages = turns.length - start + 3;
-		if (
-			messages > languageModelLimits.maxMessages ||
-			chars + pairChars > languageModelLimits.maxChars
-		)
-			break;
+		if (messages > limits.maxMessages || chars + pairChars > limits.maxChars) break;
 		chars += pairChars;
 		start -= 2;
 	}

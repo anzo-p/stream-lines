@@ -45,6 +45,7 @@ export function askLanguageModel(
 
 export function askEquityResearchAgent(
 	prompt: string,
+	turns: Turn[],
 	model: string | undefined,
 	answerIds: AnswerIds,
 	token: string,
@@ -53,7 +54,8 @@ export function askEquityResearchAgent(
 	const question: Shapes['EquityResearchQuestion'] = {
 		prompt,
 		answerIds,
-		...(model ? { model } : {})
+		...(model ? { model } : {}),
+		...(turns.length ? { turns } : {})
 	};
 	return reply('/v1/equity-research', question, token, signal);
 }

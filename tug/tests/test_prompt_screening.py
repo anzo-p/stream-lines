@@ -12,6 +12,7 @@ from flask.testing import FlaskClient
 
 from tug.app import create_app
 from tug.model_context.catalog import CatalogError, load_catalog
+from tug.model_context.instructions import EARLIER_TURNS
 from tug.models import bedrock_models
 
 PROMPT = "Summarize what SELECT COUNT(*) does for these market bars."
@@ -59,9 +60,12 @@ class PromptScreeningTests(unittest.TestCase):
         ):
             return create_app().test_client()
 
-    def invoke(self, client: FlaskClient) -> tuple[list[tuple[str, Any]], dict[str, Any]]:
+    def invoke(
+        self, client: FlaskClient, **question: Any
+    ) -> tuple[list[tuple[str, Any]], dict[str, Any]]:
         with self.assertLogs("tug.invocations", level="INFO") as logs:
-            events = reply_stream_events(client.post("/invocations", json={"prompt": PROMPT}))
+            body = {"prompt": PROMPT, **question}
+            events = reply_stream_events(client.post("/invocations", json=body))
         log = logs.records[0].getMessage()
         self.assertNotIn(PROMPT, log)
         return events, json.loads(log)
@@ -85,9 +89,33 @@ class PromptScreeningTests(unittest.TestCase):
         )
         self.assertEqual(log["guardrail_decision"], "allow")
         self.assertEqual(log["guardrail_score"], 0.6)
-        self.assertIn(
-            "up to 11 SQL attempts", self.aws.model.converse.call_args.kwargs["system"][0]["text"]
+        system = self.aws.model.converse.call_args.kwargs["system"][0]["text"]
+        self.assertIn("up to 11 SQL attempts", system)
+        self.assertNotIn(EARLIER_TURNS, system)
+        self.assertEqual(log["earlier_turns"], 0)
+
+    def test_screens_the_turns_with_the_prompt_and_asks_with_them_before_it(self) -> None:
+        self.aws.screening.invoke_guardrail_checks.return_value = screening_response(0)
+        turns = [
+            {"role": "user", "content": "How did Apple do in November?"},
+            {"role": "assistant", "content": "Apple (AAPL) rose 4.12% in November."},
+        ]
+        messages = [
+            *({"role": turn["role"], "content": [{"text": turn["content"]}]} for turn in turns),
+            {"role": "user", "content": [{"text": PROMPT}]},
+        ]
+        events, log = self.invoke(self.client(), turns=turns)
+
+        self.assertEqual(events[-1][0], "done")
+        self.aws.screening.invoke_guardrail_checks.assert_called_once_with(
+            messages=messages,
+            checks={"promptAttack": {"categories": [{"category": "PROMPT_INJECTION"}]}},
         )
+        request = self.aws.model.converse.call_args.kwargs
+        self.assertEqual(request["messages"], messages)
+        self.assertIn(EARLIER_TURNS, request["system"][0]["text"])
+        self.assertEqual(log["earlier_turns"], 2)
+        self.assertNotIn(turns[0]["content"], json.dumps(log))
 
     def test_refuses_to_start_without_a_valid_protocol(self) -> None:
         with (

@@ -1,5 +1,6 @@
 import json
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, Literal
 
 from .model_context.catalog import protocol_directory
 
@@ -7,6 +8,20 @@ CONVERSATION: dict[str, Any] = json.loads(
     (protocol_directory() / "conversations" / "settings.json").read_text(encoding="utf-8")
 )
 MAX_PROMPT_CHARS: int = CONVERSATION["maxPromptChars"]
+MAX_MESSAGES_WITH_PROMPT: int = CONVERSATION["equityResearchLimits"]["maxMessages"]
+MAX_CHARS_WITH_PROMPT: int = CONVERSATION["equityResearchLimits"]["maxChars"]
+
+
+@dataclass(frozen=True)
+class Turn:
+    """A question or an answer of the conversation, as one message."""
+
+    role: Literal["user", "assistant"]
+    content: str
+
+    def message(self) -> dict[str, Any]:
+        """The turn as Bedrock reads a message, both in a conversation and in guardrail checks."""
+        return {"role": self.role, "content": [{"text": self.content}]}
 
 
 def patience_seconds(name: str, patience: dict[str, Any] = CONVERSATION["patience"]) -> int:

@@ -13,6 +13,7 @@ from .aws.bedrock import Bedrock, BedrockModel, Conversation, ToolCall
 from .aws.code_interpreter import CodeInterpreter
 from .aws.glue import get_tables
 from .aws.guardrails import PROMPT_INJECTION, Guardrails, GuardrailUnavailable
+from .conversation import Turn
 from .deadline import RequestStopped, require_time_remaining
 from .invocation import Invocation
 from .markup import has_markup, without_markup
@@ -99,15 +100,23 @@ class EquityResearchWorkflow:
         self._published_lock = Lock()
 
     def answer(
-        self, prompt: str, deadline: float, invocation: Invocation, *, model: BedrockModel
+        self,
+        prompt: str,
+        deadline: float,
+        invocation: Invocation,
+        *,
+        model: BedrockModel,
+        turns: Sequence[Turn] = (),
     ) -> tuple[str, dict[str, Any]]:
-        if not self.prompt_is_allowed(prompt, deadline, invocation):
+        if not self.prompt_is_allowed(prompt, deadline, invocation, turns=turns):
             return "prompt_blocked", {
                 "answer": "I couldn't process that prompt. Try rephrasing it as an equity research question.",
                 "query_ids": [],
             }
 
-        conversation, published = self._start_conversation(prompt, invocation, model=model)
+        conversation, published = self._start_conversation(
+            prompt, invocation, model=model, turns=turns
+        )
         outcome, reply = self._run_research(conversation, published, deadline, invocation)
         self._report_token_usage(invocation)
         return outcome, reply
@@ -180,12 +189,15 @@ class EquityResearchWorkflow:
         self.logger.warning("Reached the %s limit (request_id=%s)", name, invocation.request_id)
         invocation.report_progress(limit.value)
 
-    def prompt_is_allowed(self, prompt: str, deadline: float, invocation: Invocation) -> bool:
+    def prompt_is_allowed(
+        self, prompt: str, deadline: float, invocation: Invocation, *, turns: Sequence[Turn] = ()
+    ) -> bool:
+        """Screens the prompt together with the turns before it, which the caller wrote too."""
         _require_to_go_on(deadline, invocation)
         invocation.report_progress("Checking the prompt")
         try:
             with invocation.measure("guardrail"):
-                score = self.guardrails.prompt_injection_score(prompt)
+                score = self.guardrails.prompt_injection_score([*turns, Turn("user", prompt)])
         except GuardrailUnavailable as error:
             invocation.record_guardrail(
                 PROMPT_INJECTION, decision="unavailable", error_code=error.code
@@ -407,7 +419,7 @@ class EquityResearchWorkflow:
             return self._published
 
     def _start_conversation(
-        self, prompt: str, invocation: Invocation, *, model: BedrockModel
+        self, prompt: str, invocation: Invocation, *, model: BedrockModel, turns: Sequence[Turn]
     ) -> tuple[Conversation, dict[str, Partitions]]:
         published = self.published_tables(invocation)
         instructions = equity_research_context(
@@ -417,9 +429,10 @@ class EquityResearchWorkflow:
             max_rows=MAX_SHOWN_ROWS,
             max_query_attempts=self.max_query_attempts,
             max_python_sessions=self.max_python_sessions,
+            follows_earlier_turns=bool(turns),
         )
         conversation = self.bedrock.start_conversation(
-            prompt, instructions, self.tools, model=model
+            prompt, instructions, self.tools, model=model, turns=turns
         )
         return conversation, published
 

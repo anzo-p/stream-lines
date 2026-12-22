@@ -15,10 +15,10 @@ use crate::{
         tug::{EquityResearchAgent, QuestionSuggestions},
     },
     config::CONVERSATION_SETTINGS,
-    conversation::AnswerIds,
+    conversation::{AnswerIds, Role, Turn},
 };
 
-use super::{error_response::HttpError, reply_stream::ReplyStream};
+use super::{error_response::HttpError, reply_stream::ReplyStream, turns::check_turns};
 
 pub(super) fn router(
     agent: Option<EquityResearchAgent>,
@@ -35,6 +35,8 @@ pub(super) fn router(
 struct EquityResearchQuestion {
     prompt: String,
     model: Option<String>,
+    #[serde(default)]
+    turns: Vec<Turn>,
     #[serde(rename = "answerIds")]
     answer_ids: Option<AnswerIds>,
 }
@@ -58,12 +60,26 @@ async fn reply(
     {
         return Err(AppError::UnsupportedEquityResearchModel.into());
     }
+    let EquityResearchQuestion {
+        prompt,
+        model,
+        turns: mut messages,
+        answer_ids,
+    } = request;
+    messages.push(Turn {
+        role: Role::User,
+        content: prompt,
+    });
+    check_turns(&messages, &CONVERSATION_SETTINGS.equity_research_limits)?;
+    let (prompt, turns) = messages
+        .split_last()
+        .expect("the prompt is the last message");
     let stream = agent
-        .start(&user, &request.prompt, request.model.as_deref())
+        .start(&user, &prompt.content, turns, model.as_deref())
         .await
         .map_err(AppError::from)?;
     let recorder = store
-        .zip(request.answer_ids)
+        .zip(answer_ids)
         .map(|(store, answer_ids)| AnswerRecorder::new(store, user, answer_ids));
     Ok(ReplyStream::EquityResearch(stream).respond(recorder))
 }
@@ -381,6 +397,123 @@ mod tests {
         let question: EquityResearchQuestion =
             serde_json::from_value(api_contract::example("EquityResearchQuestion")).unwrap();
         assert!(question.answer_ids.is_some());
+    }
+
+    /// Tug as it answers a question with the example events, keeping what Brook sent it.
+    #[derive(Clone, Debug, Default)]
+    struct AnsweringTug(Arc<Mutex<Vec<Value>>>);
+
+    impl HttpConnector for AnsweringTug {
+        fn call(&self, request: HttpRequest) -> HttpConnectorFuture {
+            let sent: Value =
+                serde_json::from_slice(request.body().bytes().expect("Brook sends JSON")).unwrap();
+            check_tug_request(&sent);
+            self.0.lock().unwrap().push(sent);
+            let mut response = HttpResponse::new(
+                200.try_into().unwrap(),
+                SdkBody::from(server_sent(&example_events())),
+            );
+            response
+                .headers_mut()
+                .insert("content-type", "text/event-stream");
+            HttpConnectorFuture::ready(Ok(response))
+        }
+    }
+
+    impl AnsweringTug {
+        async fn ask(&self, question: Value) -> Response {
+            let request = axum::http::Request::post("/v1/equity-research")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::AUTHORIZATION, format!("Bearer {TOKEN}"))
+                .body(Body::from(question.to_string()))
+                .unwrap();
+            brook_with(self, None).oneshot(request).await.unwrap()
+        }
+    }
+
+    #[tokio::test]
+    async fn sends_tug_the_turns_before_the_prompt() {
+        let tug = AnsweringTug::default();
+        let follow_up = api_contract::schema("EquityResearchQuestion")["examples"][1].take();
+        let first = json!({"prompt": "How did Apple do in November?", "turns": []});
+        for question in [follow_up, first] {
+            assert_eq!(
+                text(tug.ask(question).await).await,
+                server_sent(&example_events())
+            );
+        }
+
+        assert_eq!(
+            *tug.0.lock().unwrap(),
+            vec![
+                equity_research_agent_example("Question", 1),
+                json!({"prompt": "How did Apple do in November?"}),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn refuses_turns_that_it_can_not_send_tug() {
+        let tug = AnsweringTug::default();
+        let limits = &CONVERSATION_SETTINGS.equity_research_limits;
+        let prompt = "Test question";
+        let question = json!({"role": "user", "content": "q"});
+        let answer = |content: String| json!({"role": "assistant", "content": content});
+        let filling = "a".repeat(limits.max_chars - 1 - prompt.len());
+        let too_long_question = "q".repeat(CONVERSATION_SETTINGS.max_prompt_chars + 1);
+        let pair = [question.clone(), answer("a".into())];
+        let pairs = |count: usize| json!(pair.iter().cycle().take(2 * count).collect::<Vec<_>>());
+        for (turns, status, code) in [
+            (json!([question, answer(filling.clone())]), 200, None),
+            (pairs((limits.max_messages - 1) / 2), 200, None),
+            (json!([question]), 400, Some("invalid_messages")),
+            (
+                json!([answer("a".into()), question]),
+                400,
+                Some("invalid_messages"),
+            ),
+            (
+                json!([question, answer(" ".into())]),
+                400,
+                Some("invalid_messages"),
+            ),
+            (
+                json!([{"role": "user", "content": too_long_question}, answer("a".into())]),
+                400,
+                Some("invalid_prompt"),
+            ),
+            (
+                json!([question, answer(filling + "a")]),
+                400,
+                Some("question_too_long"),
+            ),
+            (
+                pairs(limits.max_messages / 2 + 1),
+                400,
+                Some("question_too_long"),
+            ),
+            (
+                json!([question, {"role": "system", "content": "a"}]),
+                422,
+                Some("invalid_request"),
+            ),
+            (
+                json!([question, {"role": "assistant", "content": "a", "extra": 1}]),
+                422,
+                Some("invalid_request"),
+            ),
+        ] {
+            let response = tug
+                .ask(json!({"prompt": prompt, "turns": turns.clone()}))
+                .await;
+            assert_eq!(response.status().as_u16(), status, "{turns}");
+            let reply = text_with_status(response).await;
+            if let Some(code) = code {
+                let failure: Value = serde_json::from_str(&reply).unwrap();
+                assert_eq!(failure["code"], code, "{turns}");
+            }
+        }
+        assert_eq!(tug.0.lock().unwrap().len(), 2, "only what fits reaches Tug");
     }
 
     /// Tug's suggestions as AgentCore passes them on: the reply, or a failure status.

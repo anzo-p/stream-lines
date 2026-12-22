@@ -51,9 +51,17 @@ pub(crate) struct Message {
 
 #[derive(Clone, Copy, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
-enum Role {
+pub(crate) enum Role {
     User,
     Assistant,
+}
+
+/// A question or an answer, as one of the messages that a model reads.
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Turn {
+    pub(crate) role: Role,
+    pub(crate) content: String,
 }
 
 #[derive(Clone, Deserialize, Serialize)]

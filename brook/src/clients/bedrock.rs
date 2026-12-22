@@ -9,13 +9,13 @@ use aws_sdk_bedrockruntime::{
         InferenceConfiguration, Message, StopReason,
     },
 };
-use serde::Deserialize;
 use tokio::time::{Instant, timeout, timeout_at};
 use tracing::{info, warn};
 
 use crate::{
     auth::AuthenticatedUser,
     config::CONVERSATION_SETTINGS,
+    conversation::{Role, Turn},
     reply_stream::{Delta, Done, ReplyStreamEvent},
 };
 
@@ -73,20 +73,6 @@ impl LanguageModel {
         .map_err(|_| ConverseStreamError::OpenTimeout)?
         .map_err(|error| ConverseStreamError::OpenFailed(aws_error_code(&error)))
     }
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Turn {
-    pub(crate) role: Role,
-    pub(crate) content: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub(crate) enum Role {
-    User,
-    Assistant,
 }
 
 /// The tokens the model read and wrote, for Brook's log.

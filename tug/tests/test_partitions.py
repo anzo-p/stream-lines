@@ -10,6 +10,7 @@ from fixtures import bars_catalog, published_glue
 from tug.aws.athena import Athena
 from tug.aws.bedrock import Bedrock, BedrockModel
 from tug.aws.guardrails import Guardrails
+from tug.conversation import Turn
 from tug.invocation import Invocation
 from tug.model_context.catalog import load_catalog
 from tug.model_context.partitions import PartitionPeriod, Partitions
@@ -191,7 +192,7 @@ class PartitionTests(unittest.TestCase):
         )
         self.assertEqual(outcome, "answered")
         self.assertEqual(result, {"answer": "40 bars", "query_ids": ["fixture-query"]})
-        guardrails.prompt_injection_score.assert_called_once_with(prompt)
+        guardrails.prompt_injection_score.assert_called_once_with([Turn("user", prompt)])
         glue.get_table.assert_called_once_with(DatabaseName="markets", Name="bars")
         self.assertIn(
             "bars.partition_start = '2026-11-01'",

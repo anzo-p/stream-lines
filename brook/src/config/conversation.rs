@@ -6,7 +6,8 @@ use serde::Deserialize;
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ConversationSettings {
     pub(crate) max_prompt_chars: usize,
-    pub(crate) language_model_limits: LanguageModelLimits,
+    pub(crate) language_model_limits: TurnLimits,
+    pub(crate) equity_research_limits: TurnLimits,
     pub(crate) language_model: LanguageModelSettings,
     pub(crate) saved_conversation: SavedConversationLimits,
     pub(crate) question_helper: QuestionHelperSettings,
@@ -33,10 +34,11 @@ pub(crate) struct QuestionHelperSettings {
     pub(crate) max_suggestions: usize,
 }
 
-/// The history Bridge sends with each question. It leaves out the oldest turns to fit.
+/// How many messages, and characters in them, a question and the turns that Bridge sends before
+/// it may have. Bridge leaves out the oldest turns to fit.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct LanguageModelLimits {
+pub(crate) struct TurnLimits {
     pub(crate) max_messages: usize,
     pub(crate) max_chars: usize,
 }
@@ -59,12 +61,21 @@ const MAX_JSON_BYTES_PER_CHAR: usize = 12;
 const JSON_BYTES_PER_MESSAGE: usize = 64;
 const JSON_BYTES_AROUND_MESSAGES: usize = 1024;
 
-impl ConversationSettings {
-    /// The largest request body that a conversation within the limits can need.
-    pub(crate) fn max_request_bytes(&self) -> usize {
-        self.language_model_limits.max_chars * MAX_JSON_BYTES_PER_CHAR
-            + self.language_model_limits.max_messages * JSON_BYTES_PER_MESSAGE
+impl TurnLimits {
+    /// The largest request body that a question within these limits can need.
+    fn max_request_bytes(&self) -> usize {
+        self.max_chars * MAX_JSON_BYTES_PER_CHAR
+            + self.max_messages * JSON_BYTES_PER_MESSAGE
             + JSON_BYTES_AROUND_MESSAGES
+    }
+}
+
+impl ConversationSettings {
+    /// The largest request body that a question of either mode within its limits can need.
+    pub(crate) fn max_request_bytes(&self) -> usize {
+        self.language_model_limits
+            .max_request_bytes()
+            .max(self.equity_research_limits.max_request_bytes())
     }
 
     pub(crate) fn stream_keepalive(&self) -> Duration {
@@ -138,6 +149,11 @@ mod tests {
         );
         assert!(CONVERSATION_SETTINGS.language_model_limits.max_messages >= 3);
         assert!(
+            CONVERSATION_SETTINGS.equity_research_limits.max_chars
+                >= 2 * CONVERSATION_SETTINGS.max_prompt_chars
+        );
+        assert!(CONVERSATION_SETTINGS.equity_research_limits.max_messages >= 3);
+        assert!(
             !CONVERSATION_SETTINGS
                 .language_model
                 .model_id
@@ -148,17 +164,30 @@ mod tests {
         assert!(CONVERSATION_SETTINGS.stream_keepalive() > Duration::ZERO);
     }
 
-    #[test]
-    fn fits_the_longest_conversation_in_one_request() {
-        let limits = &CONVERSATION_SETTINGS.language_model_limits;
+    /// As many messages as the limits allow, with all the characters, each one escaped in JSON.
+    fn longest_messages(limits: &TurnLimits, count: usize) -> (String, String) {
         let content = "\\ud83d\\ude00".repeat(limits.max_chars / limits.max_messages);
         let message = format!(r#"{{"role":"assistant","content":"{content}"}}"#);
-        let messages = vec![message; limits.max_messages].join(",");
-        let answer_ids = crate::api_contract::example("AnswerIds");
-        let body = format!(r#"{{"messages":[{messages}],"answerIds":{answer_ids}}}"#);
+        (content, vec![message; count].join(","))
+    }
 
-        assert!(serde_json::from_str::<serde_json::Value>(&body).is_ok());
-        assert!(body.len() <= CONVERSATION_SETTINGS.max_request_bytes());
+    #[test]
+    fn fits_the_longest_question_of_either_mode_in_one_request() {
+        let answer_ids = crate::api_contract::example("AnswerIds");
+        let limits = &CONVERSATION_SETTINGS.language_model_limits;
+        let (_, messages) = longest_messages(limits, limits.max_messages);
+        let to_language_model = format!(r#"{{"messages":[{messages}],"answerIds":{answer_ids}}}"#);
+        let limits = &CONVERSATION_SETTINGS.equity_research_limits;
+        let (prompt, turns) = longest_messages(limits, limits.max_messages - 1);
+        let model = "m".repeat(32);
+        let to_equity_research = format!(
+            r#"{{"prompt":"{prompt}","model":"{model}","turns":[{turns}],"answerIds":{answer_ids}}}"#
+        );
+
+        for body in [to_language_model, to_equity_research] {
+            assert!(serde_json::from_str::<serde_json::Value>(&body).is_ok());
+            assert!(body.len() <= CONVERSATION_SETTINGS.max_request_bytes());
+        }
     }
 
     #[test]

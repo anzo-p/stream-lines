@@ -14,7 +14,7 @@ use serde::Serialize;
 use tokio::time::{Instant, sleep, timeout_at};
 use tracing::{info, warn};
 
-use crate::{auth::AuthenticatedUser, config::CONVERSATION_SETTINGS};
+use crate::{auth::AuthenticatedUser, config::CONVERSATION_SETTINGS, conversation::Turn};
 
 pub(crate) use self::reply_stream::TugReplyStream;
 pub use self::runtime::TugRuntime;
@@ -45,11 +45,16 @@ impl EquityResearchAgent {
         &self,
         user: &AuthenticatedUser,
         prompt: &str,
+        turns: &[Turn],
         model: Option<&str>,
     ) -> Result<TugReplyStream, TugError> {
         let started = Instant::now();
         let deadline = started + CONVERSATION_SETTINGS.tug_patience();
-        let prompt = TugPrompt { prompt, model };
+        let prompt = TugPrompt {
+            prompt,
+            model,
+            turns,
+        };
         let output = timeout_at(deadline, self.invoke_runtime(user, &prompt, EVENT_STREAM))
             .await
             .unwrap_or(Err(TugError::Timeout))
@@ -192,6 +197,8 @@ struct TugPrompt<'a> {
     prompt: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     model: Option<&'a str>,
+    #[serde(skip_serializing_if = "<[Turn]>::is_empty")]
+    turns: &'a [Turn],
 }
 
 #[cfg(test)]
@@ -301,7 +308,7 @@ mod tests {
         );
         let user = user("user-1");
 
-        let Ok(mut stream) = agent.start(&user, "Test question", None).await else {
+        let Ok(mut stream) = agent.start(&user, "Test question", &[], None).await else {
             panic!("the new Tug should answer");
         };
         let Ok(ReplyStreamEvent::Delta(delta)) = stream.next_event().await else {

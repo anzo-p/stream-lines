@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import conversationsApi from '../../../../protocol/conversations/conversations-api.v1.json';
-import { askLanguageModel, type Turn, type ReplyUpdate, type AnswerIds } from '../brook/client.ts';
+import {
+	askEquityResearchAgent,
+	askLanguageModel,
+	type Turn,
+	type ReplyUpdate,
+	type AnswerIds
+} from '../brook/client.ts';
 import { putConversation, type SentConversation } from '../brook/conversations.ts';
 import type { SharedAnswer } from '../brook/shared-answers.ts';
 import { answerPatienceMs } from '../protocol/settings.ts';
@@ -143,6 +149,26 @@ describe('asking', () => {
 		expect(shown(conversations.active)?.at(-1)).toBe('answer to two');
 		conversations.showBranch(question, 5);
 		expect(shown(conversations.active)?.at(-1)).toBe('answer to two');
+	});
+
+	it('asks the equity research agent with the turns before the question', async () => {
+		const { conversations } = await browser().open();
+		conversations.newMode = 'equity-research';
+		await conversations.send('How did Apple do in November?');
+		await conversations.send('And in October?');
+
+		expect(
+			vi.mocked(askEquityResearchAgent).mock.calls.map(([prompt, turns]) => [prompt, turns])
+		).toEqual([
+			['How did Apple do in November?', []],
+			[
+				'And in October?',
+				[
+					{ role: 'user', content: 'How did Apple do in November?' },
+					{ role: 'assistant', content: 'answer to How did Apple do in November?' }
+				]
+			]
+		]);
 	});
 
 	it('opens only conversations that exist', async () => {

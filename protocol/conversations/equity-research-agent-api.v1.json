@@ -31,7 +31,7 @@
             }
           },
           "400": {
-            "description": "`invalid_prompt`: Tug could not read the prompt or the draft, so it did not start.",
+            "description": "`invalid_prompt`: Tug could not read the prompt, its turns or the draft, so it did not start.",
             "content": {
               "application/json": { "schema": { "$ref": "./reply-stream.v1.schema.json#/$defs/error" } }
             }
@@ -60,11 +60,26 @@
             "type": "string",
             "minLength": 1,
             "description": "The model to use, as named under `equityResearchModels` in settings.json. Left out for the default."
+          },
+          "turns": {
+            "type": "array",
+            "description": "The questions and answers before the prompt, oldest first. User and assistant take turns, from a question to its answer. With the prompt, at most `equityResearchLimits` in settings.json. Left out for a first question.",
+            "items": { "$ref": "./conversations-api.v1.json#/components/schemas/Turn" }
           }
         },
         "required": ["prompt"],
         "additionalProperties": false,
-        "examples": [{ "prompt": "How did Apple do in November?", "model": "nova" }]
+        "examples": [
+          { "prompt": "How did Apple do in November?", "model": "nova" },
+          {
+            "prompt": "And in October?",
+            "model": "nova",
+            "turns": [
+              { "role": "user", "content": "How did Apple do in November?" },
+              { "role": "assistant", "content": "Apple (AAPL) closed November at $239.58, up 4.12% from $230.10." }
+            ]
+          }
+        ]
       },
       "QuestionDraft": {
         "description": "A question as the user has written it so far.",

@@ -18,7 +18,7 @@ from ..deadline import (
 from ..invocation import Invocation, invocation_logger
 from ..model_context.publication import CatalogMismatch
 from ..question_helper import QuestionHelper
-from .validation import INVALID_PROMPT, MAX_BODY_BYTES, read_text
+from .validation import INVALID_PROMPT, INVALID_TURNS, MAX_BODY_BYTES, read_text, read_turns
 
 
 class Event(NamedTuple):
@@ -63,12 +63,16 @@ def register_routes(
         payload = request.get_json(silent=True)
         if isinstance(payload, dict) and "draft" in payload:
             draft = read_text(payload, "draft")
-            if draft is None or "model" in payload:
+            if draft is None:
                 return {"code": "invalid_prompt", "message": INVALID_PROMPT}, 400
             return suggest_questions(draft, invocation)
-        prompt = read_text(payload, "prompt")
+        prompt = read_text(payload, "prompt", beside=frozenset({"model", "turns"}))
         if prompt is None or not isinstance(payload, dict):
             return {"code": "invalid_prompt", "message": INVALID_PROMPT}, 400
+        turns = read_turns(payload.get("turns", []), prompt)
+        if turns is None:
+            return {"code": "invalid_prompt", "message": INVALID_TURNS}, 400
+        invocation.earlier_turns = len(turns)
         alias = payload.get("model")
         alias = "default" if alias is None else alias
         model = models.get(alias) if isinstance(alias, str) else None
@@ -79,7 +83,7 @@ def register_routes(
             events = iter([failed("unsupported_model", unsupported, 400)])
         else:
             invocation.model_id = model.model_id
-            events = answer_events(partial(answer, model=model), prompt, invocation)
+            events = answer_events(partial(answer, model=model, turns=turns), prompt, invocation)
         return Response(
             stream(events, invocation),
             mimetype="text/event-stream",

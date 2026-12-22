@@ -1,6 +1,9 @@
+from collections.abc import Sequence
 from typing import Any
 
 from botocore.exceptions import BotoCoreError, ClientError
+
+from ..conversation import Turn
 
 PROMPT_INJECTION = "PROMPT_INJECTION"
 
@@ -15,10 +18,11 @@ class Guardrails:
     def __init__(self, client: Any) -> None:
         self._client = client
 
-    def prompt_injection_score(self, text: str) -> float:
+    def prompt_injection_score(self, turns: Sequence[Turn]) -> float:
+        """One score for all the turns, the last of them the prompt."""
         try:
             response = self._client.invoke_guardrail_checks(
-                messages=[{"role": "user", "content": [{"text": text}]}],
+                messages=[turn.message() for turn in turns],
                 checks={"promptAttack": {"categories": [{"category": PROMPT_INJECTION}]}},
             )
         except ClientError as error:
