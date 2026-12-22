@@ -256,6 +256,13 @@ pub(crate) mod tests {
         api_contract::example("Conversation")
     }
 
+    /// Bridge first saves a conversation at version 0.
+    pub(crate) fn with_version(version: u64) -> Value {
+        let mut conversation = example();
+        conversation["version"] = json!(version);
+        conversation
+    }
+
     fn check(conversation: Value) -> Result<(), String> {
         serde_json::from_value::<Conversation>(conversation)
             .map_err(|error| error.to_string())?

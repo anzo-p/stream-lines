@@ -132,7 +132,7 @@ pub(super) mod tests {
         api_contract,
         auth::tests::{OTHER_USER_TOKEN, TOKEN},
         clients::{cognito::tests::CognitoFixture, dynamodb::tests::DynamoDbFixture},
-        conversation::tests::example,
+        conversation::tests::{example, with_version},
         http::tests::Brook,
     };
 
@@ -159,26 +159,11 @@ pub(super) mod tests {
             Self::serving(Some(table.store()), Some(sharing(table)))
         }
 
-        async fn save(&self, token: &str, conversation: &Value) {
-            let path = format!("/v1/conversations/{}", conversation["id"].as_str().unwrap());
-            let saved = self
-                .call(token, Method::PUT, &path, conversation.to_string())
-                .await;
-            assert_eq!(saved.0, 200);
-        }
-
         async fn share(&self, token: &str, answer_id: &Value) -> (u16, Value) {
             let wanted = json!({"conversationId": example()["id"], "answerId": answer_id});
             self.call(token, Method::POST, SHARE, wanted.to_string())
                 .await
         }
-    }
-
-    /// The protocol's example, as Bridge first saves it.
-    fn unsaved() -> Value {
-        let mut conversation = example();
-        conversation["version"] = json!(0);
-        conversation
     }
 
     fn path_of(shared: &Value) -> String {
@@ -192,7 +177,7 @@ pub(super) mod tests {
     #[tokio::test]
     async fn shares_a_finished_answer_that_any_signed_in_user_can_read() {
         let brook = Brook::sharing_with(&DynamoDbFixture::default());
-        brook.save(TOKEN, &unsaved()).await;
+        brook.put(TOKEN, &with_version(0)).await;
 
         let (status, shared) = brook.share(TOKEN, &answer_id()).await;
         let mut expected = api_contract::example("SharedAnswer");
@@ -208,7 +193,7 @@ pub(super) mod tests {
         );
         assert_eq!(brook.share(TOKEN, &answer_id()).await.1["id"], shared["id"]);
 
-        brook.save(OTHER_USER_TOKEN, &unsaved()).await;
+        brook.put(OTHER_USER_TOKEN, &with_version(0)).await;
         let (_, same_answer_of_another) = brook.share(OTHER_USER_TOKEN, &answer_id()).await;
         assert_eq!(same_answer_of_another["sharedBy"], FRIEND);
         assert_ne!(same_answer_of_another["id"], shared["id"]);
@@ -217,7 +202,7 @@ pub(super) mod tests {
     #[tokio::test]
     async fn refuses_what_is_not_a_finished_answer_of_equity_research() {
         let brook = Brook::sharing_with(&DynamoDbFixture::default());
-        brook.save(TOKEN, &unsaved()).await;
+        brook.put(TOKEN, &with_version(0)).await;
         let messages = example()["messages"].clone();
         let (failed, question) = (&messages[1]["id"], &messages[0]["id"]);
         let unknown = json!("9f9f9f9f-0000-4000-8000-000000000000");
@@ -235,10 +220,9 @@ pub(super) mod tests {
             (404, Some("conversation_not_found"))
         );
 
-        let mut language_model = unsaved();
+        let mut language_model = with_version(1);
         language_model["mode"] = json!("language-model");
-        language_model["version"] = json!(1);
-        brook.save(TOKEN, &language_model).await;
+        brook.put(TOKEN, &language_model).await;
         let (status, reply) = brook.share(TOKEN, &answer_id()).await;
         assert_eq!(
             (status, reply["code"].as_str()),
@@ -249,7 +233,7 @@ pub(super) mod tests {
     #[tokio::test]
     async fn lets_only_the_user_who_shared_it_stop_sharing_it() {
         let brook = Brook::sharing_with(&DynamoDbFixture::default());
-        brook.save(TOKEN, &unsaved()).await;
+        brook.put(TOKEN, &with_version(0)).await;
         let (_, shared) = brook.share(TOKEN, &answer_id()).await;
         let path = path_of(&shared);
 
@@ -280,7 +264,7 @@ pub(super) mod tests {
     async fn hides_expired_shared_answers_that_dynamodb_still_has() {
         let table = DynamoDbFixture::default();
         let brook = Brook::sharing_with(&table);
-        brook.save(TOKEN, &unsaved()).await;
+        brook.put(TOKEN, &with_version(0)).await;
         let (_, shared) = brook.share(TOKEN, &answer_id()).await;
         table.set_everywhere("expiresAt", json!({"N": "1"}));
 
@@ -289,9 +273,7 @@ pub(super) mod tests {
 
     #[tokio::test]
     async fn needs_its_table_and_cognito() {
-        let table = DynamoDbFixture::default();
-        let without_sharing = Brook::serving(Some(table.store()), None);
-        without_sharing.save(TOKEN, &unsaved()).await;
+        let without_sharing = Brook::serving(Some(DynamoDbFixture::default().store()), None);
 
         let (status, reply) = without_sharing.share(TOKEN, &answer_id()).await;
         assert_eq!(

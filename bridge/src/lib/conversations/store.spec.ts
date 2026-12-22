@@ -93,6 +93,18 @@ const shown = (conversation: Conversation | SentConversation | null | undefined)
 		? pathTo(conversation.messages as Message[], conversation.shownMessageId).map((m) => m.text)
 		: null;
 
+function withTimesAsBridgeWritesThem(example: SentConversation): SentConversation {
+	const sameTime = (time: string) => new Date(time).toISOString();
+	return {
+		...example,
+		updatedAt: sameTime(example.updatedAt),
+		messages: example.messages.map(({ answeredAt, ...message }) => ({
+			...message,
+			...(answeredAt ? { answeredAt: sameTime(answeredAt) } : {})
+		}))
+	};
+}
+
 beforeEach(() => {
 	kept.clear();
 	brook.failWith = null;
@@ -302,15 +314,7 @@ describe('syncing', () => {
 				needsSaving: false
 			});
 
-			const sameTime = (time: string) => new Date(time).toISOString();
-			expect(sent).toEqual({
-				...example,
-				updatedAt: sameTime(updatedAt),
-				messages: example.messages.map(({ answeredAt, ...message }) => ({
-					...message,
-					...(answeredAt ? { answeredAt: sameTime(answeredAt) } : {})
-				}))
-			});
+			expect(sent).toEqual(withTimesAsBridgeWritesThem(example));
 		}
 	});
 
@@ -462,14 +466,9 @@ describe('answers that others share', () => {
 		await sync();
 
 		expect(conversations.all).toHaveLength(1);
-		const sameTime = (time: string) => new Date(time).toISOString();
 		expect(kept.get(shared.id)).toEqual({
-			...friendsCopy,
-			updatedAt: expect.any(String) as string,
-			messages: friendsCopy.messages.map(({ answeredAt, ...message }) => ({
-				...message,
-				...(answeredAt ? { answeredAt: sameTime(answeredAt) } : {})
-			}))
+			...withTimesAsBridgeWritesThem(friendsCopy),
+			updatedAt: expect.any(String) as string
 		});
 
 		conversations.open(shared.id);

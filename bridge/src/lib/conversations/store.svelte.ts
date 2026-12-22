@@ -1,7 +1,9 @@
 import {
 	askLanguageModel,
 	askEquityResearchAgent,
+	asFailure,
 	BrookError,
+	isFailure,
 	type BrookFailure
 } from '../brook/client.ts';
 import {
@@ -260,9 +262,7 @@ class Conversations {
 					: replyBegan);
 			reply.failure = controller.signal.aborted
 				? { code: stoppedByUser, message: 'Stopped' }
-				: error instanceof BrookError
-					? error.failure
-					: { code: 'network', message: 'Could not reach Brook' };
+				: asFailure(error);
 		} finally {
 			this.#isAnswering = false;
 			this.#answering = null;
@@ -488,10 +488,6 @@ class Conversations {
 }
 
 export const conversations = new Conversations();
-
-function isFailure(error: unknown, code: string): boolean {
-	return error instanceof BrookError && error.failure.code === code;
-}
 
 const noAnswer: BrookFailure = { code: 'no_answer', message: 'The answer never came' };
 

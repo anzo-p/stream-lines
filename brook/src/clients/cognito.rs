@@ -63,18 +63,14 @@ impl UserDirectory {
 pub(crate) mod tests {
     use std::collections::HashMap;
 
-    use aws_smithy_runtime_api::client::{
-        http::{HttpConnector, HttpConnectorFuture},
-        orchestrator::{HttpRequest, HttpResponse},
-    };
     use serde_json::{Value, json};
 
-    use crate::clients::tests::aws_answered_by;
+    use crate::{auth::tests::user, clients::tests::aws_answered_by};
 
     use super::*;
 
     /// Cognito with these users, by their subject and email.
-    #[derive(Clone, Debug)]
+    #[derive(Clone)]
     pub(crate) struct CognitoFixture(HashMap<String, String>);
 
     impl CognitoFixture {
@@ -84,7 +80,9 @@ pub(crate) mod tests {
         }
 
         pub(crate) fn directory(&self) -> UserDirectory {
-            UserDirectory::new(&aws_answered_by(self.clone()), "eu-north-1_fixture".into())
+            let fixture = self.clone();
+            let aws = aws_answered_by(move |operation, request| fixture.reply(operation, request));
+            UserDirectory::new(&aws, "eu-north-1_fixture".into())
         }
 
         fn reply(&self, operation: &str, request: &Value) -> (u16, Value) {
@@ -107,26 +105,6 @@ pub(crate) mod tests {
                     json!({"__type": "UserNotFoundException", "message": "User does not exist."}),
                 ),
             }
-        }
-    }
-
-    impl HttpConnector for CognitoFixture {
-        fn call(&self, request: HttpRequest) -> HttpConnectorFuture {
-            let target = request.headers().get("x-amz-target").unwrap();
-            let operation = target.rsplit('.').next().unwrap();
-            let body = serde_json::from_slice(request.body().bytes().unwrap()).unwrap();
-            let (status, reply) = self.reply(operation, &body);
-            HttpConnectorFuture::ready(Ok(HttpResponse::new(
-                status.try_into().unwrap(),
-                reply.to_string().into(),
-            )))
-        }
-    }
-
-    fn user(subject: &str) -> AuthenticatedUser {
-        AuthenticatedUser {
-            issuer: "https://brook.test".into(),
-            subject: subject.into(),
         }
     }
 

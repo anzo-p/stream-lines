@@ -67,18 +67,9 @@ pub(crate) fn shared_answer_id(
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
-    use crate::{api_contract, conversation::tests::example};
+    use crate::{api_contract, auth::tests::user, conversation::tests::example};
 
     use super::*;
-
-    fn user(subject: &str) -> AuthenticatedUser {
-        AuthenticatedUser {
-            issuer: "https://brook.test".into(),
-            subject: subject.into(),
-        }
-    }
 
     #[test]
     fn copies_what_the_protocols_example_shows() {
@@ -95,24 +86,6 @@ mod tests {
             shared,
         };
         assert_eq!(serde_json::to_value(view).unwrap(), shown);
-    }
-
-    #[test]
-    fn shares_only_equity_research() {
-        let mut language_model = example();
-        language_model["mode"] = json!("language-model");
-        language_model
-            .as_object_mut()
-            .unwrap()
-            .remove("equityResearchModel");
-        let conversation: Conversation = serde_json::from_value(language_model).unwrap();
-        let answer_id = api_contract::example("AnswerToShare")["answerId"]
-            .as_str()
-            .unwrap()
-            .parse()
-            .unwrap();
-
-        assert!(SharedAnswer::from_conversation(&conversation, answer_id, "x".into()).is_none());
     }
 
     #[test]

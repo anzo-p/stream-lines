@@ -119,36 +119,18 @@ fn valid(id: ConversationId) -> Result<Uuid, AppError> {
 #[cfg(test)]
 mod tests {
     use axum::http::Method;
-    use serde_json::{Value, json};
+    use serde_json::json;
 
     use crate::{
         auth::tests::{OTHER_USER_TOKEN, REFRESHED_TOKEN, TOKEN},
         clients::dynamodb::tests::DynamoDbFixture,
-        conversation::tests::example,
-        http::tests::Brook,
+        conversation::tests::{example, with_version},
+        http::tests::{Brook, address},
     };
 
     use super::*;
 
     const LIST: &str = "/v1/conversations";
-
-    impl Brook {
-        async fn put(&self, token: &str, conversation: &Value) -> (u16, Value) {
-            let body = conversation.to_string();
-            self.call(token, Method::PUT, &address(conversation), body)
-                .await
-        }
-    }
-
-    fn address(conversation: &Value) -> String {
-        format!("{LIST}/{}", conversation["id"].as_str().unwrap())
-    }
-
-    fn with_version(version: u64) -> Value {
-        let mut conversation = example();
-        conversation["version"] = json!(version);
-        conversation
-    }
 
     #[tokio::test]
     async fn saves_lists_reads_and_deletes_a_conversation() {
