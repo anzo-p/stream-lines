@@ -5,7 +5,7 @@ export const modes: { value: Mode; label: string; placeholder: string; note: str
 	{
 		value: 'equity-research',
 		label: 'Equity research',
-		placeholder: 'Ask about the market',
+		placeholder: 'Ask about a stock',
 		note: 'Research on prices and fundamentals of top 200 companies of the S&P 500.\nAI can make mistakes, data can have errors.'
 	},
 	{
