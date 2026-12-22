@@ -95,7 +95,7 @@
 			onkeydown={onEditKeydown}
 			maxlength={maxPromptChars}
 			aria-label="Edit the question"
-			class="field-sizing-content max-h-60 min-h-12 w-full resize-none rounded-3xl bg-zinc-100 px-5 py-2.5 leading-7 outline-none dark:bg-zinc-800"
+			class="field-sizing-content max-h-60 min-h-12 w-full resize-none rounded-3xl bg-zinc-100 px-5 py-2.5 text-answer leading-6 outline-none dark:bg-zinc-800"
 		></textarea>
 		<div class="flex justify-end gap-2 text-sm">
 			<button
@@ -117,7 +117,7 @@
 {:else if message.role === 'user'}
 	<div class="group flex flex-col items-end gap-1">
 		<p
-			class="max-w-[85%] rounded-3xl bg-zinc-100 px-5 py-2.5 leading-7 whitespace-pre-wrap dark:bg-zinc-800"
+			class="max-w-[85%] rounded-3xl bg-zinc-100 px-5 py-2.5 text-answer leading-6 whitespace-pre-wrap dark:bg-zinc-800"
 		>
 			{message.text}
 		</p>
@@ -167,7 +167,7 @@
 
 		{#if message.text}
 			<div
-				class="prose max-w-none overflow-x-auto prose-zinc dark:prose-invert prose-table:my-2 prose-th:px-3 prose-td:px-3"
+				class="prose prose-sm max-w-none overflow-x-auto text-answer prose-zinc dark:prose-invert prose-table:my-2 prose-th:px-3 prose-td:px-3 [&_td_strong]:font-normal"
 			>
 				<!-- eslint-disable-next-line svelte/no-at-html-tags -- renderMarkdown keeps only formatting tags -->
 				{@html html}

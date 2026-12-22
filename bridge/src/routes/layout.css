@@ -3,6 +3,29 @@
 
 @theme {
 	--color-send: oklch(55% 0.11 163);
+	--container-sidebar: 17.5rem;
+	/* Room for tables of five or more columns on wide screens. Narrower screens never reach it. */
+	--container-thread: 52rem;
+	/* Between Tailwind's text-sm and text-base, for the questions and answers. */
+	--text-answer: 15px;
+}
+
+/* Lets the thread column move toward the middle of the screen, past the sidebar beside it. */
+@utility beside-sidebar {
+	--sidebar-beside: var(--container-sidebar);
+}
+
+/* The column of questions and answers. Beside the sidebar it sits a little left of the middle, nearer the middle of
+   the screen, but never past it. Without the sidebar it is in the middle. */
+@utility thread-column {
+	width: 100%;
+	max-width: var(--container-thread);
+	margin-right: auto;
+	margin-left: max(
+		0px,
+		(100% - var(--container-thread)) * 0.425,
+		(100% - var(--container-thread) - var(--sidebar-beside, 0px)) / 2
+	);
 }
 
 /* SvelteKit hides its screen-reader announcer with a style attribute, which the page's policy refuses. */
