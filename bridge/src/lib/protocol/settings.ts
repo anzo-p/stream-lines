@@ -3,6 +3,7 @@ import conversation from '../../../../protocol/conversations/settings.json';
 export const answerPatienceMs = patienceSeconds('brookLambda') * 1000;
 
 export const languageModelLimits = conversation.languageModelLimits;
+export const equityResearchLimits = conversation.equityResearchLimits;
 export const languageModel = conversation.languageModel;
 export const maxPromptChars = conversation.maxPromptChars;
 export const streamKeepaliveMs = conversation.streamKeepaliveSeconds * 1000;

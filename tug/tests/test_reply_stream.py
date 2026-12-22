@@ -1,3 +1,4 @@
+import json
 import unittest
 from collections.abc import Callable
 from typing import Any
@@ -10,15 +11,17 @@ from werkzeug.test import TestResponse
 
 from tug.aws.bedrock import BedrockModel, ModelUnavailable
 from tug.aws.guardrails import GuardrailUnavailable
+from tug.conversation import MAX_CHARS_WITH_PROMPT, MAX_MESSAGES_WITH_PROMPT, MAX_PROMPT_CHARS, Turn
 from tug.deadline import AnswerWorkers
 from tug.http.api import register_routes
+from tug.http.validation import MAX_BODY_BYTES
 from tug.invocation import Invocation
 from tug.model_context.publication import CatalogMismatch
 
 REPLY_STREAM = protocol_file("reply-stream.v1.schema.json")
 EQUITY_RESEARCH_AGENT_API = protocol_file("equity-research-agent-api.v1.json")
 (PATH,) = EQUITY_RESEARCH_AGENT_API["paths"]
-QUESTION = EQUITY_RESEARCH_AGENT_API["components"]["schemas"]["Question"]["examples"][0]
+QUESTION, FOLLOW_UP = EQUITY_RESEARCH_AGENT_API["components"]["schemas"]["Question"]["examples"]
 REFUSAL = f"equity-research-agent-api.v1.json#/paths/{PATH.replace('/', '~1')}/post/responses/400/content/application~1json/schema"
 
 
@@ -51,14 +54,16 @@ def post(answer: Callable[..., Any], **question: Any) -> TestResponse:
 
 
 def answer_like_the_examples(
-    prompt: str, deadline: float, invocation: Invocation, *, model: object
+    prompt: str, deadline: float, invocation: Invocation, *, model: object, turns: object
 ) -> Any:
     invocation.report_progress(PROGRESS[1]["message"])
     return "answered", {"answer": DELTA[1]["text"], "query_ids": []}
 
 
 def failing_with(failure: Exception) -> Callable[..., Any]:
-    def answer(prompt: str, deadline: float, invocation: Invocation, *, model: object) -> Any:
+    def answer(
+        prompt: str, deadline: float, invocation: Invocation, *, model: object, turns: object
+    ) -> Any:
         raise failure
 
     return answer
@@ -96,6 +101,73 @@ class ReplyStreamTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         check_fits(REFUSAL, response.get_json())
         self.assertEqual(response.get_json()["code"], "invalid_prompt")
+
+    def test_answers_with_the_turns_before_the_prompt(self) -> None:
+        received = []
+
+        def answer(prompt: str, deadline: float, invocation: Invocation, **options: Any) -> Any:
+            received.append(options["turns"])
+            return answer_like_the_examples(prompt, deadline, invocation, **options)
+
+        with self.assertLogs("tug.invocations", level="INFO"):
+            events = reply_stream_events(post(answer, **FOLLOW_UP))
+        self.assertEqual(events, [PROGRESS, DELTA, DONE])
+        self.assertEqual(received, [[Turn(**turn) for turn in FOLLOW_UP["turns"]]])
+
+    def test_takes_as_many_turns_as_the_limits_allow_and_no_more(self) -> None:
+        question = {"role": "user", "content": "q"}
+        answer = {"role": "assistant", "content": "a"}
+        most_pairs = (MAX_MESSAGES_WITH_PROMPT - 1) // 2
+        answer_to_fill = {
+            "role": "assistant",
+            "content": "a" * (MAX_CHARS_WITH_PROMPT - 1 - len("Question")),
+        }
+        for turns, status in (
+            ([], 200),
+            ([question, answer] * most_pairs, 200),
+            ([question, answer_to_fill], 200),
+            ([question, answer] * (most_pairs + 1), 400),
+            ([question, {**answer_to_fill, "content": answer_to_fill["content"] + "a"}], 400),
+            ([{**question, "content": "q" * (MAX_PROMPT_CHARS + 1)}, answer], 400),
+            ("q", 400),
+            ([question], 400),
+            ([answer, question], 400),
+            ([question, question], 400),
+            ([question, {"role": "system", "content": "a"}], 400),
+            ([question, {"role": "assistant", "content": " "}], 400),
+            ([question, {**answer, "extra": 1}], 400),
+        ):
+            with self.subTest(turns=turns), self.assertLogs("tug.invocations", level="INFO"):
+                response = post(answer_like_the_examples, turns=turns)
+                if status == 200:
+                    self.assertEqual(reply_stream_events(response), [PROGRESS, DELTA, DONE])
+                else:
+                    self.assertEqual(response.status_code, status)
+                    check_fits(REFUSAL, response.get_json())
+                    self.assertEqual(response.get_json()["code"], "invalid_prompt")
+
+    def test_the_longest_question_fits_in_one_request(self) -> None:
+        turn_count = 2 * ((MAX_MESSAGES_WITH_PROMPT - 1) // 2)
+        # Escaped in JSON as \uXXXX\uXXXX, the most bytes that one character can take.
+        text = "\U0001f600" * (MAX_CHARS_WITH_PROMPT // (turn_count + 1))
+        roles = ("user", "assistant") * (turn_count // 2)
+        body = json.dumps(
+            {"prompt": text, "turns": [{"role": role, "content": text} for role in roles]}
+        )
+        self.assertLessEqual(len(body), MAX_BODY_BYTES)
+
+        app = Flask("test-tug-longest-question")
+        model = BedrockModel("fixture")
+        register_routes(
+            app,
+            answer=answer_like_the_examples,
+            answer_workers=AnswerWorkers(max_workers=1),
+            models={"default": model},
+            question_helper=Mock(),
+        )
+        with self.assertLogs("tug.invocations", level="INFO"):
+            response = app.test_client().post(PATH, data=body, content_type="application/json")
+            self.assertEqual(reply_stream_events(response), [PROGRESS, DELTA, DONE])
 
 
 if __name__ == "__main__":

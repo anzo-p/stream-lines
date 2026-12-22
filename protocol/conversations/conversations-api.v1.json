@@ -529,11 +529,12 @@
         "additionalProperties": false
       },
       "EquityResearchQuestion": {
-        "description": "A question to the equity research agent.",
+        "description": "A question to the equity research agent, with the turns before it.",
         "type": "object",
         "properties": {
           "prompt": { "$ref": "./equity-research-agent-api.v1.json#/components/schemas/Question/properties/prompt" },
           "model": { "$ref": "./equity-research-agent-api.v1.json#/components/schemas/Question/properties/model" },
+          "turns": { "$ref": "./equity-research-agent-api.v1.json#/components/schemas/Question/properties/turns" },
           "answerIds": { "$ref": "#/components/schemas/AnswerIds" }
         },
         "required": ["prompt"],
@@ -546,6 +547,19 @@
               "conversationId": "0b9f6a52-7c1e-4d38-8a44-5e2f9d1c7b10",
               "questionId": "3c6f1a80-5b2d-4e94-8a17-d0f9e6b5c333",
               "answerId": "4d7e2b91-6a3c-4f05-9b28-c1e8f7a60d44"
+            }
+          },
+          {
+            "prompt": "And in October?",
+            "model": "nova",
+            "turns": [
+              { "role": "user", "content": "How did Apple do in November?" },
+              { "role": "assistant", "content": "Apple (AAPL) closed November at $239.58, up 4.12% from $230.10." }
+            ],
+            "answerIds": {
+              "conversationId": "0b9f6a52-7c1e-4d38-8a44-5e2f9d1c7b10",
+              "questionId": "5e8f3ca2-7b4d-4a16-9c39-e2a0f8b71e55",
+              "answerId": "6f904db3-8c5e-4b27-8d4a-f3b1a9c82f66"
             }
           }
         ]

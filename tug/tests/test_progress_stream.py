@@ -35,7 +35,9 @@ class ProgressStreamTests(unittest.TestCase):
     def test_sends_an_update_while_the_answer_is_still_being_worked_on(self) -> None:
         update_received = Event()
 
-        def answer(prompt: str, deadline: float, invocation: Invocation, *, model: object) -> Any:
+        def answer(
+            prompt: str, deadline: float, invocation: Invocation, *, model: object, turns: object
+        ) -> Any:
             invocation.report_progress("Running query 1")
             if not update_received.wait(timeout=5):
                 raise AssertionError("The update was held back until the answer was ready.")
@@ -88,6 +90,7 @@ class ProgressStreamTests(unittest.TestCase):
                 invocation: Invocation,
                 *,
                 model: object,
+                turns: object,
                 failure: Exception = error,
             ) -> Any:
                 invocation.report_progress("Asking the model")
@@ -107,7 +110,9 @@ class ProgressStreamTests(unittest.TestCase):
     def test_a_caller_that_leaves_stops_the_work(self) -> None:
         work_stopped = Event()
 
-        def answer(prompt: str, deadline: float, invocation: Invocation, *, model: object) -> Any:
+        def answer(
+            prompt: str, deadline: float, invocation: Invocation, *, model: object, turns: object
+        ) -> Any:
             invocation.report_progress("Running query 1")
             started = monotonic()
             while monotonic() - started < 5 and not invocation.stopped:
@@ -129,7 +134,9 @@ class ProgressStreamTests(unittest.TestCase):
 
         stopped_by_the_deadline = Event()
 
-        def answer(prompt: str, deadline: float, invocation: Invocation, *, model: object) -> Any:
+        def answer(
+            prompt: str, deadline: float, invocation: Invocation, *, model: object, turns: object
+        ) -> Any:
             invocation.report_progress("Running query 1")
             release.wait(timeout=5)
             if invocation.stopped:

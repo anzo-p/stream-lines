@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Turn } from '../brook/client.ts';
-import { languageModelLimits } from '../protocol/settings.ts';
+import { equityResearchLimits, languageModelLimits } from '../protocol/settings.ts';
 import type { Message } from './message-tree.ts';
 import { completedTurns, recentTurns } from './turns.ts';
 
@@ -49,7 +49,7 @@ describe('recentTurns', () => {
 			...pair('three', 'answer three')
 		];
 
-		expect(recentTurns(turns, 'four')).toEqual(turns.slice(2));
+		expect(recentTurns(turns, 'four', languageModelLimits)).toEqual(turns.slice(2));
 	});
 
 	it("leaves out the oldest turns past Brook's limit on messages, with the question", () => {
@@ -58,6 +58,19 @@ describe('recentTurns', () => {
 		);
 		const pairsThatFit = Math.floor((languageModelLimits.maxMessages - 1) / 2);
 
-		expect(recentTurns(turns.flat(), 'next')).toEqual(turns.slice(-pairsThatFit).flat());
+		expect(recentTurns(turns.flat(), 'next', languageModelLimits)).toEqual(
+			turns.slice(-pairsThatFit).flat()
+		);
+	});
+
+	it('keeps to the limits of the mode it is given', () => {
+		const turns = Array.from({ length: equityResearchLimits.maxMessages }, (_, i) =>
+			pair(`q${i}`, `a${i}`)
+		);
+		const pairsThatFit = Math.floor((equityResearchLimits.maxMessages - 1) / 2);
+
+		expect(recentTurns(turns.flat(), 'next', equityResearchLimits)).toEqual(
+			turns.slice(-pairsThatFit).flat()
+		);
 	});
 });

@@ -15,7 +15,12 @@ import {
 	type SentConversation
 } from '../brook/conversations.ts';
 import type { SharedAnswer } from '../brook/shared-answers.ts';
-import { answerPatienceMs, equityResearchModels } from '../protocol/settings.ts';
+import {
+	answerPatienceMs,
+	equityResearchLimits,
+	equityResearchModels,
+	languageModelLimits
+} from '../protocol/settings.ts';
 import {
 	deletedIds,
 	forgetStored,
@@ -236,13 +241,17 @@ class Conversations {
 			const updates =
 				conversation.mode === 'language-model'
 					? askLanguageModel(
-							[...recentTurns(history, prompt), { role: 'user', content: prompt }],
+							[
+								...recentTurns(history, prompt, languageModelLimits),
+								{ role: 'user', content: prompt }
+							],
 							answerIds,
 							token,
 							controller.signal
 						)
 					: askEquityResearchAgent(
 							prompt,
+							recentTurns(history, prompt, equityResearchLimits),
 							conversation.equityResearchModel,
 							answerIds,
 							token,

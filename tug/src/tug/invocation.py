@@ -41,6 +41,7 @@ class Invocation:
         self.started_at = monotonic()
         self.outcome: str | None = None
         self.model_id: str | None = None
+        self.earlier_turns = 0
         self.report_progress: Callable[[str], None] = lambda update: None
         self._lock = Lock()
         self._service_seconds = {
@@ -164,6 +165,7 @@ class Invocation:
                 or ("internal_error" if status_code >= 500 else "invalid_request"),
                 "http_status": status_code,
                 "model_id": self.model_id,
+                "earlier_turns": self.earlier_turns,
                 "elapsed_ms": round(1000 * (now - self.started_at)),
                 "guardrail_ms": round(1000 * seconds["guardrail"]),
                 **self._guardrail,

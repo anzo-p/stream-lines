@@ -115,6 +115,7 @@ class QuestionHelperRouteTests(unittest.TestCase):
             {"draft": "x" * (CONVERSATION["maxPromptChars"] + 1)},
             {"draft": "Apple?", "model": "nova"},
             {"draft": "Apple?", "prompt": "Apple?"},
+            {"draft": "Apple?", "turns": []},
         ):
             with self.subTest(payload=payload), self.assertLogs("tug.invocations", level="INFO"):
                 response = post(suggesting("suggested", SUGGESTIONS[0]), payload)

@@ -10,15 +10,12 @@ use crate::{
     answer_recorder::AnswerRecorder,
     app_error::AppError,
     auth::AuthenticatedUser,
-    clients::{
-        bedrock::{LanguageModel, Role, Turn},
-        dynamodb::ConversationStore,
-    },
+    clients::{bedrock::LanguageModel, dynamodb::ConversationStore},
     config::CONVERSATION_SETTINGS,
-    conversation::AnswerIds,
+    conversation::{AnswerIds, Turn},
 };
 
-use super::{error_response::HttpError, reply_stream::ReplyStream};
+use super::{error_response::HttpError, reply_stream::ReplyStream, turns::check_turns};
 
 pub(super) fn router(language_model: LanguageModel, store: Option<ConversationStore>) -> Router {
     Router::new()
@@ -42,7 +39,10 @@ async fn reply(
     let Json(request) = payload.map_err(|error| {
         HttpError::invalid_request(error, "Expected a JSON body containing messages")
     })?;
-    validate_messages(&request.messages)?;
+    check_turns(
+        &request.messages,
+        &CONVERSATION_SETTINGS.language_model_limits,
+    )?;
     let stream = language_model
         .start_stream(&user, request.messages)
         .await
@@ -51,44 +51,6 @@ async fn reply(
         .zip(request.answer_ids)
         .map(|(store, answer_ids)| AnswerRecorder::new(store, user, answer_ids));
     Ok(ReplyStream::LanguageModel(stream).respond(recorder))
-}
-
-fn validate_messages(messages: &[Turn]) -> Result<(), AppError> {
-    let turns_alternate_from_user = messages.iter().enumerate().all(|(index, message)| {
-        matches!(
-            (index % 2, &message.role),
-            (0, Role::User) | (1, Role::Assistant)
-        )
-    });
-    let ends_with_user = messages.len() % 2 == 1;
-    if !turns_alternate_from_user
-        || !ends_with_user
-        || messages
-            .iter()
-            .any(|message| message.content.trim().is_empty())
-    {
-        return Err(AppError::InvalidMessages(
-            "Provide nonempty messages that alternate between user and assistant, starting and ending with a user message",
-        ));
-    }
-    let max_question_chars = CONVERSATION_SETTINGS.max_prompt_chars;
-    if messages.iter().any(|message| {
-        matches!(message.role, Role::User) && message.content.chars().count() > max_question_chars
-    }) {
-        return Err(AppError::InvalidPrompt(max_question_chars));
-    }
-    let chars: usize = messages
-        .iter()
-        .map(|message| message.content.chars().count())
-        .sum();
-    let limits = &CONVERSATION_SETTINGS.language_model_limits;
-    if messages.len() > limits.max_messages || chars > limits.max_chars {
-        return Err(AppError::QuestionTooLong {
-            max_messages: limits.max_messages,
-            max_chars: limits.max_chars,
-        });
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -100,7 +62,13 @@ mod tests {
     fn reads_the_question_of_the_protocol() {
         let question: LanguageModelQuestion =
             serde_json::from_value(crate::api_contract::example("LanguageModelQuestion")).unwrap();
-        assert!(validate_messages(&question.messages).is_ok());
+        assert!(
+            check_turns(
+                &question.messages,
+                &CONVERSATION_SETTINGS.language_model_limits
+            )
+            .is_ok()
+        );
         assert!(question.answer_ids.is_some());
     }
 
@@ -114,7 +82,13 @@ mod tests {
             ],
         }))
         .unwrap();
-        assert!(validate_messages(&request.messages).is_ok());
+        assert!(
+            check_turns(
+                &request.messages,
+                &CONVERSATION_SETTINGS.language_model_limits
+            )
+            .is_ok()
+        );
 
         for invalid in [
             json!({"role": "system", "content": "text"}),
@@ -145,7 +119,13 @@ mod tests {
         ] {
             let request: LanguageModelQuestion =
                 serde_json::from_value(json!({"messages": messages})).unwrap();
-            assert!(validate_messages(&request.messages).is_err());
+            assert!(
+                check_turns(
+                    &request.messages,
+                    &CONVERSATION_SETTINGS.language_model_limits
+                )
+                .is_err()
+            );
         }
     }
 
@@ -175,7 +155,7 @@ mod tests {
         let answer = "a".repeat(limits.max_chars - 2 * max_question_chars);
 
         let fits = ask(vec![question.clone(), answer.clone(), question.clone()]);
-        assert!(validate_messages(&fits.messages).is_ok());
+        assert!(check_turns(&fits.messages, &CONVERSATION_SETTINGS.language_model_limits).is_ok());
 
         for (contents, code) in [
             (vec![question.clone() + "q"], "invalid_prompt"),
@@ -189,7 +169,11 @@ mod tests {
             ),
         ] {
             let request = ask(contents);
-            let error = validate_messages(&request.messages).unwrap_err();
+            let error = check_turns(
+                &request.messages,
+                &CONVERSATION_SETTINGS.language_model_limits,
+            )
+            .unwrap_err();
             assert_eq!(error.details().0, code);
         }
     }

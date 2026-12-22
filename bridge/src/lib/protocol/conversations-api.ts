@@ -710,7 +710,7 @@ export interface components {
             content: string;
         };
         /**
-         * @description A question to the equity research agent.
+         * @description A question to the equity research agent, with the turns before it.
          * @example {
          *       "prompt": "How did Apple do in November?",
          *       "model": "nova",
@@ -720,10 +720,30 @@ export interface components {
          *         "answerId": "4d7e2b91-6a3c-4f05-9b28-c1e8f7a60d44"
          *       }
          *     }
+         * @example {
+         *       "prompt": "And in October?",
+         *       "model": "nova",
+         *       "turns": [
+         *         {
+         *           "role": "user",
+         *           "content": "How did Apple do in November?"
+         *         },
+         *         {
+         *           "role": "assistant",
+         *           "content": "Apple (AAPL) closed November at $239.58, up 4.12% from $230.10."
+         *         }
+         *       ],
+         *       "answerIds": {
+         *         "conversationId": "0b9f6a52-7c1e-4d38-8a44-5e2f9d1c7b10",
+         *         "questionId": "5e8f3ca2-7b4d-4a16-9c39-e2a0f8b71e55",
+         *         "answerId": "6f904db3-8c5e-4b27-8d4a-f3b1a9c82f66"
+         *       }
+         *     }
          */
         EquityResearchQuestion: {
             prompt: components["schemas"]["prompt"];
             model?: components["schemas"]["model"];
+            turns?: components["schemas"]["turns"];
             answerIds?: components["schemas"]["AnswerIds"];
         };
         /**
@@ -822,6 +842,14 @@ export interface components {
         prompt: string;
         /** @description The model to use, as named under `equityResearchModels` in settings.json. Left out for the default. */
         model: string;
+        /** @enum {unknown} */
+        role: "user" | "assistant";
+        "schemas-Turn": {
+            role: components["schemas"]["role"];
+            content: string;
+        };
+        /** @description The questions and answers before the prompt, oldest first. User and assistant take turns, from a question to its answer. With the prompt, at most `equityResearchLimits` in settings.json. Left out for a first question. */
+        turns: components["schemas"]["schemas-Turn"][];
         /**
          * @description A question as the user has written it so far.
          * @example {

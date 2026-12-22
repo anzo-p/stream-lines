@@ -38,6 +38,12 @@ ANSWER = (
     "such as across companies or periods. Use no HTML, SVG or images."
 )
 
+EARLIER_TURNS = (
+    "The question follows earlier turns of this conversation. Take what it leaves out from them, "
+    "such as the companies, the dates and the metrics. Query the tables again for the data that "
+    "the answer needs."
+)
+
 MARKDOWN_ONLY = (
     "Your answer contains HTML, SVG or an image. Rewrite the same answer in Markdown only: "
     "use Markdown tables in place of HTML tables, and leave out HTML, SVG and images."

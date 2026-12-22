@@ -4,6 +4,10 @@
     "maxMessages": 40,
     "maxChars": 24000
   },
+  "equityResearchLimits": {
+    "maxMessages": 21,
+    "maxChars": 24000
+  },
   "languageModel": {
     "modelId": "eu.amazon.nova-2-lite-v1:0",
     "maxTokens": 1024,

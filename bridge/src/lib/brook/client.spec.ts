@@ -101,7 +101,7 @@ describe('askEquityResearchAgent', () => {
 		const chart = { event: 'chart', data: { rows: [[1, 2]] } };
 		brookReplies(200, serverSent(progress, chart, delta, example('done')));
 		expect(
-			await collect(askEquityResearchAgent('Why?', undefined, answerIds, 't', signal))
+			await collect(askEquityResearchAgent('Why?', [], undefined, answerIds, 't', signal))
 		).toEqual([
 			{ kind: 'progress', message: progress.data.message },
 			{ kind: 'text', text: delta.data.text }
@@ -112,7 +112,7 @@ describe('askEquityResearchAgent', () => {
 		const done = example('done', 'conversationVersion');
 		brookReplies(200, serverSent(done));
 		expect(
-			await collect(askEquityResearchAgent('Why?', undefined, answerIds, 't', signal))
+			await collect(askEquityResearchAgent('Why?', [], undefined, answerIds, 't', signal))
 		).toEqual([{ kind: 'saved', conversationVersion: done.data.conversationVersion }]);
 	});
 
@@ -120,7 +120,7 @@ describe('askEquityResearchAgent', () => {
 		const failure = example('error', 'code', 'message');
 		brookReplies(200, serverSent(example('progress', 'message'), failure));
 		expect(
-			await failureOf(askEquityResearchAgent('Why?', undefined, answerIds, 't', signal))
+			await failureOf(askEquityResearchAgent('Why?', [], undefined, answerIds, 't', signal))
 		).toEqual(failure.data);
 	});
 
@@ -129,25 +129,25 @@ describe('askEquityResearchAgent', () => {
 			503,
 			'{"code":"equity_research_offline","message":"The equity research agent is not running. Try again later"}'
 		);
-		expect(await failureOf(askEquityResearchAgent('Why?', 'nova', answerIds, 't', signal))).toEqual(
-			{
-				code: 'equity_research_offline',
-				message: 'The equity research agent is not running. Try again later'
-			}
-		);
+		expect(
+			await failureOf(askEquityResearchAgent('Why?', [], 'nova', answerIds, 't', signal))
+		).toEqual({
+			code: 'equity_research_offline',
+			message: 'The equity research agent is not running. Try again later'
+		});
 	});
 
 	it('names the failure when the firewall replies without JSON', async () => {
 		brookReplies(403, '<html>Forbidden</html>');
 		expect(
-			(await failureOf(askEquityResearchAgent('Why?', undefined, answerIds, 't', signal))).code
+			(await failureOf(askEquityResearchAgent('Why?', [], undefined, answerIds, 't', signal))).code
 		).toBe('forbidden');
 	});
 
 	it('refuses replies it cannot read', async () => {
 		brookReplies(200, 'event: delta\ndata: {"text":42}\n\n');
 		expect(
-			(await failureOf(askEquityResearchAgent('Why?', undefined, answerIds, 't', signal))).code
+			(await failureOf(askEquityResearchAgent('Why?', [], undefined, answerIds, 't', signal))).code
 		).toBe('invalid_reply');
 	});
 });

@@ -9,6 +9,7 @@ from typing import Any
 
 from botocore.exceptions import ClientError
 
+from ..conversation import Turn
 from ..deadline import RequestDeadlineExceeded
 from ..invocation import TokenUsage
 from .pacing import CallPacer
@@ -74,12 +75,13 @@ class Bedrock:
         tools: Sequence[dict[str, Any]],
         *,
         model: BedrockModel,
+        turns: Sequence[Turn] = (),
     ) -> "Conversation":
         pacer = None
         if model.calls_per_minute is not None:
             # Shared by every conversation with the model, because Bedrock counts them together.
             pacer = self._pacers.setdefault(model.model_id, CallPacer(model.calls_per_minute))
-        return Conversation(self._client, model, prompt, instructions, tools, pacer)
+        return Conversation(self._client, model, prompt, instructions, tools, pacer, turns)
 
 
 class Conversation:
@@ -91,6 +93,7 @@ class Conversation:
         instructions: str,
         tools: Sequence[dict[str, Any]],
         pacer: CallPacer | None,
+        turns: Sequence[Turn],
     ) -> None:
         self._client = client
         self._pacer = pacer
@@ -104,7 +107,9 @@ class Conversation:
             # Covers the tool definitions too, which Bedrock reads before the instructions.
             self._system.append({"cachePoint": {"type": "default"}})
         self._tool_config = tool_config(tools) if tools else None
-        self._messages: list[dict[str, Any]] = [{"role": "user", "content": [{"text": prompt}]}]
+        self._messages: list[dict[str, Any]] = [
+            turn.message() for turn in [*turns, Turn("user", prompt)]
+        ]
 
     def next_turn(
         self,

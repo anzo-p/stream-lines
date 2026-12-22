@@ -12,7 +12,8 @@ import {
 	askLanguageModel,
 	askEquityResearchAgent,
 	BrookError,
-	suggestQuestions
+	suggestQuestions,
+	type Turn
 } from './client.ts';
 import {
 	deleteConversation,
@@ -72,7 +73,17 @@ describe('Brook API', () => {
 		const made = describedBrook();
 		const question = [{ role: 'user' as const, content: 'What is a stock index?' }];
 		await finish(askLanguageModel(question, answerIds, 'token', signal));
-		await finish(askEquityResearchAgent('How did Apple do?', 'nova', answerIds, 'token', signal));
+		const [, followUp] = schemas.EquityResearchQuestion.examples;
+		await finish(
+			askEquityResearchAgent(
+				followUp.prompt,
+				followUp.turns as Turn[],
+				'nova',
+				answerIds,
+				'token',
+				signal
+			)
+		);
 		expect(await suggestQuestions('how is apple doing', 'token', signal)).toEqual(
 			equityResearchAgentApi.components.schemas.QuestionSuggestions.examples[0]
 		);
