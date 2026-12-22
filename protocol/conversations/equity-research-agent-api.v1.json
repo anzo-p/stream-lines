@@ -31,7 +31,7 @@
             }
           },
           "400": {
-            "description": "`invalid_prompt`: Tug could not read the prompt, its turns or the draft, so it did not start.",
+            "description": "`invalid_prompt`: Tug could not read the prompt, its turns, its actor ID or the draft, so it did not start.",
             "content": {
               "application/json": { "schema": { "$ref": "./reply-stream.v1.schema.json#/$defs/error" } }
             }
@@ -65,6 +65,11 @@
             "type": "array",
             "description": "The questions and answers before the prompt, oldest first. User and assistant take turns, from a question to its answer. With the prompt, at most `equityResearchLimits` in settings.json. Left out for a first question.",
             "items": { "$ref": "./conversations-api.v1.json#/components/schemas/Turn" }
+          },
+          "actorId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "The user, as an ID that only Brook can make. Tug uses the user's preferences under it, as `preferences` in settings.json tells, and keeps the question and the answer there for AgentCore to note more. Left out, Tug neither uses nor keeps any."
           }
         },
         "required": ["prompt"],
@@ -74,6 +79,7 @@
           {
             "prompt": "And in October?",
             "model": "nova",
+            "actorId": "9f2c4e81b7d05a63c1e8f4a29b6d03e7a5c8f1b4e2d79a06c3b5e8f1a4d7c2b9",
             "turns": [
               { "role": "user", "content": "How did Apple do in November?" },
               { "role": "assistant", "content": "Apple (AAPL) closed November at $239.58, up 4.12% from $230.10." }

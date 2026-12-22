@@ -1,6 +1,7 @@
 <script lang="ts">
 	import './layout.css';
 	import favicon from '#lib/assets/favicon.svg';
+	import ForgetPreferences from '#lib/components/ForgetPreferences.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import Sidebar from '#lib/components/Sidebar.svelte';
 	import { conversations } from '#lib/conversations/store.svelte.ts';
@@ -105,6 +106,7 @@
 							<Icon name="signOut" class="size-5" />
 						</button>
 					</div>
+					<ForgetPreferences />
 				{/snippet}
 			</Sidebar>
 		</aside>

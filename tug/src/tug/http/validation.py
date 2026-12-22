@@ -1,3 +1,5 @@
+import re
+
 from ..conversation import MAX_CHARS_WITH_PROMPT, MAX_MESSAGES_WITH_PROMPT, MAX_PROMPT_CHARS, Turn
 
 # \uXXXX\uXXXX: a character outside the Basic Multilingual Plane, escaped in JSON.
@@ -15,7 +17,9 @@ INVALID_TURNS = (
     f"{MAX_PROMPT_CHARS:,} characters. Together with the prompt, send at most "
     f"{MAX_MESSAGES_WITH_PROMPT} messages and {MAX_CHARS_WITH_PROMPT:,} characters."
 )
+INVALID_ACTOR_ID = "Send the actor ID as 64 lowercase hexadecimal digits, or leave it out."
 ROLES_IN_TURN = ("user", "assistant")
+ACTOR_ID = re.compile(r"[0-9a-f]{64}")
 
 
 def read_text(payload: object, name: str, *, beside: frozenset[str] = frozenset()) -> str | None:
@@ -26,6 +30,10 @@ def read_text(payload: object, name: str, *, beside: frozenset[str] = frozenset(
     if not isinstance(text, str) or not text.strip() or len(text) > MAX_PROMPT_CHARS:
         return None
     return text
+
+
+def is_actor_id(actor_id: object) -> bool:
+    return isinstance(actor_id, str) and ACTOR_ID.fullmatch(actor_id) is not None
 
 
 def read_turns(turns: object, prompt: str) -> list[Turn] | None:

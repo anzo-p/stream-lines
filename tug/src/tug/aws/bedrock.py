@@ -9,7 +9,7 @@ from typing import Any
 
 from botocore.exceptions import ClientError
 
-from ..conversation import Turn
+from ..conversation import Turn, messages
 from ..deadline import RequestDeadlineExceeded
 from ..invocation import TokenUsage
 from .pacing import CallPacer
@@ -76,19 +76,22 @@ class Bedrock:
         *,
         model: BedrockModel,
         turns: Sequence[Turn] = (),
-        prompt_instruction: str | None = None,
+        beside_prompt: Sequence[str] = (),
     ) -> "Conversation":
-        """A conversation that asks the prompt after the turns, with the instruction in the prompt's
-        message."""
+        """A conversation that asks the prompt after the turns, with the texts beside the prompt
+        in its message."""
         pacer = None
         if model.calls_per_minute is not None:
             # Shared by every conversation with the model, because Bedrock counts them together.
             pacer = self._pacers.setdefault(model.model_id, CallPacer(model.calls_per_minute))
-        question = Turn("user", prompt).message()
-        if prompt_instruction is not None:
-            question["content"].append({"text": prompt_instruction})
-        messages = [*(turn.message() for turn in turns), question]
-        return Conversation(self._client, model, messages, instructions, tools, pacer)
+        return Conversation(
+            self._client,
+            model,
+            messages(prompt, turns, beside_prompt),
+            instructions,
+            tools,
+            pacer,
+        )
 
 
 class Conversation:

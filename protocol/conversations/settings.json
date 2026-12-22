@@ -45,6 +45,10 @@
     "minDraftWords": 4,
     "description": "Tug suggests better wordings of a draft question with this model, one of equityResearchModels in use. Bridge offers it once the draft has minDraftWords."
   },
+  "preferences": {
+    "namespace": "/preferences/{actorId}",
+    "description": "Where AgentCore Memory keeps the preferences that it notes from each user's equity research questions and their answers. Tug uses them in later answers, and Brook forgets them when the user asks."
+  },
   "equityResearchModels": {
     "statuses": {
       "inUse": "Tug answers with it, and Bridge offers it.",

@@ -18,7 +18,15 @@ from ..deadline import (
 from ..invocation import Invocation, invocation_logger
 from ..model_context.publication import CatalogMismatch
 from ..question_helper import QuestionHelper
-from .validation import INVALID_PROMPT, INVALID_TURNS, MAX_BODY_BYTES, read_text, read_turns
+from .validation import (
+    INVALID_ACTOR_ID,
+    INVALID_PROMPT,
+    INVALID_TURNS,
+    MAX_BODY_BYTES,
+    is_actor_id,
+    read_text,
+    read_turns,
+)
 
 
 class Event(NamedTuple):
@@ -66,12 +74,15 @@ def register_routes(
             if draft is None:
                 return {"code": "invalid_prompt", "message": INVALID_PROMPT}, 400
             return suggest_questions(draft, invocation)
-        prompt = read_text(payload, "prompt", beside=frozenset({"model", "turns"}))
+        prompt = read_text(payload, "prompt", beside=frozenset({"model", "turns", "actorId"}))
         if prompt is None or not isinstance(payload, dict):
             return {"code": "invalid_prompt", "message": INVALID_PROMPT}, 400
         turns = read_turns(payload.get("turns", []), prompt)
         if turns is None:
             return {"code": "invalid_prompt", "message": INVALID_TURNS}, 400
+        actor_id = payload.get("actorId")
+        if "actorId" in payload and not is_actor_id(actor_id):
+            return {"code": "invalid_prompt", "message": INVALID_ACTOR_ID}, 400
         invocation.earlier_turns = len(turns)
         alias = payload.get("model")
         alias = "default" if alias is None else alias
@@ -83,7 +94,8 @@ def register_routes(
             events = iter([failed("unsupported_model", unsupported, 400)])
         else:
             invocation.model_id = model.model_id
-            events = answer_events(partial(answer, model=model, turns=turns), prompt, invocation)
+            answer_as_user = partial(answer, model=model, turns=turns, actor_id=actor_id)
+            events = answer_events(answer_as_user, prompt, invocation)
         return Response(
             stream(events, invocation),
             mimetype="text/event-stream",

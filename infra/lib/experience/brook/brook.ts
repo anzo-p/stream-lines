@@ -1,4 +1,5 @@
 import * as cdk from 'aws-cdk-lib';
+import * as agentcore from 'aws-cdk-lib/aws-bedrockagentcore';
 import * as cloudfront from 'aws-cdk-lib/aws-cloudfront';
 import * as origins from 'aws-cdk-lib/aws-cloudfront-origins';
 import * as cognito from 'aws-cdk-lib/aws-cognito';
@@ -30,12 +31,13 @@ function cloudfrontGuardCode(): string {
 }
 
 interface BrookProps {
+  preferences: agentcore.CfnMemory;
   tokens: TokenIssuer;
   users: cognito.IUserPool;
 }
-export function addBrook(stack: cdk.Stack, { tokens, users }: BrookProps): cloudfront.BehaviorOptions {
+export function addBrook(stack: cdk.Stack, { preferences, tokens, users }: BrookProps): cloudfront.BehaviorOptions {
   const tugSessionKey = new secretsmanager.Secret(stack, 'TugSessionKey', {
-    description: "Keys Brook's Tug session IDs: 32 bytes as hex",
+    description: "Keys Brook's Tug session and actor IDs: 32 bytes as hex. A new key loses the users' preferences",
     generateSecretString: {
       excludeCharacters: 'ghijklmnopqrstuvwxyz',
       excludePunctuation: true,
@@ -91,6 +93,7 @@ export function addBrook(stack: cdk.Stack, { tokens, users }: BrookProps): cloud
       BROOK_JWT_REQUEST_HEADER: viewerTokenHeader,
       BROOK_JWT_SCOPE: tokens.scope,
       BROOK_LISTEN_ADDR: '127.0.0.1:8080',
+      BROOK_PREFERENCES_MEMORY_ID: preferences.attrMemoryId,
       BROOK_SHARED_ANSWERS_TABLE: sharedAnswers.tableName,
       BROOK_TUG_SESSION_KEY_SECRET: tugSessionKey.secretArn,
       BROOK_USER_POOL_ID: users.userPoolId,
@@ -118,6 +121,12 @@ export function addBrook(stack: cdk.Stack, { tokens, users }: BrookProps): cloud
     new iam.PolicyStatement({
       actions: ['bedrock-agentcore:InvokeAgentRuntime'],
       resources: [tugRuntimes, tugRuntimes + '/runtime-endpoint/*']
+    })
+  );
+  brook.addToRolePolicy(
+    new iam.PolicyStatement({
+      actions: ['bedrock-agentcore:BatchDeleteMemoryRecords', 'bedrock-agentcore:ListMemoryRecords'],
+      resources: [preferences.attrMemoryArn]
     })
   );
   for (const statement of modelStatements(stack, languageModelId())) {

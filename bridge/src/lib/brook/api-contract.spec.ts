@@ -22,6 +22,7 @@ import {
 	putConversation,
 	type SentConversation
 } from './conversations.ts';
+import { deletePreferences } from './preferences.ts';
 import { getSharedAnswer, shareAnswer, stopSharingAnswer } from './shared-answers.ts';
 import { streamOf } from '../testing/stream-of.ts';
 
@@ -41,6 +42,7 @@ function describedBrook() {
 		'POST /v1/equity-research': () => new Response(answered()),
 		'POST /v1/equity-research/suggestions': () =>
 			Response.json(equityResearchAgentApi.components.schemas.QuestionSuggestions.examples[0]),
+		'DELETE /v1/equity-research/preferences': () => new Response(null, { status: 204 }),
 		'GET /v1/conversations': () => Response.json(schemas.ConversationList.examples[0]),
 		'GET /v1/conversations/{id}': () => Response.json(conversation),
 		'PUT /v1/conversations/{id}': () => Response.json(schemas.SavedVersion.examples[0]),
@@ -87,6 +89,7 @@ describe('Brook API', () => {
 		expect(await suggestQuestions('how is apple doing', 'token', signal)).toEqual(
 			equityResearchAgentApi.components.schemas.QuestionSuggestions.examples[0]
 		);
+		await deletePreferences('token', signal);
 		expect(await listConversations('token', signal)).toEqual(
 			schemas.ConversationList.examples[0].conversations
 		);

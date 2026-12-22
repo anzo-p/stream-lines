@@ -8,6 +8,7 @@ from .aws.athena import Athena
 from .aws.bedrock import Bedrock
 from .aws.code_interpreter import CodeInterpreter
 from .aws.guardrails import Guardrails
+from .aws.memory import PreferenceMemory
 from .deadline import REQUEST_TIMEOUT, AnswerWorkers
 from .http.api import register_routes
 from .model_context.catalog import load_catalog
@@ -37,13 +38,15 @@ def create_app() -> Flask:
         ),
     )
     models = bedrock_models()
-    guardrails = Guardrails(
-        boto3.client(
-            "bedrock-runtime",
-            region_name=region,
-            config=Config(connect_timeout=2, read_timeout=3, retries={"total_max_attempts": 1}),
+    quick_call = Config(connect_timeout=2, read_timeout=3, retries={"total_max_attempts": 1})
+    guardrails = Guardrails(boto3.client("bedrock-runtime", region_name=region, config=quick_call))
+    preferences_memory_id = os.environ.get("TUG_PREFERENCES_MEMORY_ID")
+    memory = None
+    if preferences_memory_id:
+        memory = PreferenceMemory(
+            boto3.client("bedrock-agentcore", region_name=region, config=quick_call),
+            preferences_memory_id,
         )
-    )
     interpreter_id = os.environ.get("TUG_CODE_INTERPRETER_ID")
     interpreter = None
     if interpreter_id:
@@ -75,6 +78,7 @@ def create_app() -> Flask:
         tables=tables,
         logger=app.logger,
         interpreter=interpreter,
+        memory=memory,
     )
 
     # Fewer than Gunicorn's request threads, so /ping is answered while Tug works.

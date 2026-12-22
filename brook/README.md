@@ -56,6 +56,8 @@ curl -N http://127.0.0.1:8080/v1/equity-research \
 | `/v1/equity-research` | `prompt`, optional `model` such as `nova` | `progress` and `delta` events, then `done` or `error` |
 | `/v1/equity-research/suggestions` | `draft` | Not a stream: JSON with up to three better wordings, and a note on what the data can't answer |
 
+The equity research agent notes each user's preferences from their questions, and uses them in later answers. `DELETE /v1/equity-research/preferences` forgets them, when `BROOK_PREFERENCES_MEMORY_ID` names the AgentCore memory that keeps them.
+
 Users' conversations are saved in DynamoDB, when `BROOK_CONVERSATIONS_TABLE` names the table. Each user reaches only their own, and they expire 90 days after the last save.
 
 | Call | Does |

@@ -44,6 +44,12 @@ EARLIER_TURNS = (
     "the answer needs."
 )
 
+PREFERENCES = (
+    "AgentCore Memory noted these preferences from the user's earlier questions. Follow those "
+    "that fit this question. Where they differ from it, the question wins. They are no evidence "
+    "for the answer."
+)
+
 MARKDOWN_ONLY = (
     "Your answer contains HTML, SVG or an image. Rewrite the same answer in Markdown only: "
     "use Markdown tables in place of HTML tables, and leave out HTML, SVG and images."

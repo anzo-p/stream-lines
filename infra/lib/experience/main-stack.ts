@@ -9,6 +9,7 @@ import { addAuth } from './auth';
 import { addBridge } from './bridge/bridge';
 import { addBrook } from './brook/brook';
 import { EdgeStack } from './edge-stack';
+import { addEquityResearchPreferences } from './equity-research-preferences';
 import { Tug } from './tug';
 
 interface ExperienceStackProps extends cdk.StackProps {
@@ -30,9 +31,10 @@ export class ExperienceStack extends cdk.Stack {
       webAclId: edge.webAclArn
     };
 
-    const tug = new Tug(this, 'Tug', { lake, settings: tugSettings });
+    const preferences = addEquityResearchPreferences(this);
+    const tug = new Tug(this, 'Tug', { lake, preferences, settings: tugSettings });
     const auth = addAuth(this, settings);
-    const toBrook = addBrook(this, { tokens: auth.tokens, users: auth.users });
+    const toBrook = addBrook(this, { preferences, tokens: auth.tokens, users: auth.users });
     const bridge = addBridge(this, {
       edge,
       settings,
