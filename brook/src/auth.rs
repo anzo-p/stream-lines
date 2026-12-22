@@ -289,6 +289,13 @@ ewIDAQAB
         with_key(ISSUER, CLIENT_ID, SCOPE)
     }
 
+    pub(crate) fn user(subject: &str) -> AuthenticatedUser {
+        AuthenticatedUser {
+            issuer: ISSUER.into(),
+            subject: subject.into(),
+        }
+    }
+
     fn with_key(issuer: &str, client_id: &str, scope: &str) -> Authorizer {
         Authorizer::with_key(PUBLIC_KEY, issuer, client_id.to_owned(), scope.to_owned()).unwrap()
     }

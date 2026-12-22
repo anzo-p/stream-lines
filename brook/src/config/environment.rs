@@ -62,13 +62,19 @@ impl Config {
             }),
             None => None,
         };
+        let conversations_table = optional_env("BROOK_CONVERSATIONS_TABLE")?;
+        let sharing = sharing()?;
+        ensure!(
+            sharing.is_none() || conversations_table.is_some(),
+            "to share answers, set BROOK_CONVERSATIONS_TABLE too"
+        );
         Ok(Self {
             listen_address,
             region,
             tokens,
             tug,
-            conversations_table: optional_env("BROOK_CONVERSATIONS_TABLE")?,
-            sharing: sharing()?,
+            conversations_table,
+            sharing,
         })
     }
 }

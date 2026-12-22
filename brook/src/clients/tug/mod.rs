@@ -209,7 +209,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::reply_stream::ReplyStreamEvent;
+    use crate::{auth::tests::user, reply_stream::ReplyStreamEvent};
 
     const OLD_ARN: &str = "arn:aws:bedrock-agentcore:eu-north-1:123456789012:runtime/tug-old";
     const NEW_ARN: &str = "arn:aws:bedrock-agentcore:eu-north-1:123456789012:runtime/tug-new";
@@ -299,10 +299,7 @@ mod tests {
             runtime,
             hmac::Key::new(hmac::HMAC_SHA256, &[1; 32]),
         );
-        let user = AuthenticatedUser {
-            issuer: "https://brook.test".into(),
-            subject: "user-1".into(),
-        };
+        let user = user("user-1");
 
         let Ok(mut stream) = agent.start(&user, "Test question", None).await else {
             panic!("the new Tug should answer");

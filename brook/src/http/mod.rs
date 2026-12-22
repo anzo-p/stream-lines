@@ -150,6 +150,16 @@ pub(crate) mod tests {
         pub(crate) async fn get(&self, token: &str, path: &str) -> (u16, Value) {
             self.call(token, Method::GET, path, "").await
         }
+
+        pub(crate) async fn put(&self, token: &str, conversation: &Value) -> (u16, Value) {
+            let body = conversation.to_string();
+            self.call(token, Method::PUT, &address(conversation), body)
+                .await
+        }
+    }
+
+    pub(crate) fn address(conversation: &Value) -> String {
+        format!("/v1/conversations/{}", conversation["id"].as_str().unwrap())
     }
 
     #[tokio::test]

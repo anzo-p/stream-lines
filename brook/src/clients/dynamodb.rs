@@ -336,10 +336,6 @@ fn failed<E: ProvideErrorMetadata>(action: &str, error: &SdkError<E>) -> StoreEr
 pub(crate) mod tests {
     use std::sync::{Arc, Mutex};
 
-    use aws_smithy_runtime_api::client::{
-        http::{HttpConnector, HttpConnectorFuture},
-        orchestrator::{HttpRequest, HttpResponse},
-    };
     use serde_json::{Value, json};
 
     use crate::clients::tests::aws_answered_by;
@@ -353,16 +349,21 @@ pub(crate) mod tests {
     type TableKey = (String, String, String);
 
     /// Keeps the items of both tables by their key, and applies the conditions that Brook sends.
-    #[derive(Clone, Debug, Default)]
+    #[derive(Clone, Default)]
     pub(crate) struct DynamoDbFixture(Arc<Mutex<HashMap<TableKey, Value>>>);
 
     impl DynamoDbFixture {
         pub(crate) fn store(&self) -> ConversationStore {
-            ConversationStore::new(&aws_answered_by(self.clone()), CONVERSATIONS.into())
+            ConversationStore::new(&self.aws(), CONVERSATIONS.into())
         }
 
         pub(crate) fn shared_answers(&self) -> SharedAnswerStore {
-            SharedAnswerStore::new(&aws_answered_by(self.clone()), SHARED_ANSWERS.into())
+            SharedAnswerStore::new(&self.aws(), SHARED_ANSWERS.into())
+        }
+
+        fn aws(&self) -> aws_config::SdkConfig {
+            let fixture = self.clone();
+            aws_answered_by(move |operation, request| fixture.reply(operation, request))
         }
 
         pub(crate) fn set_everywhere(&self, attribute: &str, value: Value) {
@@ -442,19 +443,6 @@ pub(crate) mod tests {
                 }
                 other => panic!("Brook has no permission for {other}"),
             }
-        }
-    }
-
-    impl HttpConnector for DynamoDbFixture {
-        fn call(&self, request: HttpRequest) -> HttpConnectorFuture {
-            let target = request.headers().get("x-amz-target").unwrap();
-            let operation = target.rsplit('.').next().unwrap();
-            let body = serde_json::from_slice(request.body().bytes().unwrap()).unwrap();
-            let (status, reply) = self.reply(operation, &body);
-            HttpConnectorFuture::ready(Ok(HttpResponse::new(
-                status.try_into().unwrap(),
-                reply.to_string().into(),
-            )))
         }
     }
 }
