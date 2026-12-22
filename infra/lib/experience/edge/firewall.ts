@@ -50,23 +50,14 @@ const listOfConversations: wafv2.CfnWebACL.StatementProperty = {
   andStatement: { statements: [isMethod('GET'), matches({ uriPath: {} }, 'EXACTLY', conversationsRoute)] }
 };
 
-const useOfOneConversation: wafv2.CfnWebACL.StatementProperty = {
+const useOfOne = (route: string, methods: string[]): wafv2.CfnWebACL.StatementProperty => ({
   andStatement: {
     statements: [
-      { orStatement: { statements: ['GET', 'PUT', 'DELETE'].map(isMethod) } },
-      matches({ uriPath: {} }, 'STARTS_WITH', `${conversationsRoute}/`)
+      { orStatement: { statements: methods.map(isMethod) } },
+      matches({ uriPath: {} }, 'STARTS_WITH', `${route}/`)
     ]
   }
-};
-
-const useOfOneSharedAnswer: wafv2.CfnWebACL.StatementProperty = {
-  andStatement: {
-    statements: [
-      { orStatement: { statements: ['GET', 'DELETE'].map(isMethod) } },
-      matches({ uriPath: {} }, 'STARTS_WITH', `${sharedAnswersRoute}/`)
-    ]
-  }
-};
+});
 
 const readsOfBridge = (bridgeDomainName: string): wafv2.CfnWebACL.StatementProperty => ({
   andStatement: {
@@ -132,9 +123,9 @@ export class Firewall extends Construct {
                     ...brookPublicRoutes.map(postTo),
                     ...signInRoutes.map(postTo),
                     listOfConversations,
-                    useOfOneConversation,
+                    useOfOne(conversationsRoute, ['GET', 'PUT', 'DELETE']),
                     postTo(sharedAnswersRoute),
-                    useOfOneSharedAnswer,
+                    useOfOne(sharedAnswersRoute, ['GET', 'DELETE']),
                     readsOfBridge(bridgeDomainName)
                   ]
                 }
