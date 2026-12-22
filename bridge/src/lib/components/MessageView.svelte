@@ -138,7 +138,7 @@
 		{/if}
 	</div>
 {:else}
-	<div class="group/answer space-y-3 leading-7">
+	<div class="space-y-3 leading-7">
 		{#if message.progress.length > 0}
 			{#if message.pending && !message.text}
 				<p class="flex items-center gap-2 text-sm text-zinc-500" aria-live="polite">
@@ -235,9 +235,9 @@
 				{/if}
 				{#if message.answeredAt !== null}
 					{@const answeredAt = new Date(message.answeredAt)}
-					<time class="ml-1" datetime={answeredAt.toISOString()}>
-						<span class="group-hover/answer:hidden">{timeAgo(message.answeredAt, clock.now)}</span>
-						<span class="hidden group-hover/answer:inline">
+					<time class="group/time ml-1" datetime={answeredAt.toISOString()}>
+						<span class="group-hover/time:hidden">{timeAgo(message.answeredAt, clock.now)}</span>
+						<span class="hidden group-hover/time:inline">
 							{answeredAt.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
 						</span>
 					</time>
