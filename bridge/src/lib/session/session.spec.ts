@@ -96,15 +96,10 @@ describe('refreshing', () => {
 	});
 
 	it('goes back to the page that signing in started from, before it shows anything', async () => {
-		const pending = new Map<string, string>();
 		vi.stubGlobal('location', { origin: 'https://bridge.test' });
-		vi.stubGlobal('sessionStorage', {
-			getItem: (key: string) => pending.get(key) ?? null,
-			setItem: (key: string, value: string) => void pending.set(key, value),
-			removeItem: (key: string) => void pending.delete(key)
-		});
+		vi.stubGlobal('sessionStorage', memory);
 		const startedFrom = '/shared/5e8f3ca2-7b4d-8c16-9d39-e2f0a7b61e55';
-		pending.set(
+		stored.set(
 			'bridge.pendingSignIn',
 			JSON.stringify({ verifier: 'the-verifier', state: 'the-state', startedFrom })
 		);

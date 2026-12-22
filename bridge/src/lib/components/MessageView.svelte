@@ -28,7 +28,7 @@
 		shareFrom = null
 	}: Props = $props();
 	const lastStep = $derived(message.progress.at(-1));
-	const shareable = $derived(!!shareFrom && !message.failure && message.text !== '');
+	const shareableFrom = $derived(message.failure || !message.text ? null : shareFrom);
 	let editing = $state(false);
 	let draft = $state('');
 	let sharing = $state(false);
@@ -221,7 +221,7 @@
 						<Icon name="retry" />
 					</button>
 				{/if}
-				{#if shareable}
+				{#if shareableFrom}
 					<button
 						type="button"
 						aria-label="Share"
@@ -243,11 +243,11 @@
 					</time>
 				{/if}
 			</div>
-			{#if sharing && shareFrom && shareable}
+			{#if sharing && shareableFrom}
 				<SharePanel
-					conversationId={shareFrom.conversationId}
+					conversationId={shareableFrom.conversationId}
 					answerId={message.id}
-					question={shareFrom.question}
+					question={shareableFrom.question}
 					onclose={() => (sharing = false)}
 				/>
 			{/if}

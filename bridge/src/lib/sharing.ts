@@ -7,8 +7,6 @@ import {
 } from './brook/shared-answers.ts';
 import { requireAccessToken } from './session/session.svelte.ts';
 
-export type { SharedAnswer };
-
 export async function share(
 	conversationId: string,
 	answerId: string,
