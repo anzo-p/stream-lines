@@ -8,15 +8,17 @@ use aws_sdk_dynamodb::{
     Client,
     config::timeout::TimeoutConfig,
     error::{ProvideErrorMetadata, SdkError},
-    operation::put_item::PutItemError,
+    operation::{delete_item::DeleteItemError, put_item::PutItemError},
     types::{AttributeValue, ReturnValuesOnConditionCheckFailure},
 };
+use serde::{Serialize, de::DeserializeOwned};
 use tracing::error;
 use uuid::Uuid;
 
 use crate::{
     auth::AuthenticatedUser,
     conversation::{Conversation, ConversationSummary, KEPT_AFTER_LAST_SAVE},
+    shared_answer::SharedAnswer,
 };
 
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -30,20 +32,25 @@ pub(crate) struct ConversationStore {
     table: String,
 }
 
+/// Each shared answer under its ID, with the user who shared it.
+#[derive(Clone)]
+pub(crate) struct SharedAnswerStore {
+    client: Client,
+    table: String,
+}
+
 #[derive(Debug)]
 pub(crate) enum StoreError {
     NotFound,
     Outdated,
+    NotYours,
     Failed,
 }
 
 impl ConversationStore {
     pub(crate) fn new(aws: &aws_config::SdkConfig, table: String) -> Self {
-        let config = aws_sdk_dynamodb::config::Builder::from(aws)
-            .timeout_config(TimeoutConfig::builder().operation_timeout(PATIENCE).build())
-            .build();
         Self {
-            client: Client::from_conf(config),
+            client: client(aws),
             table,
         }
     }
@@ -68,7 +75,7 @@ impl ConversationStore {
         while let Some(page) = pages.next().await {
             for item in page.map_err(|error| failed("list", &error))?.items() {
                 let expires_at = expiry(item).unwrap_or_default();
-                found.push((expires_at, read(item)?.into_summary()));
+                found.push((expires_at, read::<Conversation>(item)?.into_summary()));
             }
         }
         found.sort_by_key(|(expires_at, _)| std::cmp::Reverse(*expires_at));
@@ -104,24 +111,10 @@ impl ConversationStore {
     ) -> Result<u64, StoreError> {
         let replaced_version = conversation.version;
         conversation.version = replaced_version.saturating_add(1);
-        let content = serde_json::to_string(&conversation).map_err(|error| {
-            error!(%error, "could not encode a conversation");
-            StoreError::Failed
-        })?;
         let now = now();
         let mut item = key(user, conversation.id);
-        item.extend([
-            ("version".to_owned(), number(conversation.version)),
-            (
-                "expiresAt".to_owned(),
-                number(now + KEPT_AFTER_LAST_SAVE.as_secs()),
-            ),
-            (
-                "format".to_owned(),
-                AttributeValue::N(CONTENT_FORMAT.to_owned()),
-            ),
-            ("content".to_owned(), AttributeValue::S(content)),
-        ]);
+        item.extend(content(&conversation, now)?);
+        item.insert("version".to_owned(), number(conversation.version));
         let put = self
             .client
             .put_item()
@@ -166,6 +159,93 @@ impl ConversationStore {
     }
 }
 
+impl SharedAnswerStore {
+    pub(crate) fn new(aws: &aws_config::SdkConfig, table: String) -> Self {
+        Self {
+            client: client(aws),
+            table,
+        }
+    }
+
+    /// Shares the answer under its ID, for KEPT_AFTER_LAST_SAVE from now.
+    pub(crate) async fn put(
+        &self,
+        user: &AuthenticatedUser,
+        id: Uuid,
+        shared: &SharedAnswer,
+    ) -> Result<(), StoreError> {
+        let mut item = shared_answer_key(id);
+        item.extend(content(shared, now())?);
+        item.insert("userId".to_owned(), AttributeValue::S(user.subject.clone()));
+        let put = self
+            .client
+            .put_item()
+            .table_name(&self.table)
+            .set_item(Some(item))
+            .condition_expression(NOT_SHARED_BY_ANOTHER)
+            .expression_attribute_values(":user", AttributeValue::S(user.subject.clone()));
+        match put.send().await {
+            Ok(_) => Ok(()),
+            Err(error) => Err(match error.as_service_error() {
+                Some(PutItemError::ConditionalCheckFailedException(_)) => StoreError::NotYours,
+                _ => failed("share", &error),
+            }),
+        }
+    }
+
+    /// The subject of the user who shared it, and what they shared.
+    pub(crate) async fn get(&self, id: Uuid) -> Result<Option<(String, SharedAnswer)>, StoreError> {
+        let found = self
+            .client
+            .get_item()
+            .table_name(&self.table)
+            .consistent_read(true)
+            .set_key(Some(shared_answer_key(id)))
+            .send()
+            .await
+            .map_err(|error| failed("read a shared answer", &error))?;
+        let Some(item) = found.item.filter(|item| !has_expired(item)) else {
+            return Ok(None);
+        };
+        let sharer = item.get("userId").and_then(|user| user.as_s().ok());
+        let Some(sharer) = sharer else {
+            error!("a shared answer has no userId");
+            return Err(StoreError::Failed);
+        };
+        Ok(Some((sharer.clone(), read(&item)?)))
+    }
+
+    pub(crate) async fn delete(
+        &self,
+        user: &AuthenticatedUser,
+        id: Uuid,
+    ) -> Result<(), StoreError> {
+        let delete = self
+            .client
+            .delete_item()
+            .table_name(&self.table)
+            .set_key(Some(shared_answer_key(id)))
+            .condition_expression(NOT_SHARED_BY_ANOTHER)
+            .expression_attribute_values(":user", AttributeValue::S(user.subject.clone()));
+        match delete.send().await {
+            Ok(_) => Ok(()),
+            Err(error) => Err(match error.as_service_error() {
+                Some(DeleteItemError::ConditionalCheckFailedException(_)) => StoreError::NotYours,
+                _ => failed("stop sharing", &error),
+            }),
+        }
+    }
+}
+
+const NOT_SHARED_BY_ANOTHER: &str = "attribute_not_exists(sharedAnswerId) OR userId = :user";
+
+fn client(aws: &aws_config::SdkConfig) -> Client {
+    let config = aws_sdk_dynamodb::config::Builder::from(aws)
+        .timeout_config(TimeoutConfig::builder().operation_timeout(PATIENCE).build())
+        .build();
+    Client::from_conf(config)
+}
+
 fn key(user: &AuthenticatedUser, id: Uuid) -> Item {
     HashMap::from([
         ("userId".to_owned(), AttributeValue::S(user.subject.clone())),
@@ -174,6 +254,32 @@ fn key(user: &AuthenticatedUser, id: Uuid) -> Item {
             AttributeValue::S(id.to_string()),
         ),
     ])
+}
+
+fn shared_answer_key(id: Uuid) -> Item {
+    HashMap::from([(
+        "sharedAnswerId".to_owned(),
+        AttributeValue::S(id.to_string()),
+    )])
+}
+
+/// The attributes that keep a value as JSON, until KEPT_AFTER_LAST_SAVE from now.
+fn content(value: &impl Serialize, now: u64) -> Result<Item, StoreError> {
+    let json = serde_json::to_string(value).map_err(|error| {
+        error!(%error, "could not encode an item");
+        StoreError::Failed
+    })?;
+    Ok(HashMap::from([
+        (
+            "expiresAt".to_owned(),
+            number(now + KEPT_AFTER_LAST_SAVE.as_secs()),
+        ),
+        (
+            "format".to_owned(),
+            AttributeValue::N(CONTENT_FORMAT.to_owned()),
+        ),
+        ("content".to_owned(), AttributeValue::S(json)),
+    ]))
 }
 
 fn number(value: u64) -> AttributeValue {
@@ -196,17 +302,14 @@ fn has_expired(item: &Item) -> bool {
     expiry(item).is_none_or(|expires_at| expires_at <= now())
 }
 
-fn read(item: &Item) -> Result<Conversation, StoreError> {
+fn read<T: DeserializeOwned>(item: &Item) -> Result<T, StoreError> {
     decode(item).map_err(|error| {
-        error!(
-            error = format!("{error:#}"),
-            "could not read a saved conversation"
-        );
+        error!(error = format!("{error:#}"), "could not read a saved item");
         StoreError::Failed
     })
 }
 
-fn decode(item: &Item) -> anyhow::Result<Conversation> {
+fn decode<T: DeserializeOwned>(item: &Item) -> anyhow::Result<T> {
     let format = item.get("format").and_then(|format| format.as_n().ok());
     ensure!(
         format.is_some_and(|format| format == CONTENT_FORMAT),
@@ -224,7 +327,7 @@ fn failed<E: ProvideErrorMetadata>(action: &str, error: &SdkError<E>) -> StoreEr
         action,
         code = error.code().unwrap_or("none"),
         %error,
-        "the conversation store failed"
+        "DynamoDB failed"
     );
     StoreError::Failed
 }
@@ -233,38 +336,33 @@ fn failed<E: ProvideErrorMetadata>(action: &str, error: &SdkError<E>) -> StoreEr
 pub(crate) mod tests {
     use std::sync::{Arc, Mutex};
 
-    use aws_config::{BehaviorVersion, Region, SdkConfig};
-    use aws_sdk_dynamodb::config::{Credentials, SharedCredentialsProvider};
     use aws_smithy_runtime_api::client::{
-        http::{HttpConnector, HttpConnectorFuture, SharedHttpConnector, http_client_fn},
+        http::{HttpConnector, HttpConnectorFuture},
         orchestrator::{HttpRequest, HttpResponse},
     };
     use serde_json::{Value, json};
 
+    use crate::clients::tests::aws_answered_by;
+
     use super::*;
 
-    /// Keeps items by their key, and applies the conditions that Brook sends.
+    const CONVERSATIONS: &str = "conversations";
+    const SHARED_ANSWERS: &str = "shared-answers";
+
+    /// The table, and the item's partition key and sort key in it.
+    type TableKey = (String, String, String);
+
+    /// Keeps the items of both tables by their key, and applies the conditions that Brook sends.
     #[derive(Clone, Debug, Default)]
-    pub(crate) struct DynamoDbFixture(Arc<Mutex<HashMap<(String, String), Value>>>);
+    pub(crate) struct DynamoDbFixture(Arc<Mutex<HashMap<TableKey, Value>>>);
 
     impl DynamoDbFixture {
         pub(crate) fn store(&self) -> ConversationStore {
-            let connector = self.clone();
-            let aws = SdkConfig::builder()
-                .behavior_version(BehaviorVersion::latest())
-                .region(Region::new("eu-north-1"))
-                .credentials_provider(SharedCredentialsProvider::new(Credentials::new(
-                    "fixture-key",
-                    "fixture-secret",
-                    None,
-                    None,
-                    "test",
-                )))
-                .http_client(http_client_fn(move |_, _| {
-                    SharedHttpConnector::new(connector.clone())
-                }))
-                .build();
-            ConversationStore::new(&aws, "conversations".into())
+            ConversationStore::new(&aws_answered_by(self.clone()), CONVERSATIONS.into())
+        }
+
+        pub(crate) fn shared_answers(&self) -> SharedAnswerStore {
+            SharedAnswerStore::new(&aws_answered_by(self.clone()), SHARED_ANSWERS.into())
         }
 
         pub(crate) fn set_everywhere(&self, attribute: &str, value: Value) {
@@ -275,28 +373,60 @@ pub(crate) mod tests {
 
         fn reply(&self, operation: &str, request: &Value) -> (u16, Value) {
             let mut items = self.0.lock().unwrap();
+            let table = request["TableName"].as_str().unwrap();
             let key = |item: &Value| {
                 let part = |name: &str| item[name]["S"].as_str().unwrap().to_owned();
-                (part("userId"), part("conversationId"))
+                match table {
+                    CONVERSATIONS => (table.into(), part("userId"), part("conversationId")),
+                    SHARED_ANSWERS => (table.into(), part("sharedAnswerId"), String::new()),
+                    other => panic!("Brook has no table {other}"),
+                }
             };
             let values = &request["ExpressionAttributeValues"];
             let number =
                 |value: &Value| -> u64 { value["N"].as_str().unwrap_or("0").parse().unwrap() };
             let live = |item: &Value| number(&item["expiresAt"]) > number(&values[":now"]);
+            let allowed = |existing: Option<&Value>| match request["ConditionExpression"].as_str() {
+                None => true,
+                Some("attribute_not_exists(conversationId) OR expiresAt <= :now") => {
+                    !existing.is_some_and(live)
+                }
+                Some("#version = :replaced AND expiresAt > :now") => {
+                    existing.is_some_and(|old| live(old) && old["version"] == values[":replaced"])
+                }
+                Some(NOT_SHARED_BY_ANOTHER) => {
+                    existing.is_none_or(|old| old["userId"] == values[":user"])
+                }
+                Some(other) => panic!("the fixture knows no condition {other}"),
+            };
+            let refusal = |existing: Option<&Value>| {
+                let mut refusal = json!({
+                    "__type": "com.amazonaws.dynamodb.v20120810#ConditionalCheckFailedException",
+                    "message": "The conditional request failed",
+                });
+                if let Some(old) = existing {
+                    refusal["Item"] = old.clone();
+                }
+                (400, refusal)
+            };
             match operation {
                 "GetItem" => {
                     let found = items.get(&key(&request["Key"]));
                     (200, found.map_or(json!({}), |item| json!({"Item": item})))
                 }
                 "DeleteItem" => {
-                    items.remove(&key(&request["Key"]));
+                    let key = key(&request["Key"]);
+                    if !allowed(items.get(&key)) {
+                        return refusal(items.get(&key));
+                    }
+                    items.remove(&key);
                     (200, json!({}))
                 }
                 "Query" => {
                     let user = values[":user"]["S"].as_str().unwrap();
                     let found: Vec<_> = items
                         .iter()
-                        .filter(|((owner, _), item)| owner == user && live(item))
+                        .filter(|((of, owner, _), item)| of == table && owner == user && live(item))
                         .map(|(_, item)| item)
                         .collect();
                     (200, json!({"Items": found, "Count": found.len()}))
@@ -304,21 +434,8 @@ pub(crate) mod tests {
                 "PutItem" => {
                     let item = &request["Item"];
                     let existing = items.get(&key(item));
-                    let allowed = match values.get(":replaced") {
-                        None => !existing.is_some_and(live),
-                        Some(replaced) => {
-                            existing.is_some_and(|old| live(old) && old["version"] == *replaced)
-                        }
-                    };
-                    if !allowed {
-                        let mut refusal = json!({
-                            "__type": "com.amazonaws.dynamodb.v20120810#ConditionalCheckFailedException",
-                            "message": "The conditional request failed",
-                        });
-                        if let Some(old) = existing {
-                            refusal["Item"] = old.clone();
-                        }
-                        return (400, refusal);
+                    if !allowed(existing) {
+                        return refusal(existing);
                     }
                     items.insert(key(item), item.clone());
                     (200, json!({}))

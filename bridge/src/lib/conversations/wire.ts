@@ -3,7 +3,7 @@ import type { Conversation } from './store.svelte.ts';
 import { withoutPending, type Message } from './message-tree.ts';
 
 export function toSent(conversation: Conversation): SentConversation {
-	const { id, version, title, mode, equityResearchModel } = conversation;
+	const { id, version, title, mode, equityResearchModel, sharedBy } = conversation;
 	const { messages, shownMessageId } = withoutPending(conversation);
 	return {
 		id,
@@ -11,6 +11,7 @@ export function toSent(conversation: Conversation): SentConversation {
 		title,
 		mode,
 		...(equityResearchModel ? { equityResearchModel } : {}),
+		...(sharedBy ? { sharedBy } : {}),
 		updatedAt: new Date(conversation.updatedAt).toISOString(),
 		shownMessageId,
 		messages: messages.map(({ id, parentId, role, text, progress, failure, answeredAt }) => ({
@@ -26,20 +27,31 @@ export function toSent(conversation: Conversation): SentConversation {
 }
 
 export function messagesIn(sent: SentConversation): Message[] {
-	return sent.messages.map((message) => ({
+	return sent.messages.map(messageIn);
+}
+
+export function messageIn(message: SentConversation['messages'][number]): Message {
+	return {
 		...message,
 		progress: message.progress ?? [],
 		failure: message.failure ?? null,
 		pending: false,
 		answeredAt: message.answeredAt ? Date.parse(message.answeredAt) : null
-	}));
+	};
 }
 
-export function notLoaded({ id, title, mode, updatedAt }: ConversationSummary): Conversation {
+export function notLoaded({
+	id,
+	title,
+	mode,
+	sharedBy,
+	updatedAt
+}: ConversationSummary): Conversation {
 	return {
 		id,
 		title,
 		mode,
+		sharedBy,
 		messages: [],
 		shownMessageId: '',
 		updatedAt: Date.parse(updatedAt),

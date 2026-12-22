@@ -4,6 +4,7 @@ mod error_response;
 mod guards;
 mod language_model;
 mod reply_stream;
+mod shared_answers;
 
 use std::{future::Future, io, sync::Arc};
 
@@ -11,6 +12,7 @@ use axum::{Router, extract::DefaultBodyLimit, http::StatusCode, middleware, rout
 use tokio::net::TcpListener;
 
 pub(crate) use guards::ConversationAccess;
+pub(crate) use shared_answers::Sharing;
 
 use crate::{
     clients::{bedrock::LanguageModel, dynamodb::ConversationStore, tug::EquityResearchAgent},
@@ -22,12 +24,19 @@ pub(crate) async fn serve(
     language_model: LanguageModel,
     equity_research_agent: Option<EquityResearchAgent>,
     conversations: Option<ConversationStore>,
+    sharing: Option<Sharing>,
     access: ConversationAccess,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> io::Result<()> {
     axum::serve(
         listener,
-        router(language_model, equity_research_agent, conversations, access),
+        router(
+            language_model,
+            equity_research_agent,
+            conversations,
+            sharing,
+            access,
+        ),
     )
     .with_graceful_shutdown(shutdown)
     .await
@@ -37,6 +46,7 @@ fn router(
     language_model: LanguageModel,
     equity_research_agent: Option<EquityResearchAgent>,
     conversations: Option<ConversationStore>,
+    sharing: Option<Sharing>,
     access: ConversationAccess,
 ) -> Router {
     let api = language_model::router(language_model, conversations.clone())
@@ -45,6 +55,7 @@ fn router(
             conversations.clone(),
         ))
         .merge(conversations::router(conversations))
+        .merge(shared_answers::router(sharing))
         .route_layer(middleware::from_fn_with_state(
             Arc::new(access),
             guards::require_conversation_access,
@@ -54,4 +65,115 @@ fn router(
     ))
     .route("/healthz", get(|| async { StatusCode::NO_CONTENT }))
     .layer(middleware::from_fn(guards::add_security_headers))
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use axum::{
+        body::Body,
+        http::{Method, Request, header},
+    };
+    use serde_json::Value;
+    use tower::ServiceExt;
+
+    use crate::{
+        api_contract::{check_reply, conversations_api},
+        auth::tests::{TOKEN, fixed_key},
+        clients::dynamodb::tests::DynamoDbFixture,
+        conversation::tests::example,
+    };
+
+    use super::{guards::tests::language_model, shared_answers::tests::sharing, *};
+
+    /// Brook as Bridge calls it. It fails if a reply is not one that the conversations API describes.
+    pub(crate) struct Brook(Router);
+
+    impl Brook {
+        pub(crate) fn with(conversations: Option<ConversationStore>) -> Self {
+            Self::serving(conversations, None)
+        }
+
+        pub(crate) fn serving(
+            conversations: Option<ConversationStore>,
+            sharing: Option<Sharing>,
+        ) -> Self {
+            let access = ConversationAccess {
+                authorizer: fixed_key(),
+                token_header: header::AUTHORIZATION,
+            };
+            Self(router(
+                language_model(),
+                None,
+                conversations,
+                sharing,
+                access,
+            ))
+        }
+
+        pub(crate) async fn call(
+            &self,
+            token: &str,
+            method: Method,
+            path: &str,
+            body: impl Into<Body>,
+        ) -> (u16, Value) {
+            let request = Request::builder()
+                .method(&method)
+                .uri(path)
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(body.into())
+                .unwrap();
+            self.reply(method, path, request).await
+        }
+
+        pub(crate) async fn call_without_token(&self, method: Method, path: &str) -> (u16, Value) {
+            let request = Request::builder()
+                .method(&method)
+                .uri(path)
+                .body(Body::empty())
+                .unwrap();
+            self.reply(method, path, request).await
+        }
+
+        async fn reply(&self, method: Method, path: &str, request: Request<Body>) -> (u16, Value) {
+            let response = self.0.clone().oneshot(request).await.unwrap();
+            let status = response.status().as_u16();
+            let body = axum::body::to_bytes(response.into_body(), 1 << 20)
+                .await
+                .unwrap();
+            let body = std::str::from_utf8(&body).unwrap();
+            check_reply(method.as_str(), path, status, body);
+            (status, serde_json::from_str(body).unwrap_or(Value::Null))
+        }
+
+        pub(crate) async fn get(&self, token: &str, path: &str) -> (u16, Value) {
+            self.call(token, Method::GET, path, "").await
+        }
+    }
+
+    #[tokio::test]
+    async fn serves_every_call_that_the_protocol_describes_and_only_with_a_token() {
+        let table = DynamoDbFixture::default();
+        let brook = Brook::serving(Some(table.store()), Some(sharing(&table)));
+        let api = conversations_api();
+        let mut calls = 0;
+        for (path, operations) in api["paths"].as_object().unwrap() {
+            let path = path.replace("{id}", example()["id"].as_str().unwrap());
+            for name in operations.as_object().unwrap().keys() {
+                if name == "parameters" {
+                    continue;
+                }
+                let method = Method::from_bytes(name.to_uppercase().as_bytes()).unwrap();
+                let (status, reply) = brook.call(TOKEN, method.clone(), &path, "{}").await;
+                // Without a route, axum refuses with an empty reply.
+                let answered_by_brook = status < 300 || reply["code"].is_string();
+                assert!(answered_by_brook, "{name} {path}: {status}");
+                let (status, _) = brook.call_without_token(method, &path).await;
+                assert_eq!(status, 401, "{name} {path}");
+                calls += 1;
+            }
+        }
+        assert_eq!(calls, 10);
+    }
 }

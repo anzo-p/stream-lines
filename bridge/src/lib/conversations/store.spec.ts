@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import conversationsApi from '../../../../protocol/conversations/conversations-api.v1.json';
 import { askLanguageModel, type Turn, type ReplyUpdate, type AnswerIds } from '../brook/client.ts';
 import { putConversation, type SentConversation } from '../brook/conversations.ts';
+import type { SharedAnswer } from '../brook/shared-answers.ts';
 import { answerPatienceMs } from '../protocol/settings.ts';
 import type { Conversation } from './store.svelte.ts';
 import { messagesIn, toSent } from './wire.ts';
@@ -22,7 +23,8 @@ vi.mock('../brook/client.ts', async (original) => ({
 	...(await original<typeof import('../brook/client.ts')>()),
 	askLanguageModel: vi.fn((turns: Turn[]) => [
 		{ kind: 'text', text: `answer to ${turns.at(-1)?.content}` }
-	])
+	]),
+	askEquityResearchAgent: vi.fn((prompt: string) => [{ kind: 'text', text: `answer to ${prompt}` }])
 }));
 
 const brook = vi.hoisted(() => ({
@@ -286,28 +288,30 @@ describe('answers that Brook saves', () => {
 });
 
 describe('syncing', () => {
-	it('sends and reads the example of the protocol unchanged', () => {
-		const example = conversationsApi.components.schemas.Conversation
-			.examples[0] as SentConversation;
-		const { updatedAt, ...rest } = example;
+	it('sends and reads the examples of the protocol unchanged', () => {
+		const examples = conversationsApi.components.schemas.Conversation
+			.examples as SentConversation[];
+		for (const example of examples) {
+			const { updatedAt, ...rest } = example;
 
-		const sent = toSent({
-			...rest,
-			messages: messagesIn(example),
-			updatedAt: Date.parse(updatedAt),
-			needsLoading: false,
-			needsSaving: false
-		});
+			const sent = toSent({
+				...rest,
+				messages: messagesIn(example),
+				updatedAt: Date.parse(updatedAt),
+				needsLoading: false,
+				needsSaving: false
+			});
 
-		const sameTime = (time: string) => new Date(time).toISOString();
-		expect(sent).toEqual({
-			...example,
-			updatedAt: sameTime(updatedAt),
-			messages: example.messages.map(({ answeredAt, ...message }) => ({
-				...message,
-				...(answeredAt ? { answeredAt: sameTime(answeredAt) } : {})
-			}))
-		});
+			const sameTime = (time: string) => new Date(time).toISOString();
+			expect(sent).toEqual({
+				...example,
+				updatedAt: sameTime(updatedAt),
+				messages: example.messages.map(({ answeredAt, ...message }) => ({
+					...message,
+					...(answeredAt ? { answeredAt: sameTime(answeredAt) } : {})
+				}))
+			});
+		}
 	});
 
 	it('shows a conversation in another browser, and loads it when opened', async () => {
@@ -442,5 +446,67 @@ describe('syncing', () => {
 		await vi.waitFor(() => expect(conversations.syncProblem).toContain('“one” is too long'));
 		await sync();
 		expect(conversations.all).toHaveLength(1);
+	});
+});
+
+describe('answers that others share', () => {
+	const schemas = conversationsApi.components.schemas;
+	const shared = schemas.SharedAnswer.examples[0] as SharedAnswer;
+	const [friendsCopy] = schemas.Conversation.examples.slice(1) as SentConversation[];
+
+	it('keeps one copy, marked with who shared it, until the user asks in it', async () => {
+		const { conversations, sync } = await browser().open();
+
+		conversations.receive(shared);
+		conversations.receive(shared);
+		await sync();
+
+		expect(conversations.all).toHaveLength(1);
+		const sameTime = (time: string) => new Date(time).toISOString();
+		expect(kept.get(shared.id)).toEqual({
+			...friendsCopy,
+			updatedAt: expect.any(String) as string,
+			messages: friendsCopy.messages.map(({ answeredAt, ...message }) => ({
+				...message,
+				...(answeredAt ? { answeredAt: sameTime(answeredAt) } : {})
+			}))
+		});
+
+		conversations.open(shared.id);
+		await conversations.send('And in December?');
+		await sync();
+
+		expect(conversations.active?.sharedBy).toBeUndefined();
+		expect(kept.get(shared.id)?.sharedBy).toBeUndefined();
+		expect(shown(kept.get(shared.id))?.slice(2)).toEqual([
+			'And in December?',
+			'answer to And in December?'
+		]);
+	});
+
+	it('drops a model that Bridge does not offer', async () => {
+		const { conversations } = await browser().open();
+
+		conversations.receive({ ...shared, equityResearchModel: 'opus' });
+
+		expect(conversations.all[0].equityResearchModel).toBeUndefined();
+	});
+
+	it('shows the mark in other browsers, and takes it away there once the user asks', async () => {
+		const [a, b] = [browser(), browser()];
+		const first = await a.open();
+		first.conversations.receive(shared);
+		await first.sync();
+
+		const second = await b.open();
+		await second.sync();
+		expect(second.conversations.all[0].sharedBy).toBe(shared.sharedBy);
+
+		first.conversations.open(shared.id);
+		await first.conversations.retry(first.conversations.active!.messages[1]);
+		await first.sync();
+		await second.sync();
+
+		expect(second.conversations.all[0].sharedBy).toBeUndefined();
 	});
 });

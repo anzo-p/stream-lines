@@ -67,6 +67,14 @@ Users' conversations are saved in DynamoDB, when `BROOK_CONVERSATIONS_TABLE` nam
 
 With `answerIds` in the body of a question, Brook adds the answer to a saved conversation before it sends `done`, even if the caller has left.
 
+A user can share a finished answer of equity research, with its question, when `BROOK_SHARED_ANSWERS_TABLE` names a second table and `BROOK_USER_POOL_ID` the Cognito user pool, where Brook looks up the sharer's email. Any signed-in user with the ID can read it, until the sharer stops sharing it, or 90 days after the last share.
+
+| Call | Does |
+|---|---|
+| `POST /v1/shared-answers` | Shares an answer of a saved conversation. The same answer always gets the same ID |
+| `GET /v1/shared-answers/<id>` | Reads one |
+| `DELETE /v1/shared-answers/<id>` | Stops sharing one. Only the user who shared it can |
+
 Every call, with what it takes and returns, is in [conversations-api.v1.json](../protocol/conversations/conversations-api.v1.json), in the OpenAPI format. The tests of Brook, Bridge and the CloudFront guard check them against it.
 
 The language model, the longest prompt and the longest conversation with the language model are in [settings.json](../protocol/conversations/settings.json), which Bridge, Brook and Tug all read. Bridge leaves out a conversation's oldest turns to fit.

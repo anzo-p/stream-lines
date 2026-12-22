@@ -1,0 +1,302 @@
+use axum::{
+    Extension, Json, Router,
+    extract::{
+        Path, State,
+        rejection::{JsonRejection, PathRejection},
+    },
+    http::StatusCode,
+    routing::{get, post},
+};
+use serde::Deserialize;
+use uuid::Uuid;
+
+use crate::{
+    app_error::AppError,
+    auth::AuthenticatedUser,
+    clients::{
+        cognito::UserDirectory,
+        dynamodb::{ConversationStore, SharedAnswerStore},
+    },
+    shared_answer::{SharedAnswer, SharedAnswerView, shared_answer_id},
+};
+
+use super::error_response::HttpError;
+
+/// Where a shared answer comes from, where it is kept, and who shares it.
+#[derive(Clone)]
+pub(crate) struct Sharing {
+    pub(crate) conversations: ConversationStore,
+    pub(crate) shared_answers: SharedAnswerStore,
+    pub(crate) users: UserDirectory,
+}
+
+pub(super) fn router(sharing: Option<Sharing>) -> Router {
+    Router::new()
+        .route("/v1/shared-answers", post(share))
+        .route("/v1/shared-answers/{id}", get(read).delete(stop))
+        .with_state(sharing)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct AnswerToShare {
+    conversation_id: Uuid,
+    answer_id: Uuid,
+}
+
+type SharingState = State<Option<Sharing>>;
+type User = Extension<AuthenticatedUser>;
+type SharedAnswerId = Result<Path<Uuid>, PathRejection>;
+
+async fn share(
+    State(sharing): SharingState,
+    Extension(user): User,
+    payload: Result<Json<AnswerToShare>, JsonRejection>,
+) -> Result<Json<SharedAnswerView>, HttpError> {
+    let sharing = configured(sharing)?;
+    let Json(wanted) = payload.map_err(|rejection| {
+        HttpError::invalid_request(
+            rejection,
+            "Expected a JSON body with conversationId and answerId",
+        )
+    })?;
+    let conversation = sharing
+        .conversations
+        .get(&user, wanted.conversation_id)
+        .await
+        .map_err(AppError::from)?;
+    let shared_by = sharing.users.email(&user).await.map_err(AppError::from)?;
+    let shared = SharedAnswer::from_conversation(&conversation, wanted.answer_id, shared_by)
+        .ok_or(AppError::NotShareable)?;
+    let id = shared_answer_id(&user, wanted.conversation_id, wanted.answer_id);
+    sharing
+        .shared_answers
+        .put(&user, id, &shared)
+        .await
+        .map_err(AppError::from)?;
+    Ok(Json(SharedAnswerView {
+        id,
+        shared_by_you: true,
+        shared,
+    }))
+}
+
+async fn read(
+    State(sharing): SharingState,
+    Extension(user): User,
+    id: SharedAnswerId,
+) -> Result<Json<SharedAnswerView>, HttpError> {
+    let sharing = configured(sharing)?;
+    let id = valid(id)?;
+    let (sharer, shared) = sharing
+        .shared_answers
+        .get(id)
+        .await
+        .map_err(AppError::from)?
+        .ok_or(AppError::SharedAnswerNotFound)?;
+    Ok(Json(SharedAnswerView {
+        id,
+        shared_by_you: sharer == user.subject,
+        shared,
+    }))
+}
+
+async fn stop(
+    State(sharing): SharingState,
+    Extension(user): User,
+    id: SharedAnswerId,
+) -> Result<StatusCode, HttpError> {
+    configured(sharing)?
+        .shared_answers
+        .delete(&user, valid(id)?)
+        .await
+        .map_err(AppError::from)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+fn configured(sharing: Option<Sharing>) -> Result<Sharing, AppError> {
+    sharing.ok_or(AppError::SharingNotConfigured)
+}
+
+fn valid(id: SharedAnswerId) -> Result<Uuid, AppError> {
+    id.map(|Path(id)| id)
+        .map_err(|_| AppError::InvalidRequest("The shared answer ID must be a UUID"))
+}
+
+#[cfg(test)]
+pub(super) mod tests {
+    use axum::http::Method;
+    use serde_json::{Value, json};
+
+    use crate::{
+        api_contract,
+        auth::tests::{OTHER_USER_TOKEN, TOKEN},
+        clients::{cognito::tests::CognitoFixture, dynamodb::tests::DynamoDbFixture},
+        conversation::tests::example,
+        http::tests::Brook,
+    };
+
+    use super::*;
+
+    const SHARE: &str = "/v1/shared-answers";
+    const SHARER: &str = "sharer@example.com";
+    const FRIEND: &str = "friend@example.com";
+
+    pub(crate) fn sharing(table: &DynamoDbFixture) -> Sharing {
+        let users = CognitoFixture::with_users([
+            ("test-subject", SHARER),
+            ("another-test-subject", FRIEND),
+        ]);
+        Sharing {
+            conversations: table.store(),
+            shared_answers: table.shared_answers(),
+            users: users.directory(),
+        }
+    }
+
+    impl Brook {
+        fn sharing_with(table: &DynamoDbFixture) -> Self {
+            Self::serving(Some(table.store()), Some(sharing(table)))
+        }
+
+        async fn save(&self, token: &str, conversation: &Value) {
+            let path = format!("/v1/conversations/{}", conversation["id"].as_str().unwrap());
+            let saved = self
+                .call(token, Method::PUT, &path, conversation.to_string())
+                .await;
+            assert_eq!(saved.0, 200);
+        }
+
+        async fn share(&self, token: &str, answer_id: &Value) -> (u16, Value) {
+            let wanted = json!({"conversationId": example()["id"], "answerId": answer_id});
+            self.call(token, Method::POST, SHARE, wanted.to_string())
+                .await
+        }
+    }
+
+    /// The protocol's example, as Bridge first saves it.
+    fn unsaved() -> Value {
+        let mut conversation = example();
+        conversation["version"] = json!(0);
+        conversation
+    }
+
+    fn path_of(shared: &Value) -> String {
+        format!("{SHARE}/{}", shared["id"].as_str().unwrap())
+    }
+
+    fn answer_id() -> Value {
+        api_contract::example("AnswerToShare")["answerId"].clone()
+    }
+
+    #[tokio::test]
+    async fn shares_a_finished_answer_that_any_signed_in_user_can_read() {
+        let brook = Brook::sharing_with(&DynamoDbFixture::default());
+        brook.save(TOKEN, &unsaved()).await;
+
+        let (status, shared) = brook.share(TOKEN, &answer_id()).await;
+        let mut expected = api_contract::example("SharedAnswer");
+        expected["id"] = shared["id"].clone();
+        expected["sharedBy"] = json!(SHARER);
+        expected["sharedByYou"] = json!(true);
+        assert_eq!((status, &shared), (200, &expected));
+
+        expected["sharedByYou"] = json!(false);
+        assert_eq!(
+            brook.get(OTHER_USER_TOKEN, &path_of(&shared)).await,
+            (200, expected)
+        );
+        assert_eq!(brook.share(TOKEN, &answer_id()).await.1["id"], shared["id"]);
+
+        brook.save(OTHER_USER_TOKEN, &unsaved()).await;
+        let (_, same_answer_of_another) = brook.share(OTHER_USER_TOKEN, &answer_id()).await;
+        assert_eq!(same_answer_of_another["sharedBy"], FRIEND);
+        assert_ne!(same_answer_of_another["id"], shared["id"]);
+    }
+
+    #[tokio::test]
+    async fn refuses_what_is_not_a_finished_answer_of_equity_research() {
+        let brook = Brook::sharing_with(&DynamoDbFixture::default());
+        brook.save(TOKEN, &unsaved()).await;
+        let messages = example()["messages"].clone();
+        let (failed, question) = (&messages[1]["id"], &messages[0]["id"]);
+        let unknown = json!("9f9f9f9f-0000-4000-8000-000000000000");
+
+        for not_an_answer in [failed, question, &unknown] {
+            let (status, reply) = brook.share(TOKEN, not_an_answer).await;
+            assert_eq!(
+                (status, reply["code"].as_str()),
+                (400, Some("not_shareable"))
+            );
+        }
+        let (status, reply) = brook.share(OTHER_USER_TOKEN, &answer_id()).await;
+        assert_eq!(
+            (status, reply["code"].as_str()),
+            (404, Some("conversation_not_found"))
+        );
+
+        let mut language_model = unsaved();
+        language_model["mode"] = json!("language-model");
+        language_model["version"] = json!(1);
+        brook.save(TOKEN, &language_model).await;
+        let (status, reply) = brook.share(TOKEN, &answer_id()).await;
+        assert_eq!(
+            (status, reply["code"].as_str()),
+            (400, Some("not_shareable"))
+        );
+    }
+
+    #[tokio::test]
+    async fn lets_only_the_user_who_shared_it_stop_sharing_it() {
+        let brook = Brook::sharing_with(&DynamoDbFixture::default());
+        brook.save(TOKEN, &unsaved()).await;
+        let (_, shared) = brook.share(TOKEN, &answer_id()).await;
+        let path = path_of(&shared);
+
+        let (status, reply) = brook
+            .call(OTHER_USER_TOKEN, Method::DELETE, &path, "")
+            .await;
+        assert_eq!(
+            (status, reply["code"].as_str()),
+            (403, Some("not_shared_by_you"))
+        );
+        assert_eq!(brook.get(OTHER_USER_TOKEN, &path).await.0, 200);
+
+        for _ in 0..2 {
+            let stopped = brook.call(TOKEN, Method::DELETE, &path, "").await;
+            assert_eq!(stopped.0, 204);
+        }
+        let (status, reply) = brook.get(OTHER_USER_TOKEN, &path).await;
+        assert_eq!(
+            (status, reply["code"].as_str()),
+            (404, Some("shared_answer_not_found"))
+        );
+
+        assert_eq!(brook.share(TOKEN, &answer_id()).await.1["id"], shared["id"]);
+        assert_eq!(brook.get(OTHER_USER_TOKEN, &path).await.0, 200);
+    }
+
+    #[tokio::test]
+    async fn hides_expired_shared_answers_that_dynamodb_still_has() {
+        let table = DynamoDbFixture::default();
+        let brook = Brook::sharing_with(&table);
+        brook.save(TOKEN, &unsaved()).await;
+        let (_, shared) = brook.share(TOKEN, &answer_id()).await;
+        table.set_everywhere("expiresAt", json!({"N": "1"}));
+
+        assert_eq!(brook.get(OTHER_USER_TOKEN, &path_of(&shared)).await.0, 404);
+    }
+
+    #[tokio::test]
+    async fn needs_its_table_and_cognito() {
+        let table = DynamoDbFixture::default();
+        let without_sharing = Brook::serving(Some(table.store()), None);
+        without_sharing.save(TOKEN, &unsaved()).await;
+
+        let (status, reply) = without_sharing.share(TOKEN, &answer_id()).await;
+        assert_eq!(
+            (status, reply["code"].as_str()),
+            (503, Some("sharing_not_configured"))
+        );
+    }
+}

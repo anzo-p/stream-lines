@@ -95,6 +95,40 @@ describe('refreshing', () => {
 		expect(session).toMatchObject({ signedIn: true, resuming: false });
 	});
 
+	it('goes back to the page that signing in started from, before it shows anything', async () => {
+		const pending = new Map<string, string>();
+		vi.stubGlobal('location', { origin: 'https://bridge.test' });
+		vi.stubGlobal('sessionStorage', {
+			getItem: (key: string) => pending.get(key) ?? null,
+			setItem: (key: string, value: string) => void pending.set(key, value),
+			removeItem: (key: string) => void pending.delete(key)
+		});
+		const startedFrom = '/shared/5e8f3ca2-7b4d-8c16-9d39-e2f0a7b61e55';
+		pending.set(
+			'bridge.pendingSignIn',
+			JSON.stringify({ verifier: 'the-verifier', state: 'the-state', startedFrom })
+		);
+		tokenResponses.push(
+			Response.json({
+				access_token: 'new-access',
+				id_token: tokenWith({ email: 'you@example.com' }),
+				refresh_token: 'new-refresh',
+				expires_in: 900
+			})
+		);
+		const { resumeSession, session } = await freshModule();
+		const wentBack: { path: string; resuming: boolean }[] = [];
+
+		await resumeSession(new URLSearchParams({ code: 'the-code', state: 'the-state' }), (path) => {
+			wentBack.push({ path, resuming: session.resuming });
+			return Promise.resolve();
+		});
+
+		expect(wentBack).toEqual([{ path: startedFrom, resuming: true }]);
+		expect(session).toMatchObject({ signedIn: true, resuming: false });
+		expect(tokenRequests()[0][1]?.body).toContain('code_verifier=the-verifier');
+	});
+
 	it('asks nothing without a refresh token', async () => {
 		const { freshAccessToken } = await freshModule();
 

@@ -308,6 +308,157 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/shared-answers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Share an answer
+         * @description Copies a finished answer of equity research, and its question, from one of the caller's saved conversations. Sharing the same answer again gives the same ID, and keeps it shared for another 90 days.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description The SHA-256 of the body, as hex. CloudFront needs it to sign the call, and refuses a call without it. */
+                    "x-amz-content-sha256": components["parameters"]["BodyHash"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AnswerToShare"];
+                };
+            };
+            responses: {
+                /** @description Shared. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SharedAnswer"];
+                    };
+                };
+                /** @description `not_shareable`: the answer failed, has not finished, is not in the conversation, or is not of equity research. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["error"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description `conversation_not_found`: never saved, deleted or expired. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["error"];
+                    };
+                };
+                default: components["responses"]["Refused"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/shared-answers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** Read a shared answer */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The shared answer. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SharedAnswer"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description `shared_answer_not_found`: never shared, no longer shared, or expired. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["error"];
+                    };
+                };
+                default: components["responses"]["Refused"];
+            };
+        };
+        put?: never;
+        post?: never;
+        /**
+         * Stop sharing an answer
+         * @description Copies that others already keep stay theirs.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description No longer shared, or it never was. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description `not_shared_by_you`: only the user who shared it can stop sharing it. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["error"];
+                    };
+                };
+                default: components["responses"]["Refused"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -358,6 +509,34 @@ export interface components {
          *         }
          *       ]
          *     }
+         * @example {
+         *       "id": "5e8f3ca2-7b4d-8c16-9d39-e2f0a7b61e55",
+         *       "version": 1,
+         *       "title": "How did Apple do in November?",
+         *       "mode": "equity-research",
+         *       "equityResearchModel": "nova",
+         *       "sharedBy": "friend@example.com",
+         *       "updatedAt": "2026-12-21T09:15:00Z",
+         *       "shownMessageId": "4d7e2b91-6a3c-4f05-9b28-c1e8f7a60d44",
+         *       "messages": [
+         *         {
+         *           "id": "3c6f1a80-5b2d-4e94-8a17-d0f9e6b5c333",
+         *           "parentId": null,
+         *           "role": "user",
+         *           "text": "How did Apple do in November?"
+         *         },
+         *         {
+         *           "id": "4d7e2b91-6a3c-4f05-9b28-c1e8f7a60d44",
+         *           "parentId": "3c6f1a80-5b2d-4e94-8a17-d0f9e6b5c333",
+         *           "role": "assistant",
+         *           "text": "Apple's shares rose **4.2%** in November 2026.",
+         *           "progress": [
+         *             "Running query 1"
+         *           ],
+         *           "answeredAt": "2026-12-20T12:30:00Z"
+         *         }
+         *       ]
+         *     }
          */
         Conversation: {
             /**
@@ -372,6 +551,8 @@ export interface components {
             mode: "language-model" | "equity-research";
             /** @description The model chosen for equity research questions. */
             equityResearchModel?: components["schemas"]["model"];
+            /** @description Who shared the answer that this conversation is a copy of, until the user asks anything in it. */
+            sharedBy?: components["schemas"]["SharedAnswer"]["sharedBy"];
             /** Format: date-time */
             updatedAt: string;
             /**
@@ -409,6 +590,14 @@ export interface components {
          * @example {
          *       "conversations": [
          *         {
+         *           "id": "5e8f3ca2-7b4d-8c16-9d39-e2f0a7b61e55",
+         *           "version": 1,
+         *           "title": "How did Apple do in November?",
+         *           "mode": "equity-research",
+         *           "sharedBy": "friend@example.com",
+         *           "updatedAt": "2026-12-21T09:15:00Z"
+         *         },
+         *         {
          *           "id": "0b9f6a52-7c1e-4d38-8a44-5e2f9d1c7b10",
          *           "version": 2,
          *           "title": "How did Apple do in October?",
@@ -427,6 +616,7 @@ export interface components {
             version: components["schemas"]["Conversation"]["version"];
             title: components["schemas"]["Conversation"]["title"];
             mode: components["schemas"]["Conversation"]["mode"];
+            sharedBy?: components["schemas"]["Conversation"]["sharedBy"];
             updatedAt: components["schemas"]["Conversation"]["updatedAt"];
         };
         /**
@@ -437,6 +627,62 @@ export interface components {
          */
         SavedVersion: {
             version: components["schemas"]["Conversation"]["version"];
+        };
+        /**
+         * @description An answer in one of the caller's saved conversations.
+         * @example {
+         *       "conversationId": "0b9f6a52-7c1e-4d38-8a44-5e2f9d1c7b10",
+         *       "answerId": "4d7e2b91-6a3c-4f05-9b28-c1e8f7a60d44"
+         *     }
+         */
+        AnswerToShare: {
+            conversationId: components["schemas"]["Conversation"]["id"];
+            answerId: components["schemas"]["Message"]["id"];
+        };
+        /**
+         * @description A question and its answer, copied from a saved conversation of the user who shared them. Any signed-in user with its ID can read it, until the user who shared it stops sharing it, or 90 days after the last share.
+         * @example {
+         *       "id": "5e8f3ca2-7b4d-8c16-9d39-e2f0a7b61e55",
+         *       "sharedBy": "friend@example.com",
+         *       "sharedByYou": false,
+         *       "mode": "equity-research",
+         *       "equityResearchModel": "nova",
+         *       "question": {
+         *         "id": "3c6f1a80-5b2d-4e94-8a17-d0f9e6b5c333",
+         *         "parentId": null,
+         *         "role": "user",
+         *         "text": "How did Apple do in November?"
+         *       },
+         *       "answer": {
+         *         "id": "4d7e2b91-6a3c-4f05-9b28-c1e8f7a60d44",
+         *         "parentId": "3c6f1a80-5b2d-4e94-8a17-d0f9e6b5c333",
+         *         "role": "assistant",
+         *         "text": "Apple's shares rose **4.2%** in November 2026.",
+         *         "progress": [
+         *           "Running query 1"
+         *         ],
+         *         "answeredAt": "2026-12-20T12:30:00Z"
+         *       }
+         *     }
+         */
+        SharedAnswer: {
+            /**
+             * Format: uuid
+             * @description The same for the same answer of the same user. It is part of the link, and Bridge gives it to the copy that a user keeps.
+             */
+            id: string;
+            /**
+             * Format: email
+             * @description The email of the user who shared it.
+             */
+            sharedBy: string;
+            sharedByYou: boolean;
+            mode: components["schemas"]["Conversation"]["mode"];
+            equityResearchModel?: components["schemas"]["model"];
+            /** @description A first question, without a parent. */
+            question: components["schemas"]["Message"];
+            /** @description A finished answer to the question. */
+            answer: components["schemas"]["Message"];
         };
         /**
          * @description A question to the language model, with the turns before it.

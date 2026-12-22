@@ -4,6 +4,7 @@ import {
 	pkceChallengeOf,
 	configIn,
 	logoutUrl,
+	pendingIn,
 	tokensIn,
 	uncheckedClaimsOf
 } from './sign-in.ts';
@@ -50,6 +51,24 @@ describe('signing in', () => {
 		expect(configIn(config)).toEqual(config);
 		expect(configIn({ ...config, signInUrl: 'http://sign-in.test' })).toBeNull();
 		expect(configIn({ signInUrl: config.signInUrl })).toBeNull();
+	});
+
+	it('goes back after signing in only to a page of this site', () => {
+		const pending = (startedFrom: unknown) =>
+			pendingIn(JSON.stringify({ verifier: 'v', state: 's', startedFrom }))?.startedFrom;
+
+		expect(pending('/shared/5e8f3ca2-7b4d-8c16-9d39-e2f0a7b61e55')).toBe(
+			'/shared/5e8f3ca2-7b4d-8c16-9d39-e2f0a7b61e55'
+		);
+		for (const elsewhere of [
+			'//elsewhere.test',
+			'/\\elsewhere.test',
+			'https://elsewhere.test',
+			7
+		]) {
+			expect(pending(elsewhere)).toBe('/');
+		}
+		expect(pendingIn(JSON.stringify({ verifier: 'v' }))).toBeNull();
 	});
 
 	it('reads the tokens and the claims', () => {

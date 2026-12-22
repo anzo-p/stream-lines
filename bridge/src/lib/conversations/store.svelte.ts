@@ -12,7 +12,8 @@ import {
 	type ConversationSummary,
 	type SentConversation
 } from '../brook/conversations.ts';
-import { answerPatienceMs } from '../protocol/settings.ts';
+import type { SharedAnswer } from '../brook/shared-answers.ts';
+import { answerPatienceMs, equityResearchModels } from '../protocol/settings.ts';
 import {
 	deletedIds,
 	forgetStored,
@@ -23,7 +24,7 @@ import {
 	storeOwner
 } from './storage.ts';
 import { completedTurns, recentTurns } from './turns.ts';
-import { messagesIn, notLoaded, toSent } from './wire.ts';
+import { messageIn, messagesIn, notLoaded, toSent } from './wire.ts';
 import {
 	branchesOf,
 	endAnswer,
@@ -50,6 +51,7 @@ export type Conversation = {
 	title: string;
 	mode: Mode;
 	equityResearchModel?: string;
+	sharedBy?: string;
 	messages: Message[];
 	shownMessageId: string;
 	updatedAt: number;
@@ -161,6 +163,26 @@ class Conversations {
 		if (question) await this.edit(question, question.text);
 	}
 
+	/** Keeps a copy of an answer that someone shared, as this user's own conversation. */
+	receive(shared: SharedAnswer) {
+		if (this.all.some(({ id }) => id === shared.id)) return;
+		const [question, answer] = [shared.question, shared.answer].map(messageIn);
+		this.all.unshift({
+			id: shared.id,
+			title: titleOf(question.text),
+			mode: shared.mode,
+			equityResearchModel: inUse(shared.equityResearchModel),
+			sharedBy: shared.sharedBy,
+			messages: [question, answer],
+			shownMessageId: answer.id,
+			updatedAt: Date.now(),
+			version: 0,
+			needsLoading: false,
+			needsSaving: true
+		});
+		this.#changed(this.all[0]);
+	}
+
 	showBranch(question: Message, branchIndex: number) {
 		const conversation = this.active;
 		if (this.busy || !conversation) return;
@@ -197,6 +219,7 @@ class Conversations {
 		this.#answering = controller;
 		this.#isAnswering = true;
 		conversation.updatedAt = Date.now();
+		conversation.sharedBy = undefined;
 		this.#changed(conversation);
 		const answerIds = {
 			conversationId: conversation.id,
@@ -411,6 +434,7 @@ class Conversations {
 			conversation.needsLoading = true;
 			conversation.title = summary.title;
 			conversation.updatedAt = Date.parse(summary.updatedAt);
+			if (!summary.sharedBy) conversation.sharedBy = undefined;
 		}
 		const newHere = atBrook.filter(
 			({ id }) => !kept.some((conversation) => conversation.id === id)
@@ -446,10 +470,9 @@ class Conversations {
 	}
 
 	#create(prompt: string): Conversation {
-		const title = prompt.length > titleLength ? prompt.slice(0, titleLength - 1) + '…' : prompt;
 		this.all.unshift({
 			id: crypto.randomUUID(),
-			title,
+			title: titleOf(prompt),
 			mode: this.newMode,
 			equityResearchModel: this.newEquityResearchModel,
 			messages: [],
@@ -472,6 +495,14 @@ function isFailure(error: unknown, code: string): boolean {
 
 const noAnswer: BrookFailure = { code: 'no_answer', message: 'The answer never came' };
 
+const titleOf = (prompt: string) =>
+	prompt.length > titleLength ? prompt.slice(0, titleLength - 1) + '…' : prompt;
+
+const inUse = (equityResearchModel: string | undefined) =>
+	equityResearchModels.inUse.some(({ alias }) => alias === equityResearchModel)
+		? equityResearchModel
+		: undefined;
+
 const unansweredIn = ({ messages, shownMessageId }: Conversation) =>
 	unansweredQuestion(messages, shownMessageId);
 
@@ -489,10 +520,12 @@ export function takeFromBrook(conversation: Conversation, newer: SentConversatio
 		if (answered) {
 			conversation.shownMessageId = newestEndAfter(conversation.messages, answered).id;
 		}
+		if (!newer.sharedBy) conversation.sharedBy = undefined;
 	} else {
 		conversation.messages = messagesIn(newer);
 		conversation.shownMessageId = newer.shownMessageId;
 		conversation.equityResearchModel = newer.equityResearchModel;
+		conversation.sharedBy = newer.sharedBy;
 		conversation.updatedAt = Date.parse(newer.updatedAt);
 	}
 	conversation.version = newer.version;

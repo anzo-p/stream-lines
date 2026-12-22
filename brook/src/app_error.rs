@@ -2,7 +2,9 @@ use std::borrow::Cow;
 
 use crate::{
     auth::AuthError,
-    clients::{bedrock::ConverseStreamError, dynamodb::StoreError, tug::TugError},
+    clients::{
+        bedrock::ConverseStreamError, cognito::DirectoryError, dynamodb::StoreError, tug::TugError,
+    },
 };
 
 #[derive(Clone)]
@@ -19,6 +21,10 @@ pub(crate) enum AppError {
     ConversationNotFound,
     ConversationOutdated,
     ConversationsNotConfigured,
+    NotShareable,
+    SharedAnswerNotFound,
+    NotSharedByYou,
+    SharingNotConfigured,
     Unauthorized,
     InsufficientScope(String),
     Busy(&'static str),
@@ -75,6 +81,19 @@ impl AppError {
                 "conversations_not_configured",
                 "Conversations are not saved here",
             ),
+            Self::NotShareable => (
+                "not_shareable",
+                "Only a finished answer of equity research can be shared",
+            ),
+            Self::SharedAnswerNotFound => (
+                "shared_answer_not_found",
+                "This answer is not shared now. Sharing may have stopped, or expired",
+            ),
+            Self::NotSharedByYou => (
+                "not_shared_by_you",
+                "Only the user who shared the answer can stop sharing it",
+            ),
+            Self::SharingNotConfigured => ("sharing_not_configured", "Answers are not shared here"),
             Self::Unauthorized => ("unauthorized", "Missing or invalid bearer token"),
             Self::InsufficientScope(scope) => {
                 return (
@@ -159,8 +178,15 @@ impl From<StoreError> for AppError {
         match error {
             StoreError::NotFound => Self::ConversationNotFound,
             StoreError::Outdated => Self::ConversationOutdated,
+            StoreError::NotYours => Self::NotSharedByYou,
             StoreError::Failed => Self::UpstreamError("Could not reach the saved conversations"),
         }
+    }
+}
+
+impl From<DirectoryError> for AppError {
+    fn from(_: DirectoryError) -> Self {
+        Self::UpstreamError("Could not look up the user who shares the answer")
     }
 }
 

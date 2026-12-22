@@ -36,15 +36,19 @@ impl From<AppError> for HttpError {
             | AppError::InvalidPrompt(_)
             | AppError::QuestionTooLong { .. }
             | AppError::InvalidConversation(_)
+            | AppError::NotShareable
             | AppError::UnsupportedEquityResearchModel => StatusCode::BAD_REQUEST,
             AppError::ConversationTooLong(_) => StatusCode::PAYLOAD_TOO_LARGE,
-            AppError::ConversationNotFound => StatusCode::NOT_FOUND,
+            AppError::ConversationNotFound | AppError::SharedAnswerNotFound => {
+                StatusCode::NOT_FOUND
+            }
             AppError::ConversationOutdated => StatusCode::CONFLICT,
             AppError::Unauthorized => StatusCode::UNAUTHORIZED,
-            AppError::InsufficientScope(_) => StatusCode::FORBIDDEN,
+            AppError::InsufficientScope(_) | AppError::NotSharedByYou => StatusCode::FORBIDDEN,
             AppError::Busy(_)
             | AppError::EquityResearchNotConfigured
             | AppError::ConversationsNotConfigured
+            | AppError::SharingNotConfigured
             | AppError::EquityResearchOffline
             | AppError::EquityResearchModelUnavailable => StatusCode::SERVICE_UNAVAILABLE,
             AppError::EncodeError => StatusCode::INTERNAL_SERVER_ERROR,

@@ -21,11 +21,13 @@ import {
 	putConversation,
 	type SentConversation
 } from './conversations.ts';
+import { getSharedAnswer, shareAnswer, stopSharingAnswer } from './shared-answers.ts';
 import { streamOf } from '../testing/stream-of.ts';
 
 const schemas = conversationsApi.components.schemas;
 const conversation = schemas.Conversation.examples[0] as SentConversation;
 const [answerIds] = schemas.AnswerIds.examples;
+const [sharedAnswer] = schemas.SharedAnswer.examples;
 const signal = new AbortController().signal;
 
 const done = replyStream.examples.find(({ event }) => event === 'done')!;
@@ -41,7 +43,10 @@ function describedBrook() {
 		'GET /v1/conversations': () => Response.json(schemas.ConversationList.examples[0]),
 		'GET /v1/conversations/{id}': () => Response.json(conversation),
 		'PUT /v1/conversations/{id}': () => Response.json(schemas.SavedVersion.examples[0]),
-		'DELETE /v1/conversations/{id}': () => new Response(null, { status: 204 })
+		'DELETE /v1/conversations/{id}': () => new Response(null, { status: 204 }),
+		'POST /v1/shared-answers': () => Response.json({ ...sharedAnswer, sharedByYou: true }),
+		'GET /v1/shared-answers/{id}': () => Response.json(sharedAnswer),
+		'DELETE /v1/shared-answers/{id}': () => new Response(null, { status: 204 })
 	};
 	const made: string[] = [];
 	vi.stubGlobal(
@@ -79,6 +84,10 @@ describe('Brook API', () => {
 			schemas.SavedVersion.examples[0].version
 		);
 		await deleteConversation(conversation.id, 'token', signal);
+		const [answerToShare] = schemas.AnswerToShare.examples;
+		expect(await shareAnswer(answerToShare, 'token', signal)).toMatchObject({ sharedByYou: true });
+		expect(await getSharedAnswer(sharedAnswer.id, 'token', signal)).toEqual(sharedAnswer);
+		await stopSharingAnswer(sharedAnswer.id, 'token', signal);
 
 		expect(made.sort()).toEqual([...describedCalls].sort());
 	});
