@@ -18,7 +18,12 @@ from .deadline import RequestStopped, require_time_remaining
 from .invocation import Invocation
 from .markup import has_markup, without_markup
 from .model_context.context import equity_research_context
-from .model_context.instructions import FINAL_ANSWER, MARKDOWN_ONLY, PYTHON_AFTER_SQL_LIMIT
+from .model_context.instructions import (
+    EARLIER_TURNS,
+    FINAL_ANSWER,
+    MARKDOWN_ONLY,
+    PYTHON_AFTER_SQL_LIMIT,
+)
 from .model_context.partitions import Partitions
 from .model_context.publication import published_partitions
 from .model_context.sql.guard import MAX_RESULT_ROWS
@@ -429,10 +434,15 @@ class EquityResearchWorkflow:
             max_rows=MAX_SHOWN_ROWS,
             max_query_attempts=self.max_query_attempts,
             max_python_sessions=self.max_python_sessions,
-            follows_earlier_turns=bool(turns),
         )
         conversation = self.bedrock.start_conversation(
-            prompt, instructions, self.tools, model=model, turns=turns
+            prompt,
+            instructions,
+            self.tools,
+            model=model,
+            turns=turns,
+            # With the prompt, so that every question shares the instructions that Bedrock caches.
+            prompt_instruction=EARLIER_TURNS if turns else None,
         )
         return conversation, published
 

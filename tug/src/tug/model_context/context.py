@@ -22,7 +22,6 @@ def equity_research_context(
     max_rows: int,
     max_query_attempts: int,
     max_python_sessions: int | None = None,
-    follows_earlier_turns: bool = False,
     today: date | None = None,
 ) -> str:
     today = today or datetime.now(timezone.utc).date()
@@ -47,8 +46,6 @@ def equity_research_context(
     ]
     if examples:
         sections.extend([f"# Example queries\n\n{instructions.EXAMPLES}", *examples])
-    if follows_earlier_turns:
-        sections.append(f"# Earlier turns\n\n{instructions.EARLIER_TURNS}")
     sections.append(f"# Answering\n\n{instructions.ANSWER}")
     return "\n\n".join(sections)
 

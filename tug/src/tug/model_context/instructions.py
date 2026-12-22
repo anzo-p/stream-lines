@@ -39,7 +39,7 @@ ANSWER = (
 )
 
 EARLIER_TURNS = (
-    "The question follows earlier turns of this conversation. Take what it leaves out from them, "
+    "This question follows earlier turns of this conversation. Take what it leaves out from them, "
     "such as the companies, the dates and the metrics. Query the tables again for the data that "
     "the answer needs."
 )
