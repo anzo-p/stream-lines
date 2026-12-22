@@ -45,8 +45,9 @@ export function addAuth(
   });
 
   const codeEmail = users.node.defaultChild as cognito.CfnUserPool;
-  codeEmail.emailAuthenticationSubject = `Your code to ${settings.bridgeDomainName}`;
-  codeEmail.emailAuthenticationMessage = "Fill {####} as your 'Verification code' and enter.";
+  codeEmail.emailAuthenticationSubject = `Sign-in code for ${settings.bridgeDomainName}`;
+  codeEmail.emailAuthenticationMessage =
+    "Your sign-in code is {####}. Type it in the Verification code box. If you didn't try to sign in, you can ignore this email.";
 
   const conversations = new cognito.ResourceServerScope({
     scopeName: 'conversations',
