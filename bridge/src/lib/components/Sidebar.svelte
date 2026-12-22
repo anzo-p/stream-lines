@@ -16,7 +16,7 @@
 			href={resolve('/conversations/[id]', { id: conversation.id })}
 			onclick={onpick}
 			aria-current={conversation.id === conversations.activeId ? 'page' : undefined}
-			class="block w-full truncate rounded-lg px-3 py-2 pr-8 text-left text-sm hover:bg-zinc-200 aria-[current=page]:bg-zinc-200 aria-[current=page]:shadow-[inset_3px_0_0_var(--color-gold)] dark:hover:bg-zinc-800 dark:aria-[current=page]:bg-zinc-800"
+			class="block w-full truncate rounded-lg px-3 py-2 pr-8 text-left text-sm group-hover:bg-zinc-200 aria-[current=page]:bg-zinc-200 aria-[current=page]:shadow-[inset_3px_0_0_var(--color-gold)] dark:group-hover:bg-zinc-800 dark:aria-[current=page]:bg-zinc-800"
 		>
 			{conversation.title}
 			{#if conversation.sharedBy}
