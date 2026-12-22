@@ -2,6 +2,7 @@ import * as wafv2 from 'aws-cdk-lib/aws-wafv2';
 import { Construct } from 'constructs';
 
 const conversationsRoute = '/v1/conversations';
+const preferencesRoute = '/v1/equity-research/preferences';
 const sharedAnswersRoute = '/v1/shared-answers';
 export const brookPublicRoutes = ['/v1/language-model', '/v1/equity-research', '/v1/equity-research/suggestions'];
 export const signInRoutes = ['/oauth2/token', '/oauth2/revoke'];
@@ -38,9 +39,10 @@ const toConversationsOrSharedAnswers: wafv2.CfnWebACL.StatementProperty = {
 const toSignIn = matches({ uriPath: {} }, 'STARTS_WITH', '/oauth2/');
 const toBrookOrSignIn: wafv2.CfnWebACL.StatementProperty = { orStatement: { statements: [toBrook, toSignIn] } };
 
-const postTo = (route: string): wafv2.CfnWebACL.StatementProperty => ({
-  andStatement: { statements: [isMethod('POST'), matches({ uriPath: {} }, 'EXACTLY', route)] }
+const callTo = (method: string, route: string): wafv2.CfnWebACL.StatementProperty => ({
+  andStatement: { statements: [isMethod(method), matches({ uriPath: {} }, 'EXACTLY', route)] }
 });
+const postTo = (route: string) => callTo('POST', route);
 
 const toModelsOrSignIn: wafv2.CfnWebACL.StatementProperty = {
   andStatement: { statements: [toBrookOrSignIn, { notStatement: { statement: toConversationsOrSharedAnswers } }] }
@@ -121,6 +123,7 @@ export class Firewall extends Construct {
                 orStatement: {
                   statements: [
                     ...brookPublicRoutes.map(postTo),
+                    callTo('DELETE', preferencesRoute),
                     ...signInRoutes.map(postTo),
                     listOfConversations,
                     useOfOne(conversationsRoute, ['GET', 'PUT', 'DELETE']),

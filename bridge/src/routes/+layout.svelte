@@ -89,10 +89,11 @@
 		>
 			<Sidebar onpick={() => (sidebarOpen = false)}>
 				{#snippet account()}
-					<div class="flex items-center gap-2 px-3 py-1 text-sm">
+					<div class="flex flex-wrap items-center gap-2 px-3 py-1 text-sm">
 						<span class="min-w-0 flex-1 truncate text-zinc-500" title={session.email}>
 							{session.email || 'Signed in'}
 						</span>
+						<ForgetPreferences />
 						<button
 							type="button"
 							aria-label="Sign out"
@@ -106,7 +107,6 @@
 							<Icon name="signOut" class="size-5" />
 						</button>
 					</div>
-					<ForgetPreferences />
 				{/snippet}
 			</Sidebar>
 		</aside>
