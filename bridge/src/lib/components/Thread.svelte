@@ -39,7 +39,7 @@
 	}}
 	class="flex-1 overflow-y-auto"
 >
-	<div class="mx-auto max-w-3xl space-y-8 px-4 py-8">
+	<div class="thread-column space-y-8 px-4 py-8">
 		{#if conversation.sharedBy}
 			<p class="text-center text-sm text-zinc-500">Shared with you by {conversation.sharedBy}</p>
 		{/if}

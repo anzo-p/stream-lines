@@ -1,8 +1,38 @@
 @import 'tailwindcss';
 @plugin '@tailwindcss/typography';
 
+/* The theme named on the html element, not the device's setting, decides. */
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+
 @theme {
-	--color-send: oklch(55% 0.11 163);
+	/* Old gold and greenback, as they show on the dark theme. The light theme has its own. */
+	--color-gold: oklch(76.7% 0.139 91);
+	--color-greenback: #85a86f;
+	/* A deeper greenback, under a white arrow on either theme. */
+	--color-send: #4f6b45;
+	--container-sidebar: 17.5rem;
+	/* Room for tables of five or more columns on wide screens. Narrower screens never reach it. */
+	--container-thread: 52rem;
+	/* Between Tailwind's text-sm and text-base, for the questions and answers. */
+	--text-answer: 15px;
+}
+
+/* Lets the thread column move toward the middle of the screen, past the sidebar beside it. */
+@utility beside-sidebar {
+	--sidebar-beside: var(--container-sidebar);
+}
+
+/* The column of questions and answers. Beside the sidebar it sits a little left of the middle, nearer the middle of
+   the screen, but never past it. Without the sidebar it is in the middle. */
+@utility thread-column {
+	width: 100%;
+	max-width: var(--container-thread);
+	margin-right: auto;
+	margin-left: max(
+		0px,
+		(100% - var(--container-thread)) * 0.425,
+		(100% - var(--container-thread) - var(--sidebar-beside, 0px)) / 2
+	);
 }
 
 /* SvelteKit hides its screen-reader announcer with a style attribute, which the page's policy refuses. */
@@ -15,4 +45,48 @@
 	overflow: hidden;
 	clip-path: inset(50%);
 	white-space: nowrap;
+}
+
+[data-theme='dark'] {
+	color-scheme: dark;
+}
+
+/* Creamy paper and chocolate ink: in light, white and the zinc grays turn sepia. */
+[data-theme='light'] {
+	color-scheme: light;
+	/* The dark theme's gold, same hue and strength, a little darker for the paper. */
+	--color-gold: oklch(70% 0.139 91);
+	--color-greenback: #4f6b45;
+	--color-white: #f4ecd8;
+	--color-zinc-50: #eee4cc;
+	--color-zinc-100: #e7dabd;
+	--color-zinc-200: #ddcdaa;
+	--color-zinc-300: #cbb68f;
+	--color-zinc-400: #ab9170;
+	--color-zinc-500: #87694c;
+	--color-zinc-600: #6d523a;
+	--color-zinc-700: #58402c;
+	--color-zinc-800: #473120;
+	--color-zinc-900: #3b2618;
+	--color-zinc-950: #2b1a10;
+
+	/* The typography styles carry fixed grays of their own. These are prose-zinc's shades. */
+	& .prose {
+		--tw-prose-body: var(--color-zinc-700);
+		--tw-prose-headings: var(--color-zinc-900);
+		--tw-prose-lead: var(--color-zinc-600);
+		--tw-prose-links: var(--color-zinc-900);
+		--tw-prose-bold: var(--color-zinc-900);
+		--tw-prose-counters: var(--color-zinc-500);
+		--tw-prose-bullets: var(--color-zinc-300);
+		--tw-prose-hr: var(--color-zinc-200);
+		--tw-prose-quotes: var(--color-zinc-900);
+		--tw-prose-quote-borders: var(--color-zinc-200);
+		--tw-prose-captions: var(--color-zinc-500);
+		--tw-prose-code: var(--color-zinc-900);
+		--tw-prose-pre-code: var(--color-zinc-200);
+		--tw-prose-pre-bg: var(--color-zinc-800);
+		--tw-prose-th-borders: var(--color-zinc-300);
+		--tw-prose-td-borders: var(--color-zinc-200);
+	}
 }

@@ -60,7 +60,7 @@
 {:else if view.kind === 'yours'}
 	{@const { id, messages } = view}
 	<div class="flex-1 overflow-y-auto">
-		<div class="mx-auto max-w-3xl space-y-8 px-4 py-8">
+		<div class="thread-column space-y-8 px-4 py-8">
 			<p class="text-center text-sm text-zinc-500">
 				You shared this answer. Others see it like this.
 			</p>

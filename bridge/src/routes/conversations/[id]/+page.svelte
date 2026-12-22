@@ -6,7 +6,7 @@
 
 {#if conversations.active?.messages.length}
 	<Thread conversation={conversations.active} />
-	<div class="mx-auto w-full max-w-3xl px-4 pb-4">
+	<div class="thread-column px-4 pb-4">
 		<ModeComposer />
 	</div>
 {:else}

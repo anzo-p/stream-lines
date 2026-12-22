@@ -16,17 +16,17 @@
 </script>
 
 <div class="flex flex-1 flex-col items-center gap-6 overflow-y-auto px-4 pt-[22vh] pb-8">
-	<h1 class="text-center text-3xl font-semibold tracking-tight">
+	<h1 class="thread-column text-center text-3xl font-semibold tracking-tight">
 		{conversations.mode === 'language-model'
 			? 'What is on your mind?'
 			: 'What would you like to know?'}
 	</h1>
 	{#if session.signedIn}
-		<div class="w-full max-w-3xl">
+		<div class="thread-column">
 			<ModeComposer />
 		</div>
 	{:else}
-		<div class="flex w-full max-w-3xl flex-col items-center gap-3">
+		<div class="thread-column flex flex-col items-center gap-3">
 			<p class="text-center whitespace-pre-line text-zinc-500">
 				{modeDetails(conversations.mode).note}
 			</p>
@@ -34,7 +34,7 @@
 		</div>
 	{/if}
 	{#if conversations.mode === 'equity-research' && starters.length > 0}
-		<div class="flex max-w-3xl flex-col items-center gap-2">
+		<div class="thread-column flex flex-col items-center gap-2">
 			<div class="flex items-center gap-1">
 				{#if !session.signedIn}
 					<h2 class="text-sm text-zinc-500">Questions you could ask</h2>
