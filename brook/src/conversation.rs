@@ -18,21 +18,23 @@ pub(crate) struct Conversation {
     mode: Mode,
     #[serde(skip_serializing_if = "Option::is_none")]
     equity_research_model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shared_by: Option<String>,
     updated_at: String,
     shown_message_id: Uuid,
     messages: Vec<Message>,
 }
 
-#[derive(Clone, Copy, Deserialize, Serialize)]
+#[derive(Clone, Copy, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
-enum Mode {
+pub(crate) enum Mode {
     LanguageModel,
     EquityResearch,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Message {
+pub(crate) struct Message {
     id: Uuid,
     // Serde would otherwise accept a message that leaves parentId out.
     #[serde(deserialize_with = "Option::deserialize")]
@@ -104,6 +106,8 @@ pub(crate) struct ConversationSummary {
     version: u64,
     title: String,
     mode: Mode,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shared_by: Option<String>,
     updated_at: String,
 }
 
@@ -206,8 +210,37 @@ impl Conversation {
             version: self.version,
             title: self.title,
             mode: self.mode,
+            shared_by: self.shared_by,
             updated_at: self.updated_at,
         }
+    }
+
+    pub(crate) fn mode(&self) -> Mode {
+        self.mode
+    }
+
+    pub(crate) fn equity_research_model(&self) -> Option<&str> {
+        self.equity_research_model.as_deref()
+    }
+
+    /// The answer and its question, if the answer has text and did not fail. The question comes
+    /// without its parent, as a first question.
+    pub(crate) fn finished_answer(&self, answer_id: Uuid) -> Option<(Message, Message)> {
+        let answer = self.messages.iter().find(|message| {
+            message.id == answer_id
+                && message.role == Role::Assistant
+                && message.failure.is_none()
+                && !message.text.is_empty()
+        })?;
+        let question = self
+            .messages
+            .iter()
+            .find(|message| Some(message.id) == answer.parent_id)?;
+        let first_question = Message {
+            parent_id: None,
+            ..question.clone()
+        };
+        Some((first_question, answer.clone()))
     }
 }
 
@@ -231,10 +264,13 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn keeps_every_field_of_the_protocols_example() {
-        let conversation: Conversation = serde_json::from_value(example()).unwrap();
-        assert_eq!(conversation.validate(), Ok(()));
-        assert_eq!(serde_json::to_value(&conversation).unwrap(), example());
+    fn keeps_every_field_of_the_protocols_examples() {
+        let examples = api_contract::schema("Conversation")["examples"].take();
+        for example in examples.as_array().unwrap() {
+            let conversation: Conversation = serde_json::from_value(example.clone()).unwrap();
+            assert_eq!(conversation.validate(), Ok(()));
+            assert_eq!(&serde_json::to_value(&conversation).unwrap(), example);
+        }
     }
 
     #[test]
@@ -291,6 +327,24 @@ pub(crate) mod tests {
             let mut conversation = example();
             *conversation.pointer_mut(pointer).unwrap() = value;
             assert!(check(conversation).is_err(), "{pointer}");
+        }
+    }
+
+    #[test]
+    fn picks_out_a_finished_answer_with_its_question_as_a_first_one() {
+        let shared = api_contract::example("SharedAnswer");
+        let mut conversation = example();
+        conversation["messages"][2]["parentId"] = conversation["messages"][1]["id"].clone();
+        let conversation: Conversation = serde_json::from_value(conversation).unwrap();
+        let id = |message: &Value| message["id"].as_str().unwrap().parse().unwrap();
+
+        let (question, answer) = conversation.finished_answer(id(&shared["answer"])).unwrap();
+        assert_eq!(serde_json::to_value(question).unwrap(), shared["question"]);
+        assert_eq!(serde_json::to_value(answer).unwrap(), shared["answer"]);
+        let failed = &example()["messages"][1];
+        let question = &example()["messages"][0];
+        for not_finished in [failed, question] {
+            assert!(conversation.finished_answer(id(not_finished)).is_none());
         }
     }
 

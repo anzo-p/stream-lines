@@ -1,10 +1,11 @@
 <script lang="ts">
 	import Icon from '#lib/components/Icon.svelte';
 	import ModeComposer from '#lib/components/ModeComposer.svelte';
+	import SignIn from '#lib/components/SignIn.svelte';
 	import { ask } from '#lib/ask.ts';
 	import { conversations } from '#lib/conversations/store.svelte.ts';
 	import { modeDetails } from '#lib/modes.ts';
-	import { session, signIn } from '#lib/session/session.svelte.ts';
+	import { session } from '#lib/session/session.svelte.ts';
 	import { pickOneStarterPerLevel, pickOneStarterPerSection } from '#lib/starters.ts';
 
 	const pickStarters = (shown: string[] = []) =>
@@ -29,19 +30,7 @@
 			<p class="text-center whitespace-pre-line text-zinc-500">
 				{modeDetails(conversations.mode).note}
 			</p>
-			<button
-				type="button"
-				onclick={() => void signIn()}
-				class="w-full rounded-3xl bg-amber-100 px-4 py-4 font-medium text-amber-900 hover:bg-amber-200 dark:bg-amber-900 dark:text-amber-100 dark:hover:bg-amber-800"
-			>
-				Sign in to ask
-			</button>
-			{#if session.problem}
-				<p class="text-center text-sm text-amber-700 dark:text-amber-300" role="status">
-					{session.problem}
-				</p>
-			{/if}
-			<p class="text-center text-xs text-zinc-500">Access is by invitation.</p>
+			<SignIn label="Sign in to ask" />
 		</div>
 	{/if}
 	{#if conversations.mode === 'equity-research' && starters.length > 0}

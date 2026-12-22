@@ -21,7 +21,10 @@ const previewServer = 'http://localhost:4173/';
 const timeToFetchTheCodeFromEmail = cdk.Duration.minutes(10);
 const cognitoIgnoresOwnCodeEmailUnlessMfaIsOptional = cognito.Mfa.OPTIONAL;
 
-export function addAuth(stack: cdk.Stack, settings: BrookSettings): { tokens: TokenIssuer; signIn: SignIn } {
+export function addAuth(
+  stack: cdk.Stack,
+  settings: BrookSettings
+): { signIn: SignIn; tokens: TokenIssuer; users: cognito.IUserPool } {
   const users = new cognito.UserPool(stack, 'Users', {
     accountRecovery: cognito.AccountRecovery.NONE,
     deletionProtection: true,
@@ -97,6 +100,7 @@ export function addAuth(stack: cdk.Stack, settings: BrookSettings): { tokens: To
       clientId: bridge.userPoolClientId,
       issuer: users.userPoolProviderUrl,
       scope: conversationsScope.scopeName
-    }
+    },
+    users
   };
 }

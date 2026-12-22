@@ -8,6 +8,7 @@ mod config;
 mod conversation;
 mod http;
 mod reply_stream;
+mod shared_answer;
 
 use std::io::{IsTerminal, stdout};
 
@@ -19,9 +20,14 @@ use tracing_subscriber::EnvFilter;
 
 use crate::{
     auth::Authorizer,
-    clients::{bedrock::LanguageModel, dynamodb::ConversationStore, tug::EquityResearchAgent},
+    clients::{
+        bedrock::LanguageModel,
+        cognito::UserDirectory,
+        dynamodb::{ConversationStore, SharedAnswerStore},
+        tug::EquityResearchAgent,
+    },
     config::{CONVERSATION_SETTINGS, Config},
-    http::ConversationAccess,
+    http::{ConversationAccess, Sharing},
 };
 
 #[tokio::main]
@@ -68,6 +74,14 @@ async fn main() -> Result<()> {
     let conversations = config
         .conversations_table
         .map(|table| ConversationStore::new(&aws, table));
+    let sharing = config
+        .sharing
+        .zip(conversations.clone())
+        .map(|(settings, conversations)| Sharing {
+            conversations,
+            shared_answers: SharedAnswerStore::new(&aws, settings.shared_answers_table),
+            users: UserDirectory::new(&aws, settings.user_pool_id),
+        });
 
     let listener = TcpListener::bind(config.listen_address)
         .await
@@ -77,6 +91,7 @@ async fn main() -> Result<()> {
         region = %config.region,
         tug_configured = equity_research_agent.is_some(),
         conversations_configured = conversations.is_some(),
+        sharing_configured = sharing.is_some(),
         "Brook listening"
     );
     http::serve(
@@ -84,6 +99,7 @@ async fn main() -> Result<()> {
         language_model,
         equity_research_agent,
         conversations,
+        sharing,
         access,
         shutdown_signal(),
     )

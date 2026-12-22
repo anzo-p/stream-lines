@@ -7,7 +7,7 @@ export type Tokens = {
 	expiresInSeconds: number;
 };
 
-export type PendingSignIn = { verifier: string; state: string };
+export type PendingSignIn = { verifier: string; state: string; startedFrom: string };
 
 export function authorizeUrl(
 	{ signInUrl, clientId, scopes }: SignInConfig,
@@ -72,11 +72,17 @@ export function tokensIn(json: unknown): Tokens | null {
 
 export function pendingIn(stored: string | null): PendingSignIn | null {
 	try {
-		const { verifier, state } = asRecord(JSON.parse(stored ?? 'null')) ?? {};
-		return typeof verifier === 'string' && typeof state === 'string' ? { verifier, state } : null;
+		const { verifier, state, startedFrom } = asRecord(JSON.parse(stored ?? 'null')) ?? {};
+		if (typeof verifier !== 'string' || typeof state !== 'string') return null;
+		return { verifier, state, startedFrom: isPathHere(startedFrom) ? startedFrom : '/' };
 	} catch {
 		return null;
 	}
+}
+
+/** True for a path on this site, and false for one like //elsewhere.test that leads away. */
+function isPathHere(path: unknown): path is string {
+	return typeof path === 'string' && /^\/(?![/\\])/.test(path);
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {

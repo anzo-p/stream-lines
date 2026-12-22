@@ -109,6 +109,7 @@ pub(super) mod tests {
             language_model(),
             None,
             None,
+            None,
             access_with_token_in("x-viewer-authorization"),
         );
         let bearer = format!("Bearer {TOKEN}");
@@ -135,6 +136,7 @@ pub(super) mod tests {
     async fn marks_every_reply_as_data() {
         let app = router(
             language_model(),
+            None,
             None,
             None,
             access_with_token_in("authorization"),

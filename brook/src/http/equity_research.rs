@@ -263,7 +263,7 @@ mod tests {
             authorizer: fixed_key(),
             token_header: header::AUTHORIZATION,
         };
-        router(language_model, Some(agent), store, access)
+        router(language_model, Some(agent), store, None, access)
     }
 
     #[tokio::test]

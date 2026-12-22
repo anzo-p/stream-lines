@@ -1,6 +1,7 @@
 import * as cdk from 'aws-cdk-lib';
 import * as cloudfront from 'aws-cdk-lib/aws-cloudfront';
 import * as origins from 'aws-cdk-lib/aws-cloudfront-origins';
+import * as cognito from 'aws-cdk-lib/aws-cognito';
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as ecr from 'aws-cdk-lib/aws-ecr';
 import * as iam from 'aws-cdk-lib/aws-iam';
@@ -30,8 +31,9 @@ function cloudfrontGuardCode(): string {
 
 interface BrookProps {
   tokens: TokenIssuer;
+  users: cognito.IUserPool;
 }
-export function addBrook(stack: cdk.Stack, { tokens }: BrookProps): cloudfront.BehaviorOptions {
+export function addBrook(stack: cdk.Stack, { tokens, users }: BrookProps): cloudfront.BehaviorOptions {
   const tugSessionKey = new secretsmanager.Secret(stack, 'TugSessionKey', {
     description: "Keys Brook's Tug session IDs: 32 bytes as hex",
     generateSecretString: {
@@ -50,6 +52,15 @@ export function addBrook(stack: cdk.Stack, { tokens }: BrookProps): cloudfront.B
     removalPolicy: cdk.RemovalPolicy.RETAIN,
     sortKey: { name: 'conversationId', type: dynamodb.AttributeType.STRING },
     tableName: 'StreamLines-Conversations',
+    timeToLiveAttribute: 'expiresAt'
+  });
+
+  const sharedAnswers = new dynamodb.Table(stack, 'SharedAnswers', {
+    billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+    deletionProtection: true,
+    partitionKey: { name: 'sharedAnswerId', type: dynamodb.AttributeType.STRING },
+    removalPolicy: cdk.RemovalPolicy.RETAIN,
+    tableName: 'StreamLines-SharedAnswers',
     timeToLiveAttribute: 'expiresAt'
   });
 
@@ -80,7 +91,9 @@ export function addBrook(stack: cdk.Stack, { tokens }: BrookProps): cloudfront.B
       BROOK_JWT_REQUEST_HEADER: viewerTokenHeader,
       BROOK_JWT_SCOPE: tokens.scope,
       BROOK_LISTEN_ADDR: '127.0.0.1:8080',
+      BROOK_SHARED_ANSWERS_TABLE: sharedAnswers.tableName,
       BROOK_TUG_SESSION_KEY_SECRET: tugSessionKey.secretArn,
+      BROOK_USER_POOL_ID: users.userPoolId,
       TUG_RUNTIME_ARN_PARAMETER: tugRuntimeArnParameterName
     },
     logGroup,
@@ -91,6 +104,8 @@ export function addBrook(stack: cdk.Stack, { tokens }: BrookProps): cloudfront.B
 
   tugSessionKey.grantRead(brook);
   conversations.grant(brook, 'dynamodb:DeleteItem', 'dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:Query');
+  sharedAnswers.grant(brook, 'dynamodb:DeleteItem', 'dynamodb:GetItem', 'dynamodb:PutItem');
+  users.grant(brook, 'cognito-idp:AdminGetUser');
   brook.addToRolePolicy(
     new iam.PolicyStatement({ actions: ['ssm:GetParameter'], resources: [tugRuntimeArnParameter] })
   );

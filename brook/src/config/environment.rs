@@ -1,6 +1,6 @@
 use std::{env, fs, net::SocketAddr};
 
-use anyhow::{Context, Result, anyhow, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use aws_config::SdkConfig;
 use aws_lc_rs::{hmac, rand::SystemRandom};
 use axum::http::HeaderName;
@@ -15,6 +15,7 @@ pub(crate) struct Config {
     pub(crate) tokens: TokenSettings,
     pub(crate) tug: Option<TugSettings>,
     pub(crate) conversations_table: Option<String>,
+    pub(crate) sharing: Option<SharingSettings>,
 }
 
 pub(crate) struct TokenSettings {
@@ -23,6 +24,11 @@ pub(crate) struct TokenSettings {
     pub(crate) client_id: String,
     pub(crate) scope: String,
     pub(crate) local_public_key: Option<Vec<u8>>,
+}
+
+pub(crate) struct SharingSettings {
+    pub(crate) shared_answers_table: String,
+    pub(crate) user_pool_id: String,
 }
 
 pub(crate) struct TugSettings {
@@ -62,7 +68,20 @@ impl Config {
             tokens,
             tug,
             conversations_table: optional_env("BROOK_CONVERSATIONS_TABLE")?,
+            sharing: sharing()?,
         })
+    }
+}
+
+fn sharing() -> Result<Option<SharingSettings>> {
+    let table = optional_env("BROOK_SHARED_ANSWERS_TABLE")?;
+    match (table, optional_env("BROOK_USER_POOL_ID")?) {
+        (Some(shared_answers_table), Some(user_pool_id)) => Ok(Some(SharingSettings {
+            shared_answers_table,
+            user_pool_id,
+        })),
+        (None, None) => Ok(None),
+        _ => bail!("to share answers, set both BROOK_SHARED_ANSWERS_TABLE and BROOK_USER_POOL_ID"),
     }
 }
 

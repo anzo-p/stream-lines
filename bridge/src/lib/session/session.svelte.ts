@@ -7,6 +7,7 @@ import {
 	randomText,
 	tokensIn,
 	uncheckedClaimsOf,
+	type PendingSignIn,
 	type SignInConfig
 } from './sign-in.ts';
 
@@ -31,7 +32,8 @@ export async function signIn() {
 	const signInConfig = await loadConfig();
 	const verifier = randomText();
 	const state = randomText();
-	sessionStorage.setItem(pendingSignInKey, JSON.stringify({ verifier, state }));
+	const pending: PendingSignIn = { verifier, state, startedFrom: location.pathname };
+	sessionStorage.setItem(pendingSignInKey, JSON.stringify(pending));
 	location.assign(
 		authorizeUrl(signInConfig, redirectUri(), state, await pkceChallengeOf(verifier))
 	);
@@ -41,10 +43,21 @@ export function isReplyFromSignIn(query: URLSearchParams): boolean {
 	return query.has('code') || query.has('error');
 }
 
-export async function resumeSession(replyFromSignIn: URLSearchParams) {
+/**
+ * Resumes the session from the reply of signing in, or from the stored refresh token. After signing
+ * in, it goes back to the page that signing in started from, before it shows anything.
+ */
+export async function resumeSession(
+	replyFromSignIn: URLSearchParams,
+	goBack: (path: string) => Promise<void> = () => Promise.resolve()
+) {
 	try {
-		if (isReplyFromSignIn(replyFromSignIn)) await finishSignIn(replyFromSignIn);
-		else if (localStorage.getItem(refreshTokenKey)) await refresh();
+		if (isReplyFromSignIn(replyFromSignIn)) {
+			const startedFrom = await finishSignIn(replyFromSignIn);
+			if (startedFrom && startedFrom !== '/') await goBack(startedFrom);
+		} else if (localStorage.getItem(refreshTokenKey)) {
+			await refresh();
+		}
 	} finally {
 		session.resuming = false;
 	}
@@ -90,22 +103,23 @@ export async function signOut() {
 	location.assign(logoutUrl(signInConfig, redirectUri()));
 }
 
-async function finishSignIn(replyFromSignIn: URLSearchParams) {
+async function finishSignIn(replyFromSignIn: URLSearchParams): Promise<string | null> {
 	const pending = pendingIn(sessionStorage.getItem(pendingSignInKey));
 	sessionStorage.removeItem(pendingSignInKey);
 	const code = replyFromSignIn.get('code');
 	if (!code || !pending || replyFromSignIn.get('state') !== pending.state) {
 		session.problem = 'Sign-in did not finish. Try again';
-		return;
+		return null;
 	}
 	const { clientId } = await loadConfig();
-	await requestTokens({
+	const signedIn = await requestTokens({
 		grant_type: 'authorization_code',
 		client_id: clientId,
 		code,
 		redirect_uri: redirectUri(),
 		code_verifier: pending.verifier
 	});
+	return signedIn ? pending.startedFrom : null;
 }
 
 async function requestTokens(form: Record<string, string>): Promise<boolean> {

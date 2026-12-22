@@ -38,7 +38,8 @@
 	onMount(() => {
 		const query = new URLSearchParams(location.search);
 		if (isReplyFromSignIn(query)) void replaceState(resolve('/'), {});
-		void resumeSession(query);
+		// eslint-disable-next-line svelte/no-navigation-without-resolve -- startedFrom is a pathname of this page, so resolved already
+		void resumeSession(query, (startedFrom) => goto(startedFrom, { replace: true }));
 	});
 
 	$effect(() => {
@@ -132,7 +133,7 @@
 
 			{#if conversations.active}
 				<span class="text-sm text-zinc-500">{modeDetails(conversations.mode).label}</span>
-			{:else}
+			{:else if page.route.id !== '/shared/[sharedAnswerId]'}
 				<div class="flex rounded-full bg-zinc-100 p-0.5 text-sm dark:bg-zinc-800" role="radiogroup">
 					{#each modes as option (option.value)}
 						<button

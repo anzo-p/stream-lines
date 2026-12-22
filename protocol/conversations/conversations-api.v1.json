@@ -3,7 +3,7 @@
   "info": {
     "title": "Conversations API",
     "version": "1",
-    "description": "Ask the equity research agent or a language model, and keep the conversations. Brook implements it, as the gateway to the agent and the language model, and Bridge calls it. Each user reaches only their own conversations, as Brook takes the user from the access token."
+    "description": "Ask the equity research agent or a language model, keep the conversations, and share answers. Brook implements it, as the gateway to the agent and the language model, and Bridge calls it. Each user reaches only their own conversations, as Brook takes the user from the access token. A shared answer is the exception: any signed-in user with its ID can read it."
   },
   "security": [{ "accessToken": [] }],
   "paths": {
@@ -141,6 +141,66 @@
           "default": { "$ref": "#/components/responses/Refused" }
         }
       }
+    },
+    "/v1/shared-answers": {
+      "post": {
+        "summary": "Share an answer",
+        "description": "Copies a finished answer of equity research, and its question, from one of the caller's saved conversations. Sharing the same answer again gives the same ID, and keeps it shared for another 90 days.",
+        "parameters": [{ "$ref": "#/components/parameters/BodyHash" }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AnswerToShare" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Shared.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SharedAnswer" } } }
+          },
+          "400": {
+            "description": "`not_shareable`: the answer failed, has not finished, is not in the conversation, or is not of equity research.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": {
+            "description": "`conversation_not_found`: never saved, deleted or expired.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } }
+          },
+          "default": { "$ref": "#/components/responses/Refused" }
+        }
+      }
+    },
+    "/v1/shared-answers/{id}": {
+      "parameters": [
+        { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+      ],
+      "get": {
+        "summary": "Read a shared answer",
+        "responses": {
+          "200": {
+            "description": "The shared answer.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SharedAnswer" } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": {
+            "description": "`shared_answer_not_found`: never shared, no longer shared, or expired.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } }
+          },
+          "default": { "$ref": "#/components/responses/Refused" }
+        }
+      },
+      "delete": {
+        "summary": "Stop sharing an answer",
+        "description": "Copies that others already keep stay theirs.",
+        "responses": {
+          "204": { "description": "No longer shared, or it never was." },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": {
+            "description": "`not_shared_by_you`: only the user who shared it can stop sharing it.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } }
+          },
+          "default": { "$ref": "#/components/responses/Refused" }
+        }
+      }
     }
   },
   "components": {
@@ -191,6 +251,10 @@
             "description": "The model chosen for equity research questions.",
             "$ref": "./equity-research-agent-api.v1.json#/components/schemas/Question/properties/model"
           },
+          "sharedBy": {
+            "description": "Who shared the answer that this conversation is a copy of, until the user asks anything in it.",
+            "$ref": "#/components/schemas/SharedAnswer/properties/sharedBy"
+          },
           "updatedAt": { "type": "string", "format": "date-time" },
           "shownMessageId": {
             "type": "string",
@@ -230,6 +294,32 @@
                 "failure": { "code": "busy", "message": "Tug is busy" },
                 "answeredAt": "2026-12-20T12:21:04Z"
               },
+              {
+                "id": "3c6f1a80-5b2d-4e94-8a17-d0f9e6b5c333",
+                "parentId": null,
+                "role": "user",
+                "text": "How did Apple do in November?"
+              },
+              {
+                "id": "4d7e2b91-6a3c-4f05-9b28-c1e8f7a60d44",
+                "parentId": "3c6f1a80-5b2d-4e94-8a17-d0f9e6b5c333",
+                "role": "assistant",
+                "text": "Apple's shares rose **4.2%** in November 2026.",
+                "progress": ["Running query 1"],
+                "answeredAt": "2026-12-20T12:30:00Z"
+              }
+            ]
+          },
+          {
+            "id": "5e8f3ca2-7b4d-8c16-9d39-e2f0a7b61e55",
+            "version": 1,
+            "title": "How did Apple do in November?",
+            "mode": "equity-research",
+            "equityResearchModel": "nova",
+            "sharedBy": "friend@example.com",
+            "updatedAt": "2026-12-21T09:15:00Z",
+            "shownMessageId": "4d7e2b91-6a3c-4f05-9b28-c1e8f7a60d44",
+            "messages": [
               {
                 "id": "3c6f1a80-5b2d-4e94-8a17-d0f9e6b5c333",
                 "parentId": null,
@@ -296,6 +386,14 @@
           {
             "conversations": [
               {
+                "id": "5e8f3ca2-7b4d-8c16-9d39-e2f0a7b61e55",
+                "version": 1,
+                "title": "How did Apple do in November?",
+                "mode": "equity-research",
+                "sharedBy": "friend@example.com",
+                "updatedAt": "2026-12-21T09:15:00Z"
+              },
+              {
                 "id": "0b9f6a52-7c1e-4d38-8a44-5e2f9d1c7b10",
                 "version": 2,
                 "title": "How did Apple do in October?",
@@ -314,6 +412,7 @@
           "version": { "$ref": "#/components/schemas/Conversation/properties/version" },
           "title": { "$ref": "#/components/schemas/Conversation/properties/title" },
           "mode": { "$ref": "#/components/schemas/Conversation/properties/mode" },
+          "sharedBy": { "$ref": "#/components/schemas/Conversation/properties/sharedBy" },
           "updatedAt": { "$ref": "#/components/schemas/Conversation/properties/updatedAt" }
         },
         "required": ["id", "version", "title", "mode", "updatedAt"],
@@ -326,6 +425,74 @@
         "required": ["version"],
         "additionalProperties": false,
         "examples": [{ "version": 3 }]
+      },
+      "AnswerToShare": {
+        "description": "An answer in one of the caller's saved conversations.",
+        "type": "object",
+        "properties": {
+          "conversationId": { "$ref": "#/components/schemas/Conversation/properties/id" },
+          "answerId": { "$ref": "#/components/schemas/Message/properties/id" }
+        },
+        "required": ["conversationId", "answerId"],
+        "additionalProperties": false,
+        "examples": [
+          {
+            "conversationId": "0b9f6a52-7c1e-4d38-8a44-5e2f9d1c7b10",
+            "answerId": "4d7e2b91-6a3c-4f05-9b28-c1e8f7a60d44"
+          }
+        ]
+      },
+      "SharedAnswer": {
+        "description": "A question and its answer, copied from a saved conversation of the user who shared them. Any signed-in user with its ID can read it, until the user who shared it stops sharing it, or 90 days after the last share.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The same for the same answer of the same user. It is part of the link, and Bridge gives it to the copy that a user keeps."
+          },
+          "sharedBy": {
+            "type": "string",
+            "format": "email",
+            "description": "The email of the user who shared it."
+          },
+          "sharedByYou": { "type": "boolean" },
+          "mode": { "$ref": "#/components/schemas/Conversation/properties/mode" },
+          "equityResearchModel": { "$ref": "#/components/schemas/Conversation/properties/equityResearchModel" },
+          "question": {
+            "description": "A first question, without a parent.",
+            "$ref": "#/components/schemas/Message"
+          },
+          "answer": {
+            "description": "A finished answer to the question.",
+            "$ref": "#/components/schemas/Message"
+          }
+        },
+        "required": ["id", "sharedBy", "sharedByYou", "mode", "question", "answer"],
+        "additionalProperties": false,
+        "examples": [
+          {
+            "id": "5e8f3ca2-7b4d-8c16-9d39-e2f0a7b61e55",
+            "sharedBy": "friend@example.com",
+            "sharedByYou": false,
+            "mode": "equity-research",
+            "equityResearchModel": "nova",
+            "question": {
+              "id": "3c6f1a80-5b2d-4e94-8a17-d0f9e6b5c333",
+              "parentId": null,
+              "role": "user",
+              "text": "How did Apple do in November?"
+            },
+            "answer": {
+              "id": "4d7e2b91-6a3c-4f05-9b28-c1e8f7a60d44",
+              "parentId": "3c6f1a80-5b2d-4e94-8a17-d0f9e6b5c333",
+              "role": "assistant",
+              "text": "Apple's shares rose **4.2%** in November 2026.",
+              "progress": ["Running query 1"],
+              "answeredAt": "2026-12-20T12:30:00Z"
+            }
+          }
+        ]
       },
       "LanguageModelQuestion": {
         "description": "A question to the language model, with the turns before it.",

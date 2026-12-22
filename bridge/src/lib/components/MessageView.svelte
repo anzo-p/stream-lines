@@ -5,20 +5,33 @@
 	import { renderMarkdown } from '#lib/markdown.ts';
 	import { timeAgo } from '#lib/time-ago.ts';
 	import Icon from './Icon.svelte';
+	import SharePanel from './SharePanel.svelte';
 
+	/** Without the actions, the message is only shown. */
 	type Props = {
 		message: Message;
-		questionBranches: { shownBranchIndex: number; branchCount: number } | null;
-		busy: boolean;
-		onedit: (prompt: string) => void;
-		onretry: () => void;
-		onbranch: (branchIndex: number) => void;
+		questionBranches?: { shownBranchIndex: number; branchCount: number } | null;
+		busy?: boolean;
+		onedit?: (prompt: string) => void;
+		onretry?: () => void;
+		onbranch?: (branchIndex: number) => void;
+		shareFrom?: { conversationId: string; question: string } | null;
 	};
 
-	let { message, questionBranches, busy, onedit, onretry, onbranch }: Props = $props();
+	let {
+		message,
+		questionBranches = null,
+		busy = false,
+		onedit,
+		onretry,
+		onbranch,
+		shareFrom = null
+	}: Props = $props();
 	const lastStep = $derived(message.progress.at(-1));
+	const shareable = $derived(!!shareFrom && !message.failure && message.text !== '');
 	let editing = $state(false);
 	let draft = $state('');
+	let sharing = $state(false);
 	const iconButton =
 		'rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 disabled:pointer-events-none disabled:opacity-30 dark:hover:bg-zinc-800 dark:hover:text-zinc-100';
 
@@ -26,7 +39,7 @@
 		const text = draft.trim();
 		if (!text || busy) return;
 		editing = false;
-		onedit(text);
+		onedit?.(text);
 	}
 
 	function onEditKeydown(event: KeyboardEvent) {
@@ -108,19 +121,21 @@
 		>
 			{message.text}
 		</p>
-		<button
-			type="button"
-			aria-label="Edit"
-			title="Edit"
-			disabled={busy}
-			onclick={() => {
-				draft = message.text;
-				editing = true;
-			}}
-			class="{iconButton} md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100"
-		>
-			<Icon name="edit" />
-		</button>
+		{#if onedit}
+			<button
+				type="button"
+				aria-label="Edit"
+				title="Edit"
+				disabled={busy}
+				onclick={() => {
+					draft = message.text;
+					editing = true;
+				}}
+				class="{iconButton} md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100"
+			>
+				<Icon name="edit" />
+			</button>
+		{/if}
 	</div>
 {:else}
 	<div class="group/answer space-y-3 leading-7">
@@ -170,7 +185,7 @@
 
 		{#if !message.pending}
 			<div class="flex items-center gap-1 text-sm text-zinc-500">
-				{#if questionBranches}
+				{#if questionBranches && onbranch}
 					{@const { shownBranchIndex, branchCount } = questionBranches}
 					<button
 						type="button"
@@ -194,16 +209,30 @@
 						<Icon name="next" />
 					</button>
 				{/if}
-				<button
-					type="button"
-					aria-label="Retry"
-					title="Retry"
-					disabled={busy}
-					onclick={onretry}
-					class={iconButton}
-				>
-					<Icon name="retry" />
-				</button>
+				{#if onretry}
+					<button
+						type="button"
+						aria-label="Retry"
+						title="Retry"
+						disabled={busy}
+						onclick={onretry}
+						class={iconButton}
+					>
+						<Icon name="retry" />
+					</button>
+				{/if}
+				{#if shareable}
+					<button
+						type="button"
+						aria-label="Share"
+						title="Share"
+						aria-expanded={sharing}
+						onclick={() => (sharing = !sharing)}
+						class={iconButton}
+					>
+						<Icon name="share" />
+					</button>
+				{/if}
 				{#if message.answeredAt !== null}
 					{@const answeredAt = new Date(message.answeredAt)}
 					<time class="ml-1" datetime={answeredAt.toISOString()}>
@@ -214,6 +243,14 @@
 					</time>
 				{/if}
 			</div>
+			{#if sharing && shareFrom && shareable}
+				<SharePanel
+					conversationId={shareFrom.conversationId}
+					answerId={message.id}
+					question={shareFrom.question}
+					onclose={() => (sharing = false)}
+				/>
+			{/if}
 		{/if}
 	</div>
 {/if}

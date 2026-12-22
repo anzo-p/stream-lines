@@ -40,6 +40,9 @@
 	class="flex-1 overflow-y-auto"
 >
 	<div class="mx-auto max-w-3xl space-y-8 px-4 py-8">
+		{#if conversation.sharedBy}
+			<p class="text-center text-sm text-zinc-500">Shared with you by {conversation.sharedBy}</p>
+		{/if}
 		{#each shownMessages as message, i (message.id)}
 			{@const question = message.role === 'user' ? message : shownMessages[i - 1]}
 			<MessageView
@@ -49,6 +52,9 @@
 				onedit={(prompt: string) => void conversations.edit(question, prompt)}
 				onretry={() => void conversations.retry(message)}
 				onbranch={(branchIndex: number) => conversations.showBranch(question, branchIndex)}
+				shareFrom={message.role === 'assistant' && conversation.mode === 'equity-research'
+					? { conversationId: conversation.id, question: question.text }
+					: null}
 			/>
 		{/each}
 		{#if conversations.waiting}
