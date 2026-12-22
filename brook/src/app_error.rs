@@ -3,7 +3,10 @@ use std::borrow::Cow;
 use crate::{
     auth::AuthError,
     clients::{
-        bedrock::ConverseStreamError, cognito::DirectoryError, dynamodb::StoreError, tug::TugError,
+        bedrock::ConverseStreamError,
+        cognito::DirectoryError,
+        dynamodb::StoreError,
+        tug::{PreferencesError, TugError},
     },
 };
 
@@ -32,6 +35,7 @@ pub(crate) enum AppError {
     EquityResearchOffline,
     UnsupportedEquityResearchModel,
     EquityResearchModelUnavailable,
+    PreferencesNotConfigured,
     EncodeError,
     UpstreamTimeout(&'static str),
     UpstreamError(&'static str),
@@ -118,6 +122,10 @@ impl AppError {
                 "model_unavailable",
                 "The selected model is unavailable. Choose another model",
             ),
+            Self::PreferencesNotConfigured => (
+                "preferences_not_configured",
+                "Preferences are not kept here",
+            ),
             Self::EncodeError => ("encode_error", "Could not encode the Tug request"),
             Self::UpstreamTimeout(message) => ("upstream_timeout", message),
             Self::UpstreamError(message) => ("upstream_error", message),
@@ -169,6 +177,15 @@ impl From<TugError> for AppError {
             TugError::InvalidReply => {
                 Self::InvalidUpstreamReply("Tug returned an invalid response")
             }
+        }
+    }
+}
+
+impl From<PreferencesError> for AppError {
+    fn from(error: PreferencesError) -> Self {
+        match error {
+            PreferencesError::NotConfigured => Self::PreferencesNotConfigured,
+            PreferencesError::Failed => Self::UpstreamError("Could not forget the preferences"),
         }
     }
 }

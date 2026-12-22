@@ -185,6 +185,6 @@ pub(crate) mod tests {
                 calls += 1;
             }
         }
-        assert_eq!(calls, 10);
+        assert_eq!(calls, 11);
     }
 }

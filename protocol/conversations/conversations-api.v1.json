@@ -28,6 +28,7 @@
     "/v1/equity-research": {
       "post": {
         "summary": "Ask the equity research agent",
+        "description": "The agent also notes the user's preferences from the question and its answer, and uses them in later answers, until the user has them forgotten.",
         "parameters": [{ "$ref": "#/components/parameters/BodyHash" }],
         "requestBody": {
           "required": true,
@@ -66,6 +67,17 @@
               }
             }
           },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "default": { "$ref": "#/components/responses/Refused" }
+        }
+      }
+    },
+    "/v1/equity-research/preferences": {
+      "delete": {
+        "summary": "Forget my preferences",
+        "description": "The equity research agent notes the user's preferences from their questions and its answers, and uses them in later answers. This deletes all it has noted. It notes them in the background, so one from the last few minutes can still come back.",
+        "responses": {
+          "204": { "description": "Forgotten, or there were none." },
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "default": { "$ref": "#/components/responses/Refused" }
         }

@@ -8,11 +8,14 @@ from threading import Lock
 from time import monotonic
 from typing import Any
 
+from botocore.exceptions import BotoCoreError, ClientError
+
 from .aws.athena import Athena, ResultTooLarge
 from .aws.bedrock import Bedrock, BedrockModel, Conversation, ToolCall
 from .aws.code_interpreter import CodeInterpreter
 from .aws.glue import get_tables
 from .aws.guardrails import PROMPT_INJECTION, Guardrails, GuardrailUnavailable
+from .aws.memory import PreferenceMemory
 from .conversation import Turn
 from .deadline import RequestStopped, require_time_remaining
 from .invocation import Invocation
@@ -22,6 +25,7 @@ from .model_context.instructions import (
     EARLIER_TURNS,
     FINAL_ANSWER,
     MARKDOWN_ONLY,
+    PREFERENCES,
     PYTHON_AFTER_SQL_LIMIT,
 )
 from .model_context.partitions import Partitions
@@ -36,6 +40,8 @@ from .model_context.tools import (
 
 # Glue changes only when a service publishes, so a read serves the requests of a few minutes.
 PUBLISHED_TABLES_MAX_AGE_SECONDS = 300
+# Room for the memory client's timeouts, so that keeping the answer never makes it late.
+MEMORY_CALL_SECONDS = 10
 THINKING = re.compile(r"<thinking\b[^>]*>.*?(?:</thinking\s*>|\Z)", re.IGNORECASE | re.DOTALL)
 
 
@@ -79,6 +85,7 @@ class EquityResearchWorkflow:
         tables: AthenaTables,
         logger: Logger,
         interpreter: CodeInterpreter | None = None,
+        memory: PreferenceMemory | None = None,
     ) -> None:
         if not 0 < guardrail_threshold <= 1:
             raise ValueError("TUG_PROMPT_INJECTION_THRESHOLD must be greater than 0 and at most 1.")
@@ -99,6 +106,7 @@ class EquityResearchWorkflow:
         self.tables = tables
         self.logger = logger
         self.interpreter = interpreter
+        self.memory = memory
         self.tools = equity_research_tools(tables.catalog, python_enabled=interpreter is not None)
         self._published: dict[str, Partitions] = {}
         self._published_read_at: float | None = None
@@ -112,19 +120,69 @@ class EquityResearchWorkflow:
         *,
         model: BedrockModel,
         turns: Sequence[Turn] = (),
+        actor_id: str | None = None,
     ) -> tuple[str, dict[str, Any]]:
-        if not self.prompt_is_allowed(prompt, deadline, invocation, turns=turns):
+        """Answers as the user that actor_id names, with their preferences, or as no one in
+        particular without it."""
+        preferences = self._recall_preferences(actor_id, prompt, deadline, invocation)
+        if not self.prompt_is_allowed(
+            prompt, deadline, invocation, turns=turns, beside_prompt=preferences
+        ):
             return "prompt_blocked", {
                 "answer": "I couldn't process that prompt. Try rephrasing it as an equity research question.",
                 "query_ids": [],
             }
 
         conversation, published = self._start_conversation(
-            prompt, invocation, model=model, turns=turns
+            prompt, invocation, model=model, turns=turns, preferences=preferences
         )
         outcome, reply = self._run_research(conversation, published, deadline, invocation)
         self._report_token_usage(invocation)
+        if outcome == "answered" and actor_id is not None:
+            self._keep_for_preferences(actor_id, prompt, reply["answer"], deadline, invocation)
         return outcome, reply
+
+    def _recall_preferences(
+        self, actor_id: str | None, prompt: str, deadline: float, invocation: Invocation
+    ) -> list[str]:
+        """The user's preferences closest to the prompt. Without them Tug still answers, so a
+        memory that fails only costs a warning."""
+        if self.memory is None or actor_id is None:
+            return []
+        _require_to_go_on(deadline, invocation)
+        try:
+            with invocation.measure("memory"):
+                preferences = self.memory.preferences(actor_id, prompt)
+        except (BotoCoreError, ClientError) as error:
+            self.logger.warning(
+                "Could not recall preferences (request_id=%s, code=%s)",
+                invocation.request_id,
+                _aws_error_code(error),
+            )
+            return []
+        invocation.preferences_used = len(preferences)
+        if preferences:
+            count = len(preferences)
+            noun = "preference" if count == 1 else "preferences"
+            invocation.report_progress(f"Using {count} {noun} from earlier questions")
+        return preferences
+
+    def _keep_for_preferences(
+        self, actor_id: str, prompt: str, answer: str, deadline: float, invocation: Invocation
+    ) -> None:
+        if self.memory is None or deadline - monotonic() < MEMORY_CALL_SECONDS:
+            return
+        try:
+            with invocation.measure("memory"):
+                self.memory.keep(actor_id, prompt, answer)
+        except (BotoCoreError, ClientError) as error:
+            self.logger.warning(
+                "Could not keep the answer for preferences (request_id=%s, code=%s)",
+                invocation.request_id,
+                _aws_error_code(error),
+            )
+            return
+        invocation.kept_in_memory = True
 
     def _report_token_usage(self, invocation: Invocation) -> None:
         calls, usage = invocation.bedrock_calls, invocation.token_usage
@@ -195,14 +253,23 @@ class EquityResearchWorkflow:
         invocation.report_progress(limit.value)
 
     def prompt_is_allowed(
-        self, prompt: str, deadline: float, invocation: Invocation, *, turns: Sequence[Turn] = ()
+        self,
+        prompt: str,
+        deadline: float,
+        invocation: Invocation,
+        *,
+        turns: Sequence[Turn] = (),
+        beside_prompt: Sequence[str] = (),
     ) -> bool:
-        """Screens the prompt together with the turns before it, which the caller wrote too."""
+        """Screens the prompt together with the turns before it and the texts beside it, which all
+        come from the user."""
         _require_to_go_on(deadline, invocation)
         invocation.report_progress("Checking the prompt")
         try:
             with invocation.measure("guardrail"):
-                score = self.guardrails.prompt_injection_score([*turns, Turn("user", prompt)])
+                score = self.guardrails.prompt_injection_score(
+                    prompt, turns=turns, beside_prompt=beside_prompt
+                )
         except GuardrailUnavailable as error:
             invocation.record_guardrail(
                 PROMPT_INJECTION, decision="unavailable", error_code=error.code
@@ -424,7 +491,13 @@ class EquityResearchWorkflow:
             return self._published
 
     def _start_conversation(
-        self, prompt: str, invocation: Invocation, *, model: BedrockModel, turns: Sequence[Turn]
+        self,
+        prompt: str,
+        invocation: Invocation,
+        *,
+        model: BedrockModel,
+        turns: Sequence[Turn],
+        preferences: Sequence[str],
     ) -> tuple[Conversation, dict[str, Partitions]]:
         published = self.published_tables(invocation)
         instructions = equity_research_context(
@@ -442,9 +515,23 @@ class EquityResearchWorkflow:
             model=model,
             turns=turns,
             # With the prompt, so that every question shares the instructions that Bedrock caches.
-            prompt_instruction=EARLIER_TURNS if turns else None,
+            beside_prompt=[
+                *([EARLIER_TURNS] if turns else []),
+                *([_preferences_text(preferences)] if preferences else []),
+            ],
         )
         return conversation, published
+
+
+def _preferences_text(preferences: Sequence[str]) -> str:
+    """The user's preferences, as the model reads them beside the prompt."""
+    return "\n".join([PREFERENCES, *(f"- {preference}" for preference in preferences)])
+
+
+def _aws_error_code(error: BotoCoreError | ClientError) -> str:
+    if isinstance(error, ClientError):
+        return str(error.response.get("Error", {}).get("Code", type(error).__name__))
+    return type(error).__name__
 
 
 def _row_count(result: dict[str, Any]) -> str:

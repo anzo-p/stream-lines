@@ -11,6 +11,7 @@ pub(crate) struct ConversationSettings {
     pub(crate) language_model: LanguageModelSettings,
     pub(crate) saved_conversation: SavedConversationLimits,
     pub(crate) question_helper: QuestionHelperSettings,
+    pub(crate) preferences: PreferenceSettings,
     stream_keepalive_seconds: u64,
     patience: HashMap<String, Patience>,
 }
@@ -26,6 +27,13 @@ enum Patience {
         #[serde(rename = "plusSeconds")]
         plus_seconds: u64,
     },
+}
+
+/// Where AgentCore Memory keeps the preferences that it notes of each user, as a template with
+/// `{actorId}` in it.
+#[derive(Deserialize)]
+pub(crate) struct PreferenceSettings {
+    pub(crate) namespace: String,
 }
 
 #[derive(Deserialize)]

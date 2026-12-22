@@ -15,6 +15,7 @@ type Conversation = {
   equityResearchModels: EquityResearchModels;
   languageModel: LanguageModel;
   patience: Record<string, Patience>;
+  preferences: { namespace: string };
 };
 
 const conversation = JSON.parse(readFileSync(sharedConversationFile, 'utf8')) as Conversation;
@@ -24,6 +25,13 @@ export function languageModelId(): string {
   if (typeof modelId !== 'string' || modelId.trim() === '')
     throw new Error(`${sharedConversationFile}: languageModel needs a modelId`);
   return modelId;
+}
+
+export function preferencesNamespace(): string {
+  const { namespace } = conversation.preferences;
+  if (typeof namespace !== 'string' || !namespace.includes('{actorId}'))
+    throw new Error(`${sharedConversationFile}: preferences needs a namespace with {actorId} in it`);
+  return namespace;
 }
 
 export function patienceSeconds(name: string): number {

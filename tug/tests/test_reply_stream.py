@@ -54,7 +54,13 @@ def post(answer: Callable[..., Any], **question: Any) -> TestResponse:
 
 
 def answer_like_the_examples(
-    prompt: str, deadline: float, invocation: Invocation, *, model: object, turns: object
+    prompt: str,
+    deadline: float,
+    invocation: Invocation,
+    *,
+    model: object,
+    turns: object,
+    actor_id: object,
 ) -> Any:
     invocation.report_progress(PROGRESS[1]["message"])
     return "answered", {"answer": DELTA[1]["text"], "query_ids": []}
@@ -62,7 +68,13 @@ def answer_like_the_examples(
 
 def failing_with(failure: Exception) -> Callable[..., Any]:
     def answer(
-        prompt: str, deadline: float, invocation: Invocation, *, model: object, turns: object
+        prompt: str,
+        deadline: float,
+        invocation: Invocation,
+        *,
+        model: object,
+        turns: object,
+        actor_id: object,
     ) -> Any:
         raise failure
 
@@ -102,17 +114,28 @@ class ReplyStreamTests(unittest.TestCase):
         check_fits(REFUSAL, response.get_json())
         self.assertEqual(response.get_json()["code"], "invalid_prompt")
 
-    def test_answers_with_the_turns_before_the_prompt(self) -> None:
+    def test_answers_with_the_turns_before_the_prompt_as_the_user(self) -> None:
         received = []
 
         def answer(prompt: str, deadline: float, invocation: Invocation, **options: Any) -> Any:
-            received.append(options["turns"])
+            received.append((options["turns"], options["actor_id"]))
             return answer_like_the_examples(prompt, deadline, invocation, **options)
 
-        with self.assertLogs("tug.invocations", level="INFO"):
-            events = reply_stream_events(post(answer, **FOLLOW_UP))
-        self.assertEqual(events, [PROGRESS, DELTA, DONE])
-        self.assertEqual(received, [[Turn(**turn) for turn in FOLLOW_UP["turns"]]])
+        with self.assertLogs("tug.invocations", level="INFO") as logs:
+            events = [reply_stream_events(post(answer, **asked)) for asked in (FOLLOW_UP, QUESTION)]
+        self.assertEqual(events, [[PROGRESS, DELTA, DONE]] * 2)
+        turns = [Turn(**turn) for turn in FOLLOW_UP["turns"]]
+        self.assertEqual(received, [(turns, FOLLOW_UP["actorId"]), ([], None)])
+        self.assertNotIn(FOLLOW_UP["actorId"], " ".join(logs.output))
+
+    def test_takes_an_actor_id_only_in_the_shape_that_brook_makes(self) -> None:
+        brooks = FOLLOW_UP["actorId"]
+        for actor_id in (brooks.upper(), brooks[:-1], brooks + "0", "", 1, None):
+            with self.subTest(actor_id=actor_id), self.assertLogs("tug.invocations", level="INFO"):
+                response = post(answer_like_the_examples, actorId=actor_id)
+                self.assertEqual(response.status_code, 400)
+                check_fits(REFUSAL, response.get_json())
+                self.assertEqual(response.get_json()["code"], "invalid_prompt")
 
     def test_takes_as_many_turns_as_the_limits_allow_and_no_more(self) -> None:
         question = {"role": "user", "content": "q"}
@@ -151,8 +174,9 @@ class ReplyStreamTests(unittest.TestCase):
         # Escaped in JSON as \uXXXX\uXXXX, the most bytes that one character can take.
         text = "\U0001f600" * (MAX_CHARS_WITH_PROMPT // (turn_count + 1))
         roles = ("user", "assistant") * (turn_count // 2)
+        turns = [{"role": role, "content": text} for role in roles]
         body = json.dumps(
-            {"prompt": text, "turns": [{"role": role, "content": text} for role in roles]}
+            {"prompt": text, "model": "nova", "actorId": FOLLOW_UP["actorId"], "turns": turns}
         )
         self.assertLessEqual(len(body), MAX_BODY_BYTES)
 
@@ -162,7 +186,7 @@ class ReplyStreamTests(unittest.TestCase):
             app,
             answer=answer_like_the_examples,
             answer_workers=AnswerWorkers(max_workers=1),
-            models={"default": model},
+            models={"default": model, "nova": model},
             question_helper=Mock(),
         )
         with self.assertLogs("tug.invocations", level="INFO"):

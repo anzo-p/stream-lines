@@ -36,7 +36,13 @@ class ProgressStreamTests(unittest.TestCase):
         update_received = Event()
 
         def answer(
-            prompt: str, deadline: float, invocation: Invocation, *, model: object, turns: object
+            prompt: str,
+            deadline: float,
+            invocation: Invocation,
+            *,
+            model: object,
+            turns: object,
+            actor_id: object,
         ) -> Any:
             invocation.report_progress("Running query 1")
             if not update_received.wait(timeout=5):
@@ -91,6 +97,7 @@ class ProgressStreamTests(unittest.TestCase):
                 *,
                 model: object,
                 turns: object,
+                actor_id: object,
                 failure: Exception = error,
             ) -> Any:
                 invocation.report_progress("Asking the model")
@@ -111,7 +118,13 @@ class ProgressStreamTests(unittest.TestCase):
         work_stopped = Event()
 
         def answer(
-            prompt: str, deadline: float, invocation: Invocation, *, model: object, turns: object
+            prompt: str,
+            deadline: float,
+            invocation: Invocation,
+            *,
+            model: object,
+            turns: object,
+            actor_id: object,
         ) -> Any:
             invocation.report_progress("Running query 1")
             started = monotonic()
@@ -135,7 +148,13 @@ class ProgressStreamTests(unittest.TestCase):
         stopped_by_the_deadline = Event()
 
         def answer(
-            prompt: str, deadline: float, invocation: Invocation, *, model: object, turns: object
+            prompt: str,
+            deadline: float,
+            invocation: Invocation,
+            *,
+            model: object,
+            turns: object,
+            actor_id: object,
         ) -> Any:
             invocation.report_progress("Running query 1")
             release.wait(timeout=5)

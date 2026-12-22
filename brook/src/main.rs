@@ -68,6 +68,7 @@ async fn main() -> Result<()> {
             aws_sdk_bedrockagentcore::Client::from_conf(agentcore),
             tug.runtime,
             tug.session_key,
+            tug.preferences_memory_id,
         )
     });
 

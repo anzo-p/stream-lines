@@ -1,4 +1,5 @@
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -20,8 +21,18 @@ class Turn:
     content: str
 
     def message(self) -> dict[str, Any]:
-        """The turn as Bedrock reads a message, both in a conversation and in guardrail checks."""
+        """The turn as Bedrock reads a message."""
         return {"role": self.role, "content": [{"text": self.content}]}
+
+
+def messages(
+    prompt: str, turns: Sequence[Turn] = (), beside_prompt: Sequence[str] = ()
+) -> list[dict[str, Any]]:
+    """The turns, then the prompt with the texts beside it in its message, as Bedrock reads them
+    both in a conversation and in guardrail checks."""
+    question = Turn("user", prompt).message()
+    question["content"].extend({"text": text} for text in beside_prompt)
+    return [*(turn.message() for turn in turns), question]
 
 
 def patience_seconds(name: str, patience: dict[str, Any] = CONVERSATION["patience"]) -> int:

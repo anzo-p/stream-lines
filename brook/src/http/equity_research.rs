@@ -1,8 +1,9 @@
 use axum::{
     Extension, Json, Router,
     extract::{State, rejection::JsonRejection},
+    http::StatusCode,
     response::Response,
-    routing::post,
+    routing::{delete, post},
 };
 use serde::Deserialize;
 
@@ -27,8 +28,11 @@ pub(super) fn router(
     Router::new()
         .route("/v1/equity-research", post(reply))
         .route("/v1/equity-research/suggestions", post(suggest))
+        .route("/v1/equity-research/preferences", delete(forget))
         .with_state((agent, store))
 }
+
+type AgentState = State<(Option<EquityResearchAgent>, Option<ConversationStore>)>;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -42,7 +46,7 @@ struct EquityResearchQuestion {
 }
 
 async fn reply(
-    State((agent, store)): State<(Option<EquityResearchAgent>, Option<ConversationStore>)>,
+    State((agent, store)): AgentState,
     Extension(user): Extension<AuthenticatedUser>,
     payload: Result<Json<EquityResearchQuestion>, JsonRejection>,
 ) -> Result<Response, HttpError> {
@@ -91,7 +95,7 @@ struct QuestionDraft {
 }
 
 async fn suggest(
-    State((agent, _)): State<(Option<EquityResearchAgent>, Option<ConversationStore>)>,
+    State((agent, _)): AgentState,
     Extension(user): Extension<AuthenticatedUser>,
     payload: Result<Json<QuestionDraft>, JsonRejection>,
 ) -> Result<Json<QuestionSuggestions>, HttpError> {
@@ -105,6 +109,18 @@ async fn suggest(
         .await
         .map_err(AppError::from)?;
     Ok(Json(suggestions))
+}
+
+async fn forget(
+    State((agent, _)): AgentState,
+    Extension(user): Extension<AuthenticatedUser>,
+) -> Result<StatusCode, HttpError> {
+    let agent = agent.ok_or(AppError::EquityResearchNotConfigured)?;
+    agent
+        .forget_preferences(&user)
+        .await
+        .map_err(AppError::from)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 fn check_prompt(prompt: &str) -> Result<(), AppError> {
@@ -233,9 +249,20 @@ mod tests {
         }
     }
 
+    const MEMORY_ID: &str = "equity_research_preferences-a1B2c3D4e5";
+    const PREFERENCES: &str = "/v1/equity-research/preferences";
+
     fn brook_with(
         fixture: &(impl HttpConnector + Clone + 'static),
         store: Option<ConversationStore>,
+    ) -> Router {
+        brook_serving(fixture, store, Some(MEMORY_ID.into()))
+    }
+
+    fn brook_serving(
+        fixture: &(impl HttpConnector + Clone + 'static),
+        store: Option<ConversationStore>,
+        preferences_memory_id: Option<String>,
     ) -> Router {
         let connector = fixture.clone();
         let client = aws_sdk_bedrockagentcore::Client::from_conf(
@@ -261,6 +288,7 @@ mod tests {
                     .into(),
             ),
             hmac::Key::new(hmac::HMAC_SHA256, &[1; 32]),
+            preferences_memory_id,
         );
         let direct_connector = fixture.clone();
         let language_model = LanguageModel::new(
@@ -443,13 +471,194 @@ mod tests {
             );
         }
 
+        let mut sent = tug.0.lock().unwrap().clone();
+        let actor_ids: Vec<Value> = sent
+            .iter_mut()
+            .map(|question| question.as_object_mut().unwrap().remove("actorId").unwrap())
+            .collect();
+        assert_eq!(actor_ids[0], actor_ids[1], "one user is one actor");
+        let mut follow_up = equity_research_agent_example("Question", 1);
+        follow_up.as_object_mut().unwrap().remove("actorId");
         assert_eq!(
-            *tug.0.lock().unwrap(),
+            sent,
             vec![
-                equity_research_agent_example("Question", 1),
+                follow_up,
                 json!({"prompt": "How did Apple do in November?"}),
             ]
         );
+    }
+
+    /// Tug with AgentCore Memory, which keeps two preferences of each user, one per page, or
+    /// pages without end. It keeps what Brook sent it.
+    #[derive(Clone, Debug, Default)]
+    struct TugWithMemory {
+        sent: Arc<Mutex<Vec<(String, Value)>>>,
+        deletes_fail: bool,
+        endless: bool,
+    }
+
+    impl HttpConnector for TugWithMemory {
+        fn call(&self, request: HttpRequest) -> HttpConnectorFuture {
+            let uri = request.uri().to_owned();
+            assert!(
+                uri.contains("/runtimes/") || uri.contains(&format!("/memories/{MEMORY_ID}/")),
+                "{uri}"
+            );
+            let sent: Value =
+                serde_json::from_slice(request.body().bytes().expect("Brook sends JSON")).unwrap();
+            self.sent.lock().unwrap().push((uri.clone(), sent.clone()));
+            let record_id = |page: &str| format!("mem-{page}-{}", "a".repeat(34));
+            let (content_type, body) = if uri.contains("/runtimes/") {
+                check_tug_request(&sent);
+                ("text/event-stream", server_sent(&example_events()))
+            } else if uri.ends_with("/memoryRecords/batchDelete") {
+                let records: Vec<Value> = sent["records"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|record| {
+                        json!({"memoryRecordId": record["memoryRecordId"], "status": if self.deletes_fail { "FAILED" } else { "SUCCEEDED" }})
+                    })
+                    .collect();
+                let (succeeded, failed) = if self.deletes_fail {
+                    (json!([]), json!(records))
+                } else {
+                    (json!(records), json!([]))
+                };
+                let reply = json!({"successfulRecords": succeeded, "failedRecords": failed});
+                ("application/json", reply.to_string())
+            } else {
+                let page = if sent.get("nextToken").is_some() {
+                    "2"
+                } else {
+                    "1"
+                };
+                let mut reply = json!({"memoryRecordSummaries": [{
+                    "memoryRecordId": record_id(page),
+                    "content": {"text": "Prefers answers as tables"},
+                    "memoryStrategyId": "preferences-a1B2c3D4e5",
+                    "namespaces": [sent["namespace"]],
+                    "createdAt": 1_766_404_800,
+                }]});
+                if page == "1" || self.endless {
+                    reply["nextToken"] = json!("page-2");
+                }
+                ("application/json", reply.to_string())
+            };
+            let mut response = HttpResponse::new(200.try_into().unwrap(), SdkBody::from(body));
+            response.headers_mut().insert("content-type", content_type);
+            HttpConnectorFuture::ready(Ok(response))
+        }
+    }
+
+    impl TugWithMemory {
+        async fn forget(&self, brook: Router, token: &str) -> (StatusCode, String) {
+            let request = axum::http::Request::delete(PREFERENCES)
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap();
+            let response = brook.oneshot(request).await.unwrap();
+            let status = response.status();
+            let body = axum::body::to_bytes(response.into_body(), 1 << 20)
+                .await
+                .unwrap();
+            let body = String::from_utf8(body.to_vec()).unwrap();
+            check_reply("DELETE", PREFERENCES, status.as_u16(), &body);
+            (status, body)
+        }
+
+        fn sent_to(&self, path_end: &str) -> Vec<Value> {
+            let sent = self.sent.lock().unwrap();
+            let to_path = sent.iter().filter(|(uri, _)| uri.ends_with(path_end));
+            to_path.map(|(_, body)| body.clone()).collect()
+        }
+    }
+
+    #[tokio::test]
+    async fn forgets_the_preferences_that_tug_keeps_of_the_user_and_no_others() {
+        let tug = TugWithMemory::default();
+        let brook = brook_with(&tug, None);
+        let ask = axum::http::Request::post("/v1/equity-research")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::AUTHORIZATION, format!("Bearer {TOKEN}"))
+            .body(Body::from(r#"{"prompt":"Test question"}"#))
+            .unwrap();
+        text(brook.clone().oneshot(ask).await.unwrap()).await;
+
+        assert_eq!(
+            tug.forget(brook.clone(), TOKEN).await,
+            (StatusCode::NO_CONTENT, String::new())
+        );
+        assert_eq!(
+            tug.forget(brook, OTHER_USER_TOKEN).await.0,
+            StatusCode::NO_CONTENT
+        );
+
+        let (asked, listed, deleted) = (
+            tug.sent_to("/invocations"),
+            tug.sent_to("/memoryRecords"),
+            tug.sent_to("/batchDelete"),
+        );
+        let actor_id = asked[0]["actorId"].as_str().unwrap();
+        let namespace = CONVERSATION_SETTINGS
+            .preferences
+            .namespace
+            .replace("{actorId}", actor_id);
+        assert_eq!(
+            listed[..2],
+            [
+                json!({"namespace": namespace, "maxResults": 100}),
+                json!({"namespace": namespace, "maxResults": 100, "nextToken": "page-2"}),
+            ]
+        );
+        let records = |page: &str| json!({"memoryRecordId": format!("mem-{page}-{}", "a".repeat(34)), "namespace": namespace});
+        assert_eq!(deleted[0], json!({"records": [records("1"), records("2")]}));
+        assert_ne!(
+            listed[2]["namespace"],
+            json!(namespace),
+            "users have their own"
+        );
+        assert_eq!(deleted.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn says_when_it_could_not_forget() {
+        let failing = TugWithMemory {
+            deletes_fail: true,
+            ..Default::default()
+        };
+        let endless = TugWithMemory {
+            endless: true,
+            ..Default::default()
+        };
+        let without_memory = TugWithMemory::default();
+        for (tug, brook, status, code) in [
+            (
+                &failing,
+                brook_with(&failing, None),
+                StatusCode::BAD_GATEWAY,
+                "upstream_error",
+            ),
+            (
+                &endless,
+                brook_with(&endless, None),
+                StatusCode::BAD_GATEWAY,
+                "upstream_error",
+            ),
+            (
+                &without_memory,
+                brook_serving(&without_memory, None, None),
+                StatusCode::SERVICE_UNAVAILABLE,
+                "preferences_not_configured",
+            ),
+        ] {
+            let (replied, body) = tug.forget(brook, TOKEN).await;
+            let failure: Value = serde_json::from_str(&body).unwrap();
+            assert_eq!((replied, failure["code"].as_str()), (status, Some(code)));
+        }
+        assert!(without_memory.sent.lock().unwrap().is_empty());
+        let deleted = endless.sent_to("/batchDelete");
+        assert!(!deleted.is_empty(), "it deletes what it could list");
     }
 
     #[tokio::test]

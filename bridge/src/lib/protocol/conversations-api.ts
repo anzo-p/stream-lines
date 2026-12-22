@@ -58,7 +58,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Ask the equity research agent */
+        /**
+         * Ask the equity research agent
+         * @description The agent also notes the user's preferences from the question and its answer, and uses them in later answers, until the user has them forgotten.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -134,6 +137,45 @@ export interface paths {
             };
         };
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/equity-research/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Forget my preferences
+         * @description The equity research agent notes the user's preferences from their questions and its answers, and uses them in later answers. This deletes all it has noted. It notes them in the background, so one from the last few minutes can still come back.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Forgotten, or there were none. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Unauthorized"];
+                default: components["responses"]["Refused"];
+            };
+        };
         options?: never;
         head?: never;
         patch?: never;

@@ -17,13 +17,14 @@ export const tugRuntimeArnParameterName = '/stream-lines/tug/runtime-arn';
 
 interface TugProps {
   lake: LakeStack;
+  preferences: agentcore.CfnMemory;
   settings: TugSettings;
 }
 
 export class Tug extends Construct {
   readonly runtimeArn: string;
 
-  constructor(scope: Construct, id: string, { lake, settings }: TugProps) {
+  constructor(scope: Construct, id: string, { lake, preferences, settings }: TugProps) {
     super(scope, id);
 
     const stack = cdk.Stack.of(this);
@@ -111,6 +112,10 @@ export class Tug extends Construct {
         resources: [interpreter.attrCodeInterpreterArn]
       },
       {
+        actions: ['bedrock-agentcore:CreateEvent', 'bedrock-agentcore:RetrieveMemoryRecords'],
+        resources: [preferences.attrMemoryArn]
+      },
+      {
         actions: [
           'athena:StartQueryExecution',
           'athena:GetQueryExecution',
@@ -172,6 +177,7 @@ export class Tug extends Construct {
         TUG_MAX_MODEL_TURNS: settings.maxModelTurns,
         TUG_MAX_PYTHON_SESSIONS: settings.maxPythonSessions,
         TUG_MAX_QUERY_ATTEMPTS: settings.maxQueryAttempts,
+        TUG_PREFERENCES_MEMORY_ID: preferences.attrMemoryId,
         TUG_PROMPT_INJECTION_THRESHOLD: settings.promptInjectionThreshold
       },
       lifecycleConfiguration: { idleRuntimeSessionTimeout: 120, maxLifetime: 3600 },

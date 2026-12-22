@@ -1,7 +1,8 @@
+mod preferences;
 mod reply_stream;
 mod runtime;
-mod session;
 mod suggestions;
+mod user_ids;
 
 use std::{sync::Arc, time::Duration};
 
@@ -16,10 +17,11 @@ use tracing::{info, warn};
 
 use crate::{auth::AuthenticatedUser, config::CONVERSATION_SETTINGS, conversation::Turn};
 
+pub(crate) use self::preferences::PreferencesError;
 pub(crate) use self::reply_stream::TugReplyStream;
 pub use self::runtime::TugRuntime;
-use self::session::session_id;
 pub(crate) use self::suggestions::QuestionSuggestions;
+use self::user_ids::{actor_id, session_id};
 
 const EVENT_STREAM: &str = "text/event-stream";
 const JSON: &str = "application/json";
@@ -30,14 +32,22 @@ pub struct EquityResearchAgent {
     client: Client,
     runtime: TugRuntime,
     session_key: Arc<hmac::Key>,
+    /// Where AgentCore keeps the users' preferences, for Brook to forget them.
+    preferences_memory_id: Option<String>,
 }
 
 impl EquityResearchAgent {
-    pub fn new(client: Client, runtime: TugRuntime, session_key: hmac::Key) -> Self {
+    pub fn new(
+        client: Client,
+        runtime: TugRuntime,
+        session_key: hmac::Key,
+        preferences_memory_id: Option<String>,
+    ) -> Self {
         Self {
             client,
             runtime,
             session_key: Arc::new(session_key),
+            preferences_memory_id,
         }
     }
 
@@ -50,10 +60,12 @@ impl EquityResearchAgent {
     ) -> Result<TugReplyStream, TugError> {
         let started = Instant::now();
         let deadline = started + CONVERSATION_SETTINGS.tug_patience();
+        let actor_id = actor_id(&self.session_key, user);
         let prompt = TugPrompt {
             prompt,
             model,
             turns,
+            actor_id: &actor_id,
         };
         let output = timeout_at(deadline, self.invoke_runtime(user, &prompt, EVENT_STREAM))
             .await
@@ -199,6 +211,8 @@ struct TugPrompt<'a> {
     model: Option<&'a str>,
     #[serde(skip_serializing_if = "<[Turn]>::is_empty")]
     turns: &'a [Turn],
+    #[serde(rename = "actorId")]
+    actor_id: &'a str,
 }
 
 #[cfg(test)]
@@ -305,6 +319,7 @@ mod tests {
             ),
             runtime,
             hmac::Key::new(hmac::HMAC_SHA256, &[1; 32]),
+            None,
         );
         let user = user("user-1");
 

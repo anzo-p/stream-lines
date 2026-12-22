@@ -50,7 +50,8 @@ impl From<AppError> for HttpError {
             | AppError::ConversationsNotConfigured
             | AppError::SharingNotConfigured
             | AppError::EquityResearchOffline
-            | AppError::EquityResearchModelUnavailable => StatusCode::SERVICE_UNAVAILABLE,
+            | AppError::EquityResearchModelUnavailable
+            | AppError::PreferencesNotConfigured => StatusCode::SERVICE_UNAVAILABLE,
             AppError::EncodeError => StatusCode::INTERNAL_SERVER_ERROR,
             AppError::UpstreamTimeout(_) => StatusCode::GATEWAY_TIMEOUT,
             AppError::UpstreamError(_)

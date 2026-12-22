@@ -42,9 +42,12 @@ class Invocation:
         self.outcome: str | None = None
         self.model_id: str | None = None
         self.earlier_turns = 0
+        self.preferences_used = 0
+        self.kept_in_memory = False
         self.report_progress: Callable[[str], None] = lambda update: None
         self._lock = Lock()
         self._service_seconds = {
+            "memory": 0.0,
             "guardrail": 0.0,
             "glue": 0.0,
             "bedrock": 0.0,
@@ -166,7 +169,10 @@ class Invocation:
                 "http_status": status_code,
                 "model_id": self.model_id,
                 "earlier_turns": self.earlier_turns,
+                "preferences_used": self.preferences_used,
+                "kept_in_memory": self.kept_in_memory,
                 "elapsed_ms": round(1000 * (now - self.started_at)),
+                "memory_ms": round(1000 * seconds["memory"]),
                 "guardrail_ms": round(1000 * seconds["guardrail"]),
                 **self._guardrail,
                 "glue_ms": round(1000 * seconds["glue"]),

@@ -3,7 +3,7 @@ from typing import Any
 
 from botocore.exceptions import BotoCoreError, ClientError
 
-from ..conversation import Turn
+from ..conversation import Turn, messages
 
 PROMPT_INJECTION = "PROMPT_INJECTION"
 
@@ -18,11 +18,13 @@ class Guardrails:
     def __init__(self, client: Any) -> None:
         self._client = client
 
-    def prompt_injection_score(self, turns: Sequence[Turn]) -> float:
-        """One score for all the turns, the last of them the prompt."""
+    def prompt_injection_score(
+        self, prompt: str, *, turns: Sequence[Turn] = (), beside_prompt: Sequence[str] = ()
+    ) -> float:
+        """One score for the prompt, the turns before it and the texts beside it."""
         try:
             response = self._client.invoke_guardrail_checks(
-                messages=[turn.message() for turn in turns],
+                messages=messages(prompt, turns, beside_prompt),
                 checks={"promptAttack": {"categories": [{"category": PROMPT_INJECTION}]}},
             )
         except ClientError as error:

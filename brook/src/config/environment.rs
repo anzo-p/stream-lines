@@ -34,6 +34,7 @@ pub(crate) struct SharingSettings {
 pub(crate) struct TugSettings {
     pub(crate) runtime: TugRuntime,
     pub(crate) session_key: hmac::Key,
+    pub(crate) preferences_memory_id: Option<String>,
 }
 
 impl Config {
@@ -59,6 +60,7 @@ impl Config {
             Some(runtime) => Some(TugSettings {
                 runtime,
                 session_key: tug_session_key(aws, on_lambda).await?,
+                preferences_memory_id: optional_env("BROOK_PREFERENCES_MEMORY_ID")?,
             }),
             None => None,
         };
