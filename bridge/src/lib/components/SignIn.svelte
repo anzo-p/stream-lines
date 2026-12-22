@@ -7,7 +7,7 @@
 <button
 	type="button"
 	onclick={() => void signIn()}
-	class="w-full rounded-3xl bg-amber-100 px-4 py-4 font-medium text-amber-900 hover:bg-amber-200 dark:bg-amber-900 dark:text-amber-100 dark:hover:bg-amber-800"
+	class="w-full rounded-3xl bg-gold/25 px-4 py-4 font-medium hover:bg-gold/35 dark:bg-send/50 dark:hover:bg-send/70"
 >
 	{label}
 </button>
