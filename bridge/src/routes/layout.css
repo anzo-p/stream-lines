@@ -1,6 +1,9 @@
 @import 'tailwindcss';
 @plugin '@tailwindcss/typography';
 
+/* The theme named on the html element, not the device's setting, decides. */
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+
 @theme {
 	--color-send: oklch(55% 0.11 163);
 	--container-sidebar: 17.5rem;
@@ -38,4 +41,45 @@
 	overflow: hidden;
 	clip-path: inset(50%);
 	white-space: nowrap;
+}
+
+[data-theme='dark'] {
+	color-scheme: dark;
+}
+
+/* Creamy paper and chocolate ink: in light, white and the zinc grays turn sepia. */
+[data-theme='light'] {
+	color-scheme: light;
+	--color-white: #f4ecd8;
+	--color-zinc-50: #eee4cc;
+	--color-zinc-100: #e7dabd;
+	--color-zinc-200: #ddcdaa;
+	--color-zinc-300: #cbb68f;
+	--color-zinc-400: #ab9170;
+	--color-zinc-500: #87694c;
+	--color-zinc-600: #6d523a;
+	--color-zinc-700: #58402c;
+	--color-zinc-800: #473120;
+	--color-zinc-900: #3b2618;
+	--color-zinc-950: #2b1a10;
+
+	/* The typography styles carry fixed grays of their own. These are prose-zinc's shades. */
+	& .prose {
+		--tw-prose-body: var(--color-zinc-700);
+		--tw-prose-headings: var(--color-zinc-900);
+		--tw-prose-lead: var(--color-zinc-600);
+		--tw-prose-links: var(--color-zinc-900);
+		--tw-prose-bold: var(--color-zinc-900);
+		--tw-prose-counters: var(--color-zinc-500);
+		--tw-prose-bullets: var(--color-zinc-300);
+		--tw-prose-hr: var(--color-zinc-200);
+		--tw-prose-quotes: var(--color-zinc-900);
+		--tw-prose-quote-borders: var(--color-zinc-200);
+		--tw-prose-captions: var(--color-zinc-500);
+		--tw-prose-code: var(--color-zinc-900);
+		--tw-prose-pre-code: var(--color-zinc-200);
+		--tw-prose-pre-bg: var(--color-zinc-800);
+		--tw-prose-th-borders: var(--color-zinc-300);
+		--tw-prose-td-borders: var(--color-zinc-200);
+	}
 }

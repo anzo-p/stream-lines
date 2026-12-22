@@ -4,6 +4,7 @@
 	import ForgetPreferences from '#lib/components/ForgetPreferences.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import Sidebar from '#lib/components/Sidebar.svelte';
+	import ThemeSwitch from '#lib/components/ThemeSwitch.svelte';
 	import { conversations } from '#lib/conversations/store.svelte.ts';
 	import { modeDetails, modes } from '#lib/modes.ts';
 	import {
@@ -12,6 +13,7 @@
 		session,
 		signOut
 	} from '#lib/session/session.svelte.ts';
+	import { showTheme } from '#lib/theme/theme.svelte.ts';
 	import { goto, replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -19,6 +21,8 @@
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
+
+	showTheme();
 
 	const externalLinks = [
 		{
@@ -151,6 +155,7 @@
 				</div>
 			{/if}
 			<div class="ml-auto flex items-center gap-3 text-sm">
+				<ThemeSwitch />
 				{#each externalLinks as link (link.href)}
 					<a
 						href={link.href}
