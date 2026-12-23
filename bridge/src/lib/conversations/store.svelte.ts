@@ -4,6 +4,7 @@ import {
 	asFailure,
 	BrookError,
 	isFailure,
+	stopEquityResearchAnswer,
 	type BrookFailure
 } from '../brook/client.ts';
 import {
@@ -83,6 +84,7 @@ class Conversations {
 	firstSyncDone = $state(false);
 	syncProblem = $state('');
 	#answering: AbortController | null = null;
+	#idOfQuestionTugAnswers: string | null = null;
 	#waiting: AbortController | null = null;
 	#syncing = new AbortController();
 	#writes = Promise.resolve();
@@ -134,10 +136,23 @@ class Conversations {
 	}
 
 	stop() {
+		const waitedIn = this.waiting ? this.active : null;
+		const tugQuestionId =
+			this.#idOfQuestionTugAnswers ??
+			(waitedIn?.mode === 'equity-research' ? unansweredIn(waitedIn)?.id : undefined);
+		if (tugQuestionId) void this.#stopTug(tugQuestionId);
 		this.#answering?.abort();
-		if (this.waiting && this.active) {
+		if (waitedIn) {
 			this.#stopWaiting();
-			this.#endWithFailure(this.active, { code: stoppedByUser, message: 'Stopped' });
+			this.#endWithFailure(waitedIn, { code: stoppedByUser, message: 'Stopped' });
+		}
+	}
+
+	async #stopTug(questionId: string) {
+		try {
+			await stopEquityResearchAnswer(questionId, await freshAccessToken(), this.#syncing.signal);
+		} catch {
+			// Stopped here all the same, and Brook adds no answer to a stopped question.
 		}
 	}
 
@@ -224,6 +239,7 @@ class Conversations {
 		conversation.shownMessageId = reply.id;
 		const controller = new AbortController();
 		this.#answering = controller;
+		this.#idOfQuestionTugAnswers = conversation.mode === 'equity-research' ? asked.id : null;
 		this.#isAnswering = true;
 		conversation.updatedAt = Date.now();
 		conversation.sharedBy = undefined;
@@ -275,6 +291,7 @@ class Conversations {
 		} finally {
 			this.#isAnswering = false;
 			this.#answering = null;
+			this.#idOfQuestionTugAnswers = null;
 			const signedOutMeanwhile = !this.all.includes(conversation);
 			const questionIsSaved = conversation.version > 0 && !conversation.needsSaving;
 			const nothingElseSaved = savedVersion === conversation.version + 1;

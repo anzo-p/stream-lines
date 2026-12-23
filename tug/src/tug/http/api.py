@@ -15,6 +15,8 @@ from ..deadline import (
     REQUEST_TIMEOUT,
     AnswerWorkers,
     RequestDeadlineExceeded,
+    RequestStopped,
+    StoppableAnswers,
 )
 from ..invocation import Invocation, invocation_logger
 from ..model_context.publication import CatalogMismatch
@@ -22,9 +24,11 @@ from ..question_helper import QuestionHelper
 from .validation import (
     INVALID_ACTOR_ID,
     INVALID_PROMPT,
+    INVALID_QUESTION_ID,
     INVALID_TURNS,
     MAX_BODY_BYTES,
     is_actor_id,
+    is_uuid,
     read_text,
     read_turns,
 )
@@ -48,6 +52,7 @@ def register_routes(
 ) -> None:
     app.config["MAX_CONTENT_LENGTH"] = MAX_BODY_BYTES
     completions = invocation_logger()
+    stoppable_answers = StoppableAnswers()
 
     @app.get("/ping")
     def ping() -> dict[str, str]:
@@ -70,12 +75,16 @@ def register_routes(
     def invoke() -> ResponseReturnValue:
         invocation = g.invocation = Invocation()
         payload = request.get_json(silent=True)
+        if isinstance(payload, dict) and "stop" in payload:
+            return stop_answer(payload, invocation)
         if isinstance(payload, dict) and "draft" in payload:
             draft = read_text(payload, "draft")
             if draft is None:
                 return {"code": "invalid_prompt", "message": INVALID_PROMPT}, 400
             return suggest_questions(draft, invocation)
-        prompt = read_text(payload, "prompt", beside=frozenset({"model", "turns", "actorId"}))
+        prompt = read_text(
+            payload, "prompt", beside=frozenset({"model", "turns", "actorId", "questionId"})
+        )
         if prompt is None or not isinstance(payload, dict):
             return {"code": "invalid_prompt", "message": INVALID_PROMPT}, 400
         turns = read_turns(payload.get("turns", []), prompt)
@@ -84,6 +93,9 @@ def register_routes(
         actor_id = payload.get("actorId")
         if "actorId" in payload and not is_actor_id(actor_id):
             return {"code": "invalid_prompt", "message": INVALID_ACTOR_ID}, 400
+        question_id = payload.get("questionId")
+        if "questionId" in payload and not is_uuid(question_id):
+            return {"code": "invalid_prompt", "message": INVALID_QUESTION_ID}, 400
         invocation.earlier_turns = len(turns)
         alias = payload.get("model")
         alias = "default" if alias is None else alias
@@ -96,12 +108,20 @@ def register_routes(
         else:
             invocation.model_id = model.model_id
             answer_as_user = partial(answer, model=model, turns=turns, actor_id=actor_id)
-            events = answer_events(answer_as_user, prompt, invocation)
+            events = answer_events(answer_as_user, prompt, question_id, invocation)
         return Response(
             stream(events, invocation),
             mimetype="text/event-stream",
             headers={"Cache-Control": "no-store"},
         )
+
+    def stop_answer(payload: dict[str, Any], invocation: Invocation) -> ResponseReturnValue:
+        question_id = payload["stop"]
+        if len(payload) > 1 or not is_uuid(question_id):
+            return {"code": "invalid_prompt", "message": INVALID_QUESTION_ID}, 400
+        stopped = stoppable_answers.stop(question_id)
+        invocation.outcome = "stopped_an_answer" if stopped else "nothing_to_stop"
+        return {"stopped": stopped}
 
     def suggest_questions(draft: str, invocation: Invocation) -> ResponseReturnValue:
         """The suggestions as one JSON object, or a failure as an error with its status."""
@@ -147,10 +167,14 @@ def register_routes(
             log_completion(invocation, status)
 
     def answer_events(
-        answer: Callable[..., tuple[str, dict[str, Any]]], prompt: str, invocation: Invocation
+        answer: Callable[..., tuple[str, dict[str, Any]]],
+        prompt: str,
+        question_id: str | None,
+        invocation: Invocation,
     ) -> Iterator[Event]:
         """Yields progress updates, then the answer and done, or an error."""
         deadline = invocation.started_at + REQUEST_TIMEOUT
+        stoppable_answers.add(question_id, invocation)
         try:
             running = answer_workers.start(answer, prompt, deadline, invocation)
             for update in running.progress():
@@ -161,12 +185,16 @@ def register_routes(
             invocation.outcome = "timeout"
             timed_out = "The equity research request timed out. Try a more specific question."
             yield from answered(timed_out)
+        except RequestStopped:
+            invocation.outcome = "stopped"
+            yield failed("stopped", "The answer was stopped.", 200)
         except Exception as error:
             failure = known_failure(error, invocation)
             if failure is None:
                 raise
             yield failure
         finally:
+            stoppable_answers.discard(question_id, invocation)
             # A request can end before its answer: at the deadline, or when the caller leaves.
             invocation.stop()
 

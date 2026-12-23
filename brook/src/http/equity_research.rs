@@ -6,6 +6,7 @@ use axum::{
     routing::{delete, post},
 };
 use serde::Deserialize;
+use uuid::Uuid;
 
 use crate::{
     answer_recorder::AnswerRecorder,
@@ -28,6 +29,7 @@ pub(super) fn router(
     Router::new()
         .route("/v1/equity-research", post(reply))
         .route("/v1/equity-research/suggestions", post(suggest))
+        .route("/v1/equity-research/stop", post(stop))
         .route("/v1/equity-research/preferences", delete(forget))
         .with_state((agent, store))
 }
@@ -78,8 +80,9 @@ async fn reply(
     let (prompt, turns) = messages
         .split_last()
         .expect("the prompt is the last message");
+    let question_id = answer_ids.as_ref().map(|ids| ids.question_id);
     let stream = agent
-        .start(&user, &prompt.content, turns, model.as_deref())
+        .start(&user, &prompt.content, turns, model.as_deref(), question_id)
         .await
         .map_err(AppError::from)?;
     let recorder = store
@@ -109,6 +112,29 @@ async fn suggest(
         .await
         .map_err(AppError::from)?;
     Ok(Json(suggestions))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AnswerStop {
+    #[serde(rename = "questionId")]
+    question_id: Uuid,
+}
+
+async fn stop(
+    State((agent, _)): AgentState,
+    Extension(user): Extension<AuthenticatedUser>,
+    payload: Result<Json<AnswerStop>, JsonRejection>,
+) -> Result<StatusCode, HttpError> {
+    let agent = agent.ok_or(AppError::EquityResearchNotConfigured)?;
+    let Json(request) = payload.map_err(|error| {
+        HttpError::invalid_request(error, "Expected a JSON body containing a questionId")
+    })?;
+    agent
+        .stop(&user, request.question_id)
+        .await
+        .map_err(AppError::from)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn forget(
@@ -233,6 +259,7 @@ mod tests {
                         server_sent(&events)
                     }
                     Some("opus") => progress.to_owned() + &failure("model_unavailable"),
+                    Some("stopped") => progress.to_owned() + &failure("stopped"),
                     Some("unknown") => failure("unsupported_model"),
                     Some("broken") => failure("equity_research_failed"),
                     Some(_) => progress.to_owned(),
@@ -725,21 +752,28 @@ mod tests {
         assert_eq!(tug.0.lock().unwrap().len(), 2, "only what fits reaches Tug");
     }
 
-    /// Tug's suggestions as AgentCore passes them on: the reply, or a failure status.
     #[derive(Clone, Debug)]
-    struct SuggestingTug {
+    struct TugReplyingJson {
         status: u16,
         reply: Value,
         sent: Arc<Mutex<Vec<Value>>>,
+        sessions: Arc<Mutex<Vec<String>>>,
     }
 
-    impl HttpConnector for SuggestingTug {
+    impl HttpConnector for TugReplyingJson {
         fn call(&self, request: HttpRequest) -> HttpConnectorFuture {
             assert_eq!(request.headers().get("accept"), Some("application/json"));
             let sent: Value =
                 serde_json::from_slice(request.body().bytes().expect("Brook sends JSON")).unwrap();
             check_tug_request(&sent);
             self.sent.lock().unwrap().push(sent);
+            self.sessions.lock().unwrap().push(
+                request
+                    .headers()
+                    .get("x-amzn-bedrock-agentcore-runtime-session-id")
+                    .expect("Brook supplies a session ID")
+                    .to_owned(),
+            );
             let mut response = HttpResponse::new(
                 self.status.try_into().unwrap(),
                 SdkBody::from(self.reply.to_string()),
@@ -756,21 +790,30 @@ mod tests {
         }
     }
 
-    impl SuggestingTug {
+    impl TugReplyingJson {
         fn replying(status: u16, reply: Value) -> Self {
             Self {
                 status,
                 reply,
                 sent: Arc::default(),
+                sessions: Arc::default(),
             }
         }
 
         async fn suggest(&self, draft: Value) -> (StatusCode, Value) {
-            let path = "/v1/equity-research/suggestions";
+            self.post("/v1/equity-research/suggestions", draft).await
+        }
+
+        async fn stop(&self, stop: Value) -> (StatusCode, Value) {
+            self.post("/v1/equity-research/stop", stop).await
+        }
+
+        /// Brook's reply, checked against the conversations API. Null when it has no body.
+        async fn post(&self, path: &str, body: Value) -> (StatusCode, Value) {
             let request = axum::http::Request::post(path)
                 .header(header::CONTENT_TYPE, "application/json")
                 .header(header::AUTHORIZATION, format!("Bearer {TOKEN}"))
-                .body(Body::from(draft.to_string()))
+                .body(Body::from(body.to_string()))
                 .unwrap();
             let response = brook_with(self, None).oneshot(request).await.unwrap();
             let status = response.status();
@@ -779,7 +822,7 @@ mod tests {
                 .unwrap();
             let body = String::from_utf8(body.to_vec()).unwrap();
             check_reply("POST", path, status.as_u16(), &body);
-            (status, serde_json::from_str(&body).unwrap())
+            (status, serde_json::from_str(&body).unwrap_or(Value::Null))
         }
     }
 
@@ -788,7 +831,7 @@ mod tests {
         let draft = equity_research_agent_example("QuestionDraft", 0);
         for index in [0, 1] {
             let suggestions = equity_research_agent_example("QuestionSuggestions", index);
-            let tug = SuggestingTug::replying(200, suggestions.clone());
+            let tug = TugReplyingJson::replying(200, suggestions.clone());
             assert_eq!(
                 tug.suggest(draft.clone()).await,
                 (StatusCode::OK, suggestions)
@@ -800,7 +843,7 @@ mod tests {
     #[tokio::test]
     async fn refuses_a_draft_that_it_can_not_send_tug() {
         let suggestions = equity_research_agent_example("QuestionSuggestions", 0);
-        let tug = SuggestingTug::replying(200, suggestions);
+        let tug = TugReplyingJson::replying(200, suggestions);
         let too_long = "x".repeat(CONVERSATION_SETTINGS.max_prompt_chars + 1);
         for (draft, status, code) in [
             (
@@ -829,13 +872,79 @@ mod tests {
     async fn a_failure_of_tug_is_an_upstream_error() {
         let unavailable = json!({"code": "model_unavailable", "message": "detail"});
         for (tug, code) in [
-            (SuggestingTug::replying(424, unavailable), "upstream_error"),
             (
-                SuggestingTug::replying(200, json!({"questions": "Apple?"})),
+                TugReplyingJson::replying(424, unavailable),
+                "upstream_error",
+            ),
+            (
+                TugReplyingJson::replying(200, json!({"questions": "Apple?"})),
                 "upstream_invalid",
             ),
         ] {
             let (replied, failure) = tug.suggest(json!({"draft": "Apple?"})).await;
+            assert_eq!(
+                (replied, failure["code"].as_str()),
+                (StatusCode::BAD_GATEWAY, Some(code))
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn sends_the_stop_to_the_session_where_the_users_answers_run() {
+        let answers = AgentCoreFixture::default();
+        let question = axum::http::Request::post("/v1/equity-research")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::AUTHORIZATION, format!("Bearer {TOKEN}"))
+            .body(Body::from(r#"{"prompt":"Test question"}"#))
+            .unwrap();
+        let answered = brook_with(&answers, None).oneshot(question).await.unwrap();
+        assert_eq!(answered.status(), StatusCode::OK);
+        let tug =
+            TugReplyingJson::replying(200, equity_research_agent_example("AnswerStopResult", 0));
+
+        let replied = tug.stop(api_contract::example("AnswerStop")).await;
+
+        assert_eq!(replied, (StatusCode::NO_CONTENT, Value::Null));
+        assert_eq!(
+            *tug.sent.lock().unwrap(),
+            vec![equity_research_agent_example("AnswerStop", 0)]
+        );
+        assert_eq!(
+            *tug.sessions.lock().unwrap(),
+            vec![answers.0.lock().unwrap()[0].clone()]
+        );
+    }
+
+    #[tokio::test]
+    async fn refuses_a_stop_without_a_question_id() {
+        let tug = TugReplyingJson::replying(200, json!({"stopped": true}));
+        let question_id = api_contract::example("AnswerStop")["questionId"].clone();
+        for stop in [
+            json!({}),
+            json!({"questionId": "question-1"}),
+            json!({"questionId": question_id, "prompt": "Apple?"}),
+        ] {
+            let (replied, failure) = tug.stop(stop).await;
+            assert_eq!(
+                (replied, failure["code"].as_str()),
+                (StatusCode::UNPROCESSABLE_ENTITY, Some("invalid_request"))
+            );
+        }
+        assert!(tug.sent.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_stop_that_tug_did_not_take_is_an_upstream_error() {
+        let stop = api_contract::example("AnswerStop");
+        let refused = json!({"code": "invalid_prompt", "message": "detail"});
+        for (tug, code) in [
+            (TugReplyingJson::replying(400, refused), "upstream_error"),
+            (
+                TugReplyingJson::replying(200, json!({"stopped": "yes"})),
+                "upstream_invalid",
+            ),
+        ] {
+            let (replied, failure) = tug.stop(stop.clone()).await;
             assert_eq!(
                 (replied, failure["code"].as_str()),
                 (StatusCode::BAD_GATEWAY, Some(code))
@@ -963,6 +1072,23 @@ mod tests {
 
         let saved = brook.conversation().await;
         assert_eq!(saved["messages"][3]["failure"]["code"], "model_unavailable");
+    }
+
+    #[tokio::test]
+    async fn saves_an_answer_that_tug_stopped_as_stopped_by_the_user() {
+        let brook = SavingBrook::with_saved_question().await;
+
+        let reply = text(brook.ask(TOKEN, "stopped").await).await;
+
+        let stopped = json!({"code": "stopped", "message": "Stopped"});
+        assert!(
+            reply.ends_with(&format!("event: error\ndata: {stopped}\n\n")),
+            "{reply}"
+        );
+        assert_eq!(
+            brook.conversation().await["messages"][3]["failure"],
+            stopped
+        );
     }
 
     #[tokio::test]

@@ -4,7 +4,12 @@ import { Construct } from 'constructs';
 const conversationsRoute = '/v1/conversations';
 const preferencesRoute = '/v1/equity-research/preferences';
 const sharedAnswersRoute = '/v1/shared-answers';
-export const brookPublicRoutes = ['/v1/language-model', '/v1/equity-research', '/v1/equity-research/suggestions'];
+export const brookPublicRoutes = [
+  '/v1/language-model',
+  '/v1/equity-research',
+  '/v1/equity-research/suggestions',
+  '/v1/equity-research/stop'
+];
 export const signInRoutes = ['/oauth2/token', '/oauth2/revoke'];
 const requestsPerIpPerFiveMinutes = 30;
 const conversationRequestsPerIpPerFiveMinutes = 300;

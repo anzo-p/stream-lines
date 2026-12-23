@@ -40,6 +40,10 @@ DONE = example("done", set())
 
 
 def post(answer: Callable[..., Any], **question: Any) -> TestResponse:
+    return invoke(answer, {"prompt": "Question", **question})
+
+
+def invoke(answer: Callable[..., Any], payload: Any) -> TestResponse:
     app = Flask("test-tug-reply-stream")
     app.logger.disabled = True
     model = BedrockModel("fixture")
@@ -50,7 +54,7 @@ def post(answer: Callable[..., Any], **question: Any) -> TestResponse:
         models={"default": model, QUESTION["model"]: model},
         question_helper=Mock(),
     )
-    return app.test_client().post(PATH, json={"prompt": "Question", **question})
+    return app.test_client().post(PATH, json=payload)
 
 
 def answer_like_the_examples(
@@ -133,6 +137,21 @@ class ReplyStreamTests(unittest.TestCase):
         for actor_id in (brooks.upper(), brooks[:-1], brooks + "0", "", 1, None):
             with self.subTest(actor_id=actor_id), self.assertLogs("tug.invocations", level="INFO"):
                 response = post(answer_like_the_examples, actorId=actor_id)
+                self.assertEqual(response.status_code, 400)
+                check_fits(REFUSAL, response.get_json())
+                self.assertEqual(response.get_json()["code"], "invalid_prompt")
+
+    def test_takes_a_question_id_only_as_a_uuid(self) -> None:
+        question_id = FOLLOW_UP["questionId"]
+        unreadable = (question_id.replace("-", ""), question_id[:-1], "", 1, None)
+        payloads = [
+            *({"prompt": "Question", "questionId": unreadable_id} for unreadable_id in unreadable),
+            *({"stop": unreadable_id} for unreadable_id in unreadable),
+            {"stop": question_id, "prompt": "Question"},
+        ]
+        for payload in payloads:
+            with self.subTest(payload=payload), self.assertLogs("tug.invocations", level="INFO"):
+                response = invoke(answer_like_the_examples, payload)
                 self.assertEqual(response.status_code, 400)
                 check_fits(REFUSAL, response.get_json())
                 self.assertEqual(response.get_json()["code"], "invalid_prompt")

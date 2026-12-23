@@ -8,7 +8,7 @@ from urllib.parse import urlparse
 
 from botocore.exceptions import BotoCoreError, ClientError
 
-from ..deadline import require_time_remaining
+from ..deadline import RequestStopped, require_time_remaining
 from ..invocation import Invocation
 
 QUERY_TIMEOUT = 30
@@ -62,6 +62,8 @@ class Athena:
         execution: dict[str, Any] = {}
         try:
             while monotonic() < poll_deadline:
+                if invocation.stopped:
+                    raise RequestStopped
                 execution = self.client.get_query_execution(QueryExecutionId=execution_id)[
                     "QueryExecution"
                 ]

@@ -35,6 +35,7 @@ pub(crate) enum AppError {
     EquityResearchOffline,
     UnsupportedEquityResearchModel,
     EquityResearchModelUnavailable,
+    AnswerStopped,
     PreferencesNotConfigured,
     EncodeError,
     UpstreamTimeout(&'static str),
@@ -122,6 +123,7 @@ impl AppError {
                 "model_unavailable",
                 "The selected model is unavailable. Choose another model",
             ),
+            Self::AnswerStopped => ("stopped", "Stopped"),
             Self::PreferencesNotConfigured => (
                 "preferences_not_configured",
                 "Preferences are not kept here",
@@ -169,6 +171,7 @@ impl From<TugError> for AppError {
             TugError::UnsupportedModel => Self::UnsupportedEquityResearchModel,
             TugError::ModelUnavailable => Self::EquityResearchModelUnavailable,
             TugError::Throttled => Self::Busy("Tug is busy"),
+            TugError::Stopped => Self::AnswerStopped,
             TugError::InvocationFailed(_) => Self::UpstreamError("Could not invoke Tug"),
             TugError::Interrupted => Self::UpstreamError("Tug response was interrupted"),
             TugError::ReplyTooLarge => {

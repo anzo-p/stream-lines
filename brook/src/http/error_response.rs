@@ -42,7 +42,7 @@ impl From<AppError> for HttpError {
             AppError::ConversationNotFound | AppError::SharedAnswerNotFound => {
                 StatusCode::NOT_FOUND
             }
-            AppError::ConversationOutdated => StatusCode::CONFLICT,
+            AppError::ConversationOutdated | AppError::AnswerStopped => StatusCode::CONFLICT,
             AppError::Unauthorized => StatusCode::UNAUTHORIZED,
             AppError::InsufficientScope(_) | AppError::NotSharedByYou => StatusCode::FORBIDDEN,
             AppError::Busy(_)

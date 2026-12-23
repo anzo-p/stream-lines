@@ -34,7 +34,7 @@ curl -N http://127.0.0.1:8081/invocations \
   --data '{"prompt":"Which companies drove the index this month?"}'
 ```
 
-Tug answers with events as it works: updates on each step, then the answer. With an `actorId`, which Brook makes for each user, Tug uses the preferences that AgentCore Memory has noted of the user, and keeps the question and the answer for it to note more. If it is sent `{"draft": "..."}` instead, then it suggests better wordings of the question as plain JSON. The call is described in [equity-research-agent-api.v1.json](../protocol/conversations/equity-research-agent-api.v1.json), and the events in [reply-stream.v1.schema.json](../protocol/conversations/reply-stream.v1.schema.json).
+Tug answers with events as it works: updates on each step, then the answer. With an `actorId`, which Brook makes for each user, Tug uses the preferences that AgentCore Memory has noted of the user, and keeps the question and the answer for it to note more. If it is sent `{"draft": "..."}` instead, then it suggests better wordings of the question as plain JSON. `{"stop": "<questionId>"}` stops the work on the answer to a question that came with that `questionId`, at its next step. The call is described in [equity-research-agent-api.v1.json](../protocol/conversations/equity-research-agent-api.v1.json), and the events in [reply-stream.v1.schema.json](../protocol/conversations/reply-stream.v1.schema.json).
 
 ## Call it on AWS
 

@@ -142,6 +142,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/equity-research/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop the equity research agent's work on the answer to a question
+         * @description The agent stops at its next step, and Brook saves the answer with the failure `stopped`. An answer that has ended is left as it is.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description The SHA-256 of the body, as hex. CloudFront needs it to sign the call, and refuses a call without it. */
+                    "x-amz-content-sha256": components["parameters"]["BodyHash"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AnswerStop"];
+                };
+            };
+            responses: {
+                /** @description Told to stop, or there was nothing to stop. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Unauthorized"];
+                default: components["responses"]["Refused"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/equity-research/preferences": {
         parameters: {
             query?: never;
@@ -787,6 +833,14 @@ export interface components {
             model?: components["schemas"]["model"];
             turns?: components["schemas"]["turns"];
             answerIds?: components["schemas"]["AnswerIds"];
+        };
+        /**
+         * @example {
+         *       "questionId": "3c6f1a80-5b2d-4e94-8a17-d0f9e6b5c333"
+         *     }
+         */
+        AnswerStop: {
+            questionId: components["schemas"]["AnswerIds"]["questionId"];
         };
         /**
          * @description Identifies the answer to a question, before there is one. When a question carries these IDs, Brook saves the answer under them once it has all of it, even if Bridge has left. Bridge saves the question itself. Brook adds nothing to a question that already has an answer, or one with the failure `stopped`.

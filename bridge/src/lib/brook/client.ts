@@ -70,6 +70,15 @@ export async function suggestQuestions(
 	return (await response.json()) as QuestionSuggestions;
 }
 
+export async function stopEquityResearchAnswer(
+	questionId: string,
+	token: string,
+	signal: AbortSignal
+) {
+	const body: Shapes['AnswerStop'] = { questionId };
+	await request('POST', '/v1/equity-research/stop', token, signal, body);
+}
+
 async function* reply(
 	path: string,
 	body: unknown,

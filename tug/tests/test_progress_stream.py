@@ -7,17 +7,20 @@ from time import monotonic, sleep
 from typing import Any
 from unittest.mock import Mock, patch
 
-from fixtures import reply_stream_events, server_sent_events
+from fixtures import check_fits, protocol_file, reply_stream_events, server_sent_events
 from flask import Flask
 from werkzeug.test import TestResponse
 
 from tug.aws.bedrock import BedrockModel, ModelBusy, ModelUnavailable
-from tug.deadline import AnswerWorkers
+from tug.deadline import AnswerWorkers, RequestStopped
 from tug.http.api import register_routes
 from tug.invocation import Invocation
 
 REPLY = {"answer": "40 bars.", "query_ids": ["query-1"]}
 ANSWERED = [("delta", {"text": "40 bars."}), ("done", {})]
+TUG_API = "equity-research-agent-api.v1.json"
+(STOP,) = protocol_file(TUG_API)["components"]["schemas"]["AnswerStop"]["examples"]
+OTHER_QUESTION_ID = "0b9f6a52-7c1e-4d38-8a44-5e2f9d1c7b10"
 
 
 class ProgressStreamTests(unittest.TestCase):
@@ -156,6 +159,52 @@ class ProgressStreamTests(unittest.TestCase):
 
         self.assertTrue(work_stopped.wait(timeout=5))
         self.assertEqual(json.loads(logs.records[0].getMessage())["outcome"], "client_disconnected")
+
+    def test_a_stop_with_the_question_id_ends_its_answer_as_stopped(self) -> None:
+        def answer(prompt: str, deadline: float, invocation: Invocation, **_: object) -> Any:
+            invocation.report_progress("Running query 1")
+            started = monotonic()
+            while monotonic() - started < 5 and not invocation.stopped:
+                sleep(0.01)
+            if invocation.stopped:
+                raise RequestStopped
+            return "answered", REPLY
+
+        app = Flask("test-tug-stream")
+        register_routes(
+            app,
+            answer=answer,
+            answer_workers=AnswerWorkers(max_workers=1),
+            models={"default": BedrockModel("fixture")},
+            question_helper=Mock(),
+        )
+        tug = app.test_client()
+
+        with self.assertLogs("tug.invocations", level="INFO") as logs:
+            response = tug.post(
+                "/invocations", json={"prompt": "Question", "questionId": STOP["stop"]}
+            )
+            chunks = response.iter_encoded()
+            received = [next(chunks)]
+            stops = [
+                tug.post("/invocations", json={"stop": OTHER_QUESTION_ID}),
+                tug.post("/invocations", json=STOP),
+            ]
+            received.extend(chunks)
+            stops.append(tug.post("/invocations", json=STOP))
+
+        events = server_sent_events(b"".join(received).decode())
+        for name, data in events:
+            check_fits("reply-stream.v1.schema.json", {"event": name, "data": data})
+        self.assertEqual(events[0], ("progress", {"message": "Running query 1"}))
+        self.assertEqual((events[-1][0], events[-1][1]["code"]), ("error", "stopped"))
+        for stop in stops:
+            check_fits(f"{TUG_API}#/components/schemas/AnswerStopResult", stop.get_json())
+        self.assertEqual([stop.get_json()["stopped"] for stop in stops], [False, True, False])
+        outcomes = sorted(json.loads(record.getMessage())["outcome"] for record in logs.records)
+        self.assertEqual(
+            outcomes, ["nothing_to_stop", "nothing_to_stop", "stopped", "stopped_an_answer"]
+        )
 
     def test_a_stream_ends_at_the_deadline(self) -> None:
         release = Event()
