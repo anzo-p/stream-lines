@@ -37,7 +37,7 @@
     },
     "totalCurrentAssets": {
       "type": ["number", "null"],
-      "description": "Assets expected to turn into cash within a year. Banks do not report this, so do not use it for a bank."
+      "description": "Assets expected to turn into cash within a year. Banks do not report this, so a value for a bank is not meaningful: do not use it for a bank."
     },
     "cashAndCashEquivalentsAtCarryingValue": {
       "type": ["number", "null"],
@@ -65,7 +65,7 @@
     },
     "totalNonCurrentAssets": {
       "type": ["number", "null"],
-      "description": "Assets expected to be held for more than a year. Banks do not report this, so do not use it for a bank."
+      "description": "Assets expected to be held for more than a year. Banks do not report this, so a value for a bank is not meaningful: do not use it for a bank."
     },
     "propertyPlantEquipment": {
       "type": ["number", "null"],
@@ -73,7 +73,7 @@
     },
     "accumulatedDepreciationAmortizationPPE": {
       "type": ["number", "null"],
-      "description": "Depreciation already deducted in propertyPlantEquipment, as a negative amount."
+      "description": "Depreciation already deducted in propertyPlantEquipment, as a negative amount. Mostly null."
     },
     "goodwill": {
       "type": ["number", "null"],
@@ -89,7 +89,10 @@
     },
     "investments": {
       "type": ["number", "null"],
-      "description": "Investments in total. Often null. When null, use shortTermInvestments and longTermInvestments."
+      "description": "Investments in total. Always null so far. When null, use shortTermInvestments and longTermInvestments.",
+      "formal": {
+        "description": "investments in total; always null so far, so use COALESCE(investments, shortTermInvestments + longTermInvestments)"
+      }
     },
     "longTermInvestments": {
       "type": ["number", "null"],
@@ -97,7 +100,7 @@
     },
     "otherNonCurrentAssets": {
       "type": ["number", "null"],
-      "description": "Non-current assets that are not in the other fields. Often null."
+      "description": "Non-current assets that are not in the other fields. Always null so far."
     },
     "totalLiabilities": {
       "type": ["number", "null"],
@@ -105,7 +108,7 @@
     },
     "totalCurrentLiabilities": {
       "type": ["number", "null"],
-      "description": "Liabilities due within a year. Banks do not report this, and what is counted changes from year to year, so do not use it for a bank."
+      "description": "Liabilities due within a year. Banks do not report this, and what is counted changes from year to year, so a value for a bank is not meaningful: do not use it for a bank."
     },
     "currentAccountsPayable": {
       "type": ["number", "null"],
@@ -113,11 +116,14 @@
     },
     "deferredRevenue": {
       "type": ["number", "null"],
-      "description": "Payments received for goods and services not yet delivered. Often null, even when the company has some."
+      "description": "Payments received for goods and services not yet delivered. Always null so far, even for companies that have some."
     },
     "currentDebt": {
       "type": ["number", "null"],
-      "description": "Debt due within a year. Often null. When null, use shortTermDebt."
+      "description": "Debt due within a year. Always null so far. When null, use shortTermDebt.",
+      "formal": {
+        "description": "debt due within a year; always null so far, so use COALESCE(currentDebt, shortTermDebt)"
+      }
     },
     "shortTermDebt": {
       "type": ["number", "null"],
@@ -133,7 +139,7 @@
     },
     "totalNonCurrentLiabilities": {
       "type": ["number", "null"],
-      "description": "Liabilities due after more than a year. Banks do not report this, so do not use it for a bank."
+      "description": "Liabilities due after more than a year. Banks do not report this, so a value for a bank is not meaningful: do not use it for a bank."
     },
     "longTermDebt": {
       "type": ["number", "null"],
@@ -141,7 +147,10 @@
     },
     "longTermDebtNoncurrent": {
       "type": ["number", "null"],
-      "description": "Debt due after more than a year. Often null. When null, use longTermDebt."
+      "description": "Debt due after more than a year. Always null so far. When null, use longTermDebt.",
+      "formal": {
+        "description": "debt due after more than a year; always null so far, so use COALESCE(longTermDebtNoncurrent, longTermDebt)"
+      }
     },
     "capitalLeaseObligations": {
       "type": ["number", "null"],
@@ -169,7 +178,7 @@
     },
     "treasuryStock": {
       "type": ["number", "null"],
-      "description": "Cost of the company's own shares that it has bought back, as a negative amount. Null for recent periods of some companies that still hold such shares."
+      "description": "Cost of the company's own shares that it has bought back, as a negative amount. Mostly null since 2023, also for companies that still hold such shares."
     },
     "commonStockSharesOutstanding": {
       "type": ["number", "null"],
