@@ -118,6 +118,20 @@ def test_ingest_fetches_by_symbol_and_stores_by_ticker() -> None:
     assert {ticker for _, ticker in replies.stored} == {"BRK.B"}
 
 
+def test_ingest_logs_each_stored_statement(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level("INFO")
+    count = len(ALL_FUNCTIONS)
+
+    ingest_alphavantage_fundamentals(
+        request_all([IBM], ALL_FUNCTIONS),
+        source=FakeSource(),
+        replies=FakeReplies(),
+        sleep=ignore_delay,
+    )
+
+    assert f"Stored IBM {ALL_FUNCTIONS[-1].value}, call {count} of {count}." in caplog.messages
+
+
 def test_ingest_logs_a_bad_ticker_and_continues(caplog: pytest.LogCaptureFixture) -> None:
     source = FakeSource({"BRK-B": AlphaVantageError("no such symbol")})
     replies = FakeReplies()
