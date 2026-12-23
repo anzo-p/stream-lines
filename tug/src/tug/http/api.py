@@ -10,17 +10,17 @@ from flask.typing import ResponseReturnValue
 from ..aws.bedrock import BedrockModel, ModelBusy, ModelUnavailable
 from ..aws.errors import aws_error_details
 from ..aws.guardrails import GuardrailUnavailable
-from ..deadline import (
+from ..conversation import FailureCode
+from ..invocation import (
     QUESTION_HELPER_TIMEOUT,
-    REQUEST_TIMEOUT,
-    AnswerWorkers,
+    Invocation,
     RequestDeadlineExceeded,
     RequestStopped,
-    StoppableAnswers,
+    invocation_logger,
 )
-from ..invocation import Invocation, invocation_logger
 from ..model_context.publication import CatalogMismatch
 from ..question_helper import QuestionHelper
+from ..work import AnswerWorkers, StoppableAnswers
 from .validation import (
     INVALID_ACTOR_ID,
     INVALID_PROMPT,
@@ -45,7 +45,7 @@ class Event(NamedTuple):
 def register_routes(
     app: Flask,
     *,
-    answer: Callable[..., tuple[str, dict[str, Any]]],
+    answer: Callable[..., tuple[str, str]],
     answer_workers: AnswerWorkers,
     models: Mapping[str, BedrockModel],
     question_helper: QuestionHelper,
@@ -104,7 +104,7 @@ def register_routes(
         if model is None:
             invocation.outcome = "unsupported_model"
             unsupported = "Tug does not offer that model."
-            events = iter([failed("unsupported_model", unsupported, 400)])
+            events = iter([failed(FailureCode.UNSUPPORTED_MODEL, unsupported, 400)])
         else:
             invocation.model_id = model.model_id
             answer_as_user = partial(answer, model=model, turns=turns, actor_id=actor_id)
@@ -126,9 +126,9 @@ def register_routes(
     def suggest_questions(draft: str, invocation: Invocation) -> ResponseReturnValue:
         """The suggestions as one JSON object, or a failure as an error with its status."""
         invocation.model_id = question_helper.model.model_id
-        deadline = invocation.started_at + QUESTION_HELPER_TIMEOUT
+        invocation.deadline = invocation.started_at + QUESTION_HELPER_TIMEOUT
         try:
-            running = answer_workers.start(question_helper.suggest, draft, deadline, invocation)
+            running = answer_workers.start(question_helper.suggest, draft, invocation)
             for _ in running.progress():
                 pass
             invocation.outcome, suggestions = running.result()
@@ -167,27 +167,26 @@ def register_routes(
             log_completion(invocation, status)
 
     def answer_events(
-        answer: Callable[..., tuple[str, dict[str, Any]]],
+        answer: Callable[..., tuple[str, str]],
         prompt: str,
         question_id: str | None,
         invocation: Invocation,
     ) -> Iterator[Event]:
         """Yields progress updates, then the answer and done, or an error."""
-        deadline = invocation.started_at + REQUEST_TIMEOUT
         stoppable_answers.add(question_id, invocation)
         try:
-            running = answer_workers.start(answer, prompt, deadline, invocation)
+            running = answer_workers.start(answer, prompt, invocation)
             for update in running.progress():
                 yield Event("progress", {"message": update}, 200)
-            invocation.outcome, reply = running.result()
-            yield from answered(reply["answer"])
+            invocation.outcome, answer_text = running.result()
+            yield from answered(answer_text)
         except RequestDeadlineExceeded:
             invocation.outcome = "timeout"
             timed_out = "The equity research request timed out. Try a more specific question."
             yield from answered(timed_out)
         except RequestStopped:
             invocation.outcome = "stopped"
-            yield failed("stopped", "The answer was stopped.", 200)
+            yield failed(FailureCode.STOPPED, "The answer was stopped.", 200)
         except Exception as error:
             failure = known_failure(error, invocation)
             if failure is None:
@@ -206,13 +205,13 @@ def register_routes(
                 "Bedrock model busy (request_id=%s, error=%s)", invocation.request_id, error
             )
             busy = "The model is busy. Try again shortly or choose another model."
-            return failed("model_unavailable", busy, 503)
+            return failed(FailureCode.MODEL_UNAVAILABLE, busy, 503)
         if isinstance(error, ModelUnavailable):
             invocation.outcome = "model_unavailable"
             app.logger.warning(
                 "Bedrock model unavailable (request_id=%s, error=%s)", invocation.request_id, error
             )
-            return failed("model_unavailable", "Tug cannot use the model right now.", 503)
+            return failed(FailureCode.MODEL_UNAVAILABLE, "Tug cannot use the model right now.", 503)
         if isinstance(error, CatalogMismatch):
             invocation.outcome = "catalog_mismatch"
             app.logger.error(

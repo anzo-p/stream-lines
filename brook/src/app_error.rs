@@ -8,6 +8,7 @@ use crate::{
         dynamodb::StoreError,
         tug::{PreferencesError, TugError},
     },
+    config::failure_codes,
 };
 
 #[derive(Clone)]
@@ -46,6 +47,7 @@ pub(crate) enum AppError {
 
 impl AppError {
     pub(crate) fn details(self) -> (&'static str, Cow<'static, str>) {
+        let codes = failure_codes();
         let (code, message) = match self {
             Self::InvalidRequest(message) => ("invalid_request", message),
             Self::InvalidMessages(message) => ("invalid_messages", message),
@@ -70,16 +72,16 @@ impl AppError {
             Self::InvalidConversation(message) => ("invalid_conversation", message),
             Self::ConversationTooLong(max_bytes) => {
                 return (
-                    "conversation_too_long",
+                    codes.conversation_too_long.as_str(),
                     format!("A saved conversation can take at most {max_bytes} bytes").into(),
                 );
             }
             Self::ConversationNotFound => (
-                "conversation_not_found",
+                codes.conversation_not_found.as_str(),
                 "There is no such conversation. It may have been deleted or expired",
             ),
             Self::ConversationOutdated => (
-                "conversation_outdated",
+                codes.conversation_outdated.as_str(),
                 "The conversation has changed elsewhere. Load it again",
             ),
             Self::ConversationsNotConfigured => (
@@ -91,7 +93,7 @@ impl AppError {
                 "Only a finished answer of equity research can be shared",
             ),
             Self::SharedAnswerNotFound => (
-                "shared_answer_not_found",
+                codes.shared_answer_not_found.as_str(),
                 "This answer is not shared now. Sharing may have stopped, or expired",
             ),
             Self::NotSharedByYou => (
@@ -99,7 +101,10 @@ impl AppError {
                 "Only the user who shared the answer can stop sharing it",
             ),
             Self::SharingNotConfigured => ("sharing_not_configured", "Answers are not shared here"),
-            Self::Unauthorized => ("unauthorized", "Missing or invalid bearer token"),
+            Self::Unauthorized => (
+                codes.unauthorized.as_str(),
+                "Missing or invalid bearer token",
+            ),
             Self::InsufficientScope(scope) => {
                 return (
                     "insufficient_scope",
@@ -116,14 +121,14 @@ impl AppError {
                 "The equity research agent is not running. Try again later",
             ),
             Self::UnsupportedEquityResearchModel => (
-                "unsupported_model",
+                codes.unsupported_model.as_str(),
                 "Choose an equity research model in use",
             ),
             Self::EquityResearchModelUnavailable => (
-                "model_unavailable",
+                codes.model_unavailable.as_str(),
                 "The selected model is unavailable. Choose another model",
             ),
-            Self::AnswerStopped => ("stopped", "Stopped"),
+            Self::AnswerStopped => (codes.stopped.as_str(), "Stopped"),
             Self::PreferencesNotConfigured => (
                 "preferences_not_configured",
                 "Preferences are not kept here",

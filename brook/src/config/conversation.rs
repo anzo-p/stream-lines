@@ -14,6 +14,25 @@ pub(crate) struct ConversationSettings {
     pub(crate) preferences: PreferenceSettings,
     stream_keepalive_seconds: u64,
     patience: HashMap<String, Patience>,
+    failure_codes: FailureCodeSettings,
+}
+
+#[derive(Deserialize)]
+struct FailureCodeSettings {
+    codes: FailureCodes,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct FailureCodes {
+    pub(crate) conversation_not_found: String,
+    pub(crate) conversation_outdated: String,
+    pub(crate) conversation_too_long: String,
+    pub(crate) model_unavailable: String,
+    pub(crate) shared_answer_not_found: String,
+    pub(crate) stopped: String,
+    pub(crate) unauthorized: String,
+    pub(crate) unsupported_model: String,
 }
 
 #[derive(Deserialize)]
@@ -29,8 +48,6 @@ enum Patience {
     },
 }
 
-/// Where AgentCore Memory keeps the preferences that it notes of each user, as a template with
-/// `{actorId}` in it.
 #[derive(Deserialize)]
 pub(crate) struct PreferenceSettings {
     pub(crate) namespace: String,
@@ -42,8 +59,6 @@ pub(crate) struct QuestionHelperSettings {
     pub(crate) max_suggestions: usize,
 }
 
-/// How many messages, and characters in them, a question and the turns that Bridge sends before
-/// it may have. Bridge leaves out the oldest turns to fit.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct TurnLimits {
@@ -70,7 +85,6 @@ const JSON_BYTES_PER_MESSAGE: usize = 64;
 const JSON_BYTES_AROUND_MESSAGES: usize = 1024;
 
 impl TurnLimits {
-    /// The largest request body that a question within these limits can need.
     fn max_request_bytes(&self) -> usize {
         self.max_chars * MAX_JSON_BYTES_PER_CHAR
             + self.max_messages * JSON_BYTES_PER_MESSAGE
@@ -79,7 +93,6 @@ impl TurnLimits {
 }
 
 impl ConversationSettings {
-    /// The largest request body that a question of either mode within its limits can need.
     pub(crate) fn max_request_bytes(&self) -> usize {
         self.language_model_limits
             .max_request_bytes()
@@ -136,7 +149,10 @@ impl ConversationSettings {
     }
 }
 
-/// Built into Brook, so that a build always runs with the values it was tested with.
+pub(crate) fn failure_codes() -> &'static FailureCodes {
+    &CONVERSATION_SETTINGS.failure_codes.codes
+}
+
 pub(crate) static CONVERSATION_SETTINGS: LazyLock<ConversationSettings> = LazyLock::new(|| {
     serde_json::from_str(include_str!(
         "../../../protocol/conversations/settings.json"

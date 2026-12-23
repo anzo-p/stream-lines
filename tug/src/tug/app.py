@@ -10,13 +10,16 @@ from .aws.code_interpreter import CodeInterpreter
 from .aws.guardrails import Guardrails
 from .aws.live_settings import LiveSettingsParameter, live_settings_from_env
 from .aws.memory import PreferenceMemory
-from .deadline import REQUEST_TIMEOUT, AnswerWorkers
 from .http.api import register_routes
+from .invocation import REQUEST_TIMEOUT
 from .model_context.catalog import load_catalog
 from .model_context.data_description import load_companies
 from .model_context.sql.tables import AthenaTables
 from .models import bedrock_models, question_helper_model
+from .prompt_screen import PromptScreen
+from .published_tables import PublishedTables
 from .question_helper import QuestionHelper
+from .work import AnswerWorkers
 from .workflow import EquityResearchWorkflow
 
 
@@ -73,12 +76,17 @@ def create_app() -> Flask:
             interpreter_id,
             app.logger,
         )
+    prompt_screen = PromptScreen(
+        guardrails, float(os.environ.get("TUG_PROMPT_INJECTION_THRESHOLD", "0.6"))
+    )
+    published_tables = PublishedTables(
+        boto3.client("glue", region_name=region, config=aws_config), tables.catalog
+    )
     workflow = EquityResearchWorkflow(
         athena=athena,
-        glue=boto3.client("glue", region_name=region, config=aws_config),
         bedrock=bedrock,
-        guardrails=guardrails,
-        guardrail_threshold=float(os.environ.get("TUG_PROMPT_INJECTION_THRESHOLD", "0.6")),
+        prompt_screen=prompt_screen,
+        published_tables=published_tables,
         tables=tables,
         logger=app.logger,
         interpreter=interpreter,
@@ -93,8 +101,8 @@ def create_app() -> Flask:
         model=question_helper_model(models),
         catalog=tables.catalog,
         companies=load_companies(),
-        prompt_is_allowed=workflow.prompt_is_allowed,
-        published_tables=workflow.published_tables,
+        prompt_screen=prompt_screen,
+        published_tables=published_tables,
     )
     register_routes(
         app,

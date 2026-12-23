@@ -81,5 +81,18 @@
         "cachePrompt": true
       }
     }
+  },
+  "failureCodes": {
+    "description": "The failure codes that code acts on, by the name that code reads each one by. Other codes only tell what failed.",
+    "codes": {
+      "conversationNotFound": "conversation_not_found",
+      "conversationOutdated": "conversation_outdated",
+      "conversationTooLong": "conversation_too_long",
+      "modelUnavailable": "model_unavailable",
+      "sharedAnswerNotFound": "shared_answer_not_found",
+      "stopped": "stopped",
+      "unauthorized": "unauthorized",
+      "unsupportedModel": "unsupported_model"
+    }
   }
 }

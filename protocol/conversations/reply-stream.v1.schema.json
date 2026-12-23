@@ -72,7 +72,7 @@
         "code": {
           "type": "string",
           "pattern": "^[a-z]+(_[a-z]+)*$",
-          "description": "What failed, for code to act on."
+          "description": "What failed, for code to act on. The codes that code acts on are under `failureCodes` in settings.json."
         },
         "message": {
           "type": "string",

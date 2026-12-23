@@ -4,7 +4,7 @@ from unittest.mock import Mock, patch
 
 from tug.aws.bedrock import Bedrock, BedrockModel
 from tug.aws.pacing import CallPacer
-from tug.deadline import RequestDeadlineExceeded
+from tug.invocation import Invocation, RequestDeadlineExceeded
 
 ANSWER = {"stopReason": "end_turn", "output": {"message": {"content": [{"text": "40 bars."}]}}}
 
@@ -34,12 +34,14 @@ class PacingTests(unittest.TestCase):
         client.converse.return_value = ANSWER
         bedrock = Bedrock(client)
         updates: list[str] = []
+        invocation = Invocation()
+        invocation.report_progress = updates.append
         with patch("tug.aws.bedrock.sleep") as sleep:
             for calls_per_minute in (10, None):
                 model = BedrockModel(f"paced-{calls_per_minute}", calls_per_minute=calls_per_minute)
                 for _ in range(6):
                     bedrock.start_conversation("Question", "", [], model=model).next_turn(
-                        monotonic() + 60, report_progress=updates.append
+                        invocation
                     )
         self.assertEqual(client.converse.call_count, 12)
         sleep.assert_called_once()
@@ -51,10 +53,12 @@ class PacingTests(unittest.TestCase):
         conversation = Bedrock(client).start_conversation(
             "Question", "", [], model=BedrockModel("paced", calls_per_minute=1)
         )
+        invocation = Invocation()
+        invocation.deadline = monotonic() + 10
         for _ in range(5):
-            conversation.next_turn(monotonic() + 10, report_progress=Mock())
+            conversation.next_turn(invocation)
         with patch("tug.aws.bedrock.sleep") as sleep, self.assertRaises(RequestDeadlineExceeded):
-            conversation.next_turn(monotonic() + 10, report_progress=Mock())
+            conversation.next_turn(invocation)
         sleep.assert_not_called()
 
 

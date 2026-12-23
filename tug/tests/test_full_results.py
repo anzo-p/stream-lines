@@ -1,13 +1,12 @@
 import io
 import logging
 import unittest
-from time import monotonic
 from typing import Any
 from unittest.mock import Mock
 
 from fixtures import bars_catalog
 
-from tug.aws.athena import Athena, ResultTooLarge
+from tug.aws.athena import Athena, QueryRows, ResultTooLarge
 from tug.invocation import Invocation
 from tug.model_context.sql.guard import MAX_RESULT_ROWS, read_only_sql
 
@@ -20,7 +19,7 @@ class FullResultTests(unittest.TestCase):
             self.client, s3=self.s3, workgroup="test", logger=logging.getLogger("test")
         )
 
-    def shown(self, row_count: int) -> dict[str, Any]:
+    def shown(self, row_count: int) -> QueryRows:
         self.client.start_query_execution.return_value = {"QueryExecutionId": "query-1"}
         self.client.get_query_execution.return_value = {
             "QueryExecution": {"Status": {"State": "SUCCEEDED"}}
@@ -37,15 +36,16 @@ class FullResultTests(unittest.TestCase):
             }
 
         self.client.get_query_results.side_effect = results
-        return self.athena.execute(
+        result = self.athena.execute(
             f"SELECT {row_count}",
-            monotonic() + 10,
             Invocation(),
             database="markets",
             catalog="AwsDataCatalog",
             max_shown_rows=3,
             max_shown_bytes=1000,
         )
+        assert isinstance(result, QueryRows)
+        return result
 
     def store(self, csv: str, *, size: int | None = None) -> None:
         self.client.get_query_execution.return_value = {
@@ -63,8 +63,8 @@ class FullResultTests(unittest.TestCase):
         for row_count, truncated in ((3, False), (4, True), (9, True)):
             with self.subTest(row_count=row_count):
                 result = self.shown(row_count)
-                self.assertEqual(len(result["rows"]), 3)
-                self.assertEqual(result["truncated"], truncated)
+                self.assertEqual(len(result.rows), 3)
+                self.assertEqual(result.truncated, truncated)
 
     def test_reads_every_row_from_the_file_athena_wrote(self) -> None:
         csv = '"ticker"\n"A"\n"NA"\n'

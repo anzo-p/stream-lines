@@ -13,6 +13,14 @@ MAX_MESSAGES_WITH_PROMPT: int = CONVERSATION["equityResearchLimits"]["maxMessage
 MAX_CHARS_WITH_PROMPT: int = CONVERSATION["equityResearchLimits"]["maxChars"]
 
 
+class FailureCode:
+    """The failure codes of settings.json that Tug sends for code to act on."""
+
+    MODEL_UNAVAILABLE: str = CONVERSATION["failureCodes"]["codes"]["modelUnavailable"]
+    STOPPED: str = CONVERSATION["failureCodes"]["codes"]["stopped"]
+    UNSUPPORTED_MODEL: str = CONVERSATION["failureCodes"]["codes"]["unsupportedModel"]
+
+
 @dataclass(frozen=True)
 class Turn:
     """A question or an answer of the conversation, as one message."""

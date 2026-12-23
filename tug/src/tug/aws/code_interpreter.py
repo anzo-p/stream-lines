@@ -1,12 +1,10 @@
 import json
 from contextlib import closing
 from logging import Logger
-from time import monotonic
 from typing import Any
 
 from botocore.exceptions import BotoCoreError, ClientError
 
-from ..deadline import require_time_remaining
 from ..invocation import Invocation
 
 MAX_CODE_CHARS = 8_000
@@ -34,7 +32,6 @@ class CodeInterpreter:
         self,
         code: object,
         results: dict[str, str],
-        deadline: float,
         invocation: Invocation,
     ) -> dict[str, Any]:
         """Runs the code with the CSV results as DataFrames in athena_results, by query ID."""
@@ -44,9 +41,10 @@ class CodeInterpreter:
         source = f"{LOAD_RESULTS.format(files=json.dumps(files))}\n{code}"
         session = None
         try:
-            require_time_remaining(deadline)
+            invocation.require_to_go_on()
             # Never ask AWS to keep a sandbox alive longer than this request can wait for it.
-            session_timeout = max(1, min(SESSION_TIMEOUT_SECONDS, int(deadline - monotonic())))
+            seconds_left = int(invocation.seconds_left())
+            session_timeout = max(1, min(SESSION_TIMEOUT_SECONDS, seconds_left))
             if session_timeout < SESSION_TIMEOUT_SECONDS:
                 self.logger.warning(
                     "Python sandbox given %ss instead of the usual %ss; the request deadline "
@@ -59,9 +57,9 @@ class CodeInterpreter:
                 codeInterpreterIdentifier=self.identifier,
                 sessionTimeoutSeconds=session_timeout,
             )["sessionId"]
-            require_time_remaining(deadline)
+            invocation.require_to_go_on()
             content = [{"path": files[query_id], "text": csv} for query_id, csv in results.items()]
-            written = self._invoke(session, "writeFiles", {"content": content}, deadline)
+            written = self._invoke(session, "writeFiles", {"content": content}, invocation)
             if written is None or written.get("isError"):
                 self.logger.warning(
                     "Python sandbox refused the query results (request_id=%s).",
@@ -69,7 +67,7 @@ class CodeInterpreter:
                 )
                 return {"error": "The query results could not be copied to the Python sandbox."}
             result = self._invoke(
-                session, "executeCode", {"language": "python", "code": source}, deadline
+                session, "executeCode", {"language": "python", "code": source}, invocation
             )
             if result is not None:
                 return _code_result(result)
@@ -103,7 +101,7 @@ class CodeInterpreter:
                     )
 
     def _invoke(
-        self, session: str, name: str, arguments: dict[str, Any], deadline: float
+        self, session: str, name: str, arguments: dict[str, Any], invocation: Invocation
     ) -> dict[str, Any] | None:
         response = self.client.invoke_code_interpreter(
             codeInterpreterIdentifier=self.identifier,
@@ -113,7 +111,7 @@ class CodeInterpreter:
         )
         with closing(response["stream"]) as stream:
             for event in stream:
-                require_time_remaining(deadline)
+                invocation.require_to_go_on()
                 if "result" in event:
                     result: dict[str, Any] = event["result"]
                     return result

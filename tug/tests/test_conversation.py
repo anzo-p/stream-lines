@@ -1,7 +1,7 @@
 import unittest
 
 from tug.conversation import patience_seconds
-from tug.deadline import REQUEST_TIMEOUT
+from tug.invocation import REQUEST_TIMEOUT
 
 
 class PatienceTests(unittest.TestCase):

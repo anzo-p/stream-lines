@@ -8,6 +8,19 @@ from time import monotonic
 from typing import Any
 from uuid import uuid4
 
+from .conversation import patience_seconds
+
+REQUEST_TIMEOUT = patience_seconds("tug")
+QUESTION_HELPER_TIMEOUT = patience_seconds("questionHelper")
+
+
+class RequestDeadlineExceeded(Exception):
+    pass
+
+
+class RequestStopped(Exception):
+    """The request ended before its answer, so the work on it stops too."""
+
 
 @dataclass(frozen=True)
 class TokenUsage:
@@ -39,6 +52,8 @@ class Invocation:
     def __init__(self) -> None:
         self.request_id = uuid4().hex
         self.started_at = monotonic()
+        # A draft gets less time, which api.py sets.
+        self.deadline = self.started_at + REQUEST_TIMEOUT
         self.outcome: str | None = None
         self.model_id: str | None = None
         self.earlier_turns = 0
@@ -73,6 +88,16 @@ class Invocation:
     @property
     def stopped(self) -> bool:
         return self._stopped.is_set()
+
+    def seconds_left(self) -> float:
+        return self.deadline - monotonic()
+
+    def require_to_go_on(self) -> None:
+        """Raises when the request has stopped or its time has run out."""
+        if self.stopped:
+            raise RequestStopped
+        if self.seconds_left() <= 0:
+            raise RequestDeadlineExceeded
 
     @contextmanager
     def measure(self, service: str) -> Iterator[None]:

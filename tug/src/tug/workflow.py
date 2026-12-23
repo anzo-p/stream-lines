@@ -1,25 +1,19 @@
-import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
 from functools import partial
 from logging import Logger
-from threading import Lock
-from time import monotonic
 from typing import Any
 
 from botocore.exceptions import BotoCoreError, ClientError
 
-from .aws.athena import Athena, ResultTooLarge
+from .aws.athena import Athena, QueryFailure, QueryResult, QueryRows, ResultTooLarge
 from .aws.bedrock import Bedrock, BedrockModel, Conversation, ToolCall
 from .aws.code_interpreter import CodeInterpreter
 from .aws.errors import aws_error_code
-from .aws.glue import get_tables
-from .aws.guardrails import PROMPT_INJECTION, Guardrails, GuardrailUnavailable
 from .aws.live_settings import LiveSettings, LiveSettingsParameter
 from .aws.memory import PreferenceMemory
 from .conversation import Turn
-from .deadline import RequestStopped, require_time_remaining
 from .invocation import Invocation
 from .markup import has_markup, without_markup
 from .model_context.context import equity_research_context
@@ -31,7 +25,6 @@ from .model_context.instructions import (
     PYTHON_AFTER_SQL_LIMIT,
 )
 from .model_context.partitions import Partitions
-from .model_context.publication import published_partitions
 from .model_context.sql.guard import MAX_RESULT_ROWS
 from .model_context.sql.tables import MAX_SHOWN_ROWS, AthenaTables
 from .model_context.tools import (
@@ -39,19 +32,12 @@ from .model_context.tools import (
     RUN_PYTHON_TOOL,
     equity_research_tools,
 )
+from .model_turn import ask_model
+from .prompt_screen import PromptScreen
+from .published_tables import PublishedTables
 
-# Glue changes only when a service publishes, so a read serves the requests of a few minutes.
-PUBLISHED_TABLES_MAX_AGE_SECONDS = 300
 # Room for the memory client's timeouts, so that keeping the answer never makes it late.
 MEMORY_CALL_SECONDS = 10
-THINKING = re.compile(r"<thinking\b[^>]*>.*?(?:</thinking\s*>|\Z)", re.IGNORECASE | re.DOTALL)
-
-
-def _require_to_go_on(deadline: float, invocation: Invocation) -> None:
-    """Raises when the request has ended or its time has run out."""
-    if invocation.stopped:
-        raise RequestStopped
-    require_time_remaining(deadline)
 
 
 class Limit(Enum):
@@ -64,12 +50,18 @@ class Limit(Enum):
 
 @dataclass
 class _ResearchState:
-    evidence: dict[str, dict[str, Any]] = field(default_factory=dict)
-    empty_query_ids: list[str] = field(default_factory=list)
+    evidence: dict[str, QueryRows] = field(default_factory=dict)
+    found_no_rows: bool = False
     last_failure: str | None = None
     sql_attempts: int = 0
     python_sessions: int = 0
     asked_for_markdown: bool = False
+    last_stop_reason: str | None = None
+    # The answer so far, for when the turns run out before the model gives one.
+    outcome: str = "query_limit"
+    answer: str = (
+        "I found some results, but the research limit was reached before I could summarize them."
+    )
 
 
 class EquityResearchWorkflow:
@@ -77,54 +69,46 @@ class EquityResearchWorkflow:
         self,
         *,
         athena: Athena,
-        glue: Any,
         bedrock: Bedrock,
-        guardrails: Guardrails,
-        guardrail_threshold: float,
+        prompt_screen: PromptScreen,
+        published_tables: PublishedTables,
         tables: AthenaTables,
         logger: Logger,
         interpreter: CodeInterpreter | None = None,
         memory: PreferenceMemory | None = None,
         live_settings: LiveSettingsParameter | None = None,
     ) -> None:
-        if not 0 < guardrail_threshold <= 1:
-            raise ValueError("TUG_PROMPT_INJECTION_THRESHOLD must be greater than 0 and at most 1.")
         self.athena = athena
-        self.glue = glue
         self.bedrock = bedrock
-        self.guardrails = guardrails
-        self.guardrail_threshold = guardrail_threshold
+        self.prompt_screen = prompt_screen
+        self.published_tables = published_tables
         self.tables = tables
         self.logger = logger
         self.interpreter = interpreter
         self.memory = memory
         self.live_settings = live_settings or LiveSettingsParameter()
         self.tools = equity_research_tools(tables.catalog, python_enabled=interpreter is not None)
-        self._published: dict[str, Partitions] = {}
-        self._published_read_at: float | None = None
-        self._published_lock = Lock()
 
     def answer(
         self,
         prompt: str,
-        deadline: float,
         invocation: Invocation,
         *,
         model: BedrockModel,
         turns: Sequence[Turn] = (),
         actor_id: str | None = None,
-    ) -> tuple[str, dict[str, Any]]:
-        """Answers as the user that actor_id names, with their preferences, or as no one in
-        particular without it."""
+    ) -> tuple[str, str]:
+        """The outcome and the answer, as the user that actor_id names, with their preferences,
+        or as no one in particular without it."""
         settings = self.live_settings.current()
-        preferences = self._recall_preferences(actor_id, prompt, deadline, invocation)
-        if not self.prompt_is_allowed(
-            prompt, deadline, invocation, turns=turns, beside_prompt=preferences
+        preferences = self._recall_preferences(actor_id, prompt, invocation)
+        if not self.prompt_screen.allows(
+            prompt, invocation, turns=turns, beside_prompt=preferences
         ):
-            return "prompt_blocked", {
-                "answer": "I couldn't process that prompt. Try rephrasing it as an equity research question.",
-                "query_ids": [],
-            }
+            return (
+                "prompt_blocked",
+                "I couldn't process that prompt. Try rephrasing it as an equity research question.",
+            )
 
         conversation, published = self._start_conversation(
             prompt,
@@ -134,20 +118,20 @@ class EquityResearchWorkflow:
             preferences=preferences,
             settings=settings,
         )
-        outcome, reply = self._run_research(conversation, published, settings, deadline, invocation)
+        outcome, answer = self._run_research(conversation, published, settings, invocation)
         self._report_token_usage(invocation)
         if outcome == "answered" and actor_id is not None:
-            self._keep_for_preferences(actor_id, prompt, reply["answer"], deadline, invocation)
-        return outcome, reply
+            self._keep_for_preferences(actor_id, prompt, answer, invocation)
+        return outcome, answer
 
     def _recall_preferences(
-        self, actor_id: str | None, prompt: str, deadline: float, invocation: Invocation
+        self, actor_id: str | None, prompt: str, invocation: Invocation
     ) -> list[str]:
         """The user's preferences closest to the prompt. Without them Tug still answers, so a
         memory that fails only costs a warning."""
         if self.memory is None or actor_id is None:
             return []
-        _require_to_go_on(deadline, invocation)
+        invocation.require_to_go_on()
         try:
             with invocation.measure("memory"):
                 preferences = self.memory.preferences(actor_id, prompt)
@@ -166,9 +150,9 @@ class EquityResearchWorkflow:
         return preferences
 
     def _keep_for_preferences(
-        self, actor_id: str, prompt: str, answer: str, deadline: float, invocation: Invocation
+        self, actor_id: str, prompt: str, answer: str, invocation: Invocation
     ) -> None:
-        if self.memory is None or deadline - monotonic() < MEMORY_CALL_SECONDS:
+        if self.memory is None or invocation.seconds_left() < MEMORY_CALL_SECONDS:
             return
         try:
             with invocation.measure("memory"):
@@ -195,10 +179,9 @@ class EquityResearchWorkflow:
         self,
         tool: ToolCall,
         published: Mapping[str, Partitions],
-        deadline: float,
         invocation: Invocation,
-    ) -> dict[str, Any]:
-        execute = partial(self.athena.execute, deadline=deadline, invocation=invocation)
+    ) -> QueryResult:
+        execute = partial(self.athena.execute, invocation=invocation)
         with invocation.measure("athena"):
             return self.tables.query(
                 tool.arguments.get("sql"), execute=execute, published=published
@@ -210,20 +193,19 @@ class EquityResearchWorkflow:
         state: _ResearchState,
         published: Mapping[str, Partitions],
         settings: LiveSettings,
-        deadline: float,
         invocation: Invocation,
     ) -> list[tuple[str, dict[str, Any]]]:
         unavailable = "Tool unavailable. Answer using the results already returned."
         results = []
         python_calls = []
         for tool in calls:
-            _require_to_go_on(deadline, invocation)
+            invocation.require_to_go_on()
             # Run Athena first so Python can use results from this turn.
             if tool.name == RUN_PYTHON_TOOL and self.interpreter is not None:
                 python_calls.append(tool)
                 continue
             if tool.name == QUERY_ATHENA_TOOL and state.sql_attempts < settings.max_query_attempts:
-                result = self._run_query(tool, state, published, deadline, invocation)
+                result = self._run_query(tool, state, published, invocation)
                 if state.sql_attempts == settings.max_query_attempts:
                     self._reach_limit(Limit.QUERY_ATTEMPTS, invocation)
             else:
@@ -231,11 +213,9 @@ class EquityResearchWorkflow:
             results.append((tool.id, result))
 
         for tool in python_calls:
-            _require_to_go_on(deadline, invocation)
+            invocation.require_to_go_on()
             if state.python_sessions < settings.max_python_sessions:
-                result, attempted = self._run_python(
-                    tool.arguments, state.evidence, deadline, invocation
-                )
+                result, attempted = self._run_python(tool.arguments, state.evidence, invocation)
                 if attempted:
                     state.python_sessions += 1
                     if state.python_sessions == settings.max_python_sessions:
@@ -251,57 +231,25 @@ class EquityResearchWorkflow:
         self.logger.warning("Reached the %s limit (request_id=%s)", name, invocation.request_id)
         invocation.report_progress(limit.value)
 
-    def prompt_is_allowed(
-        self,
-        prompt: str,
-        deadline: float,
-        invocation: Invocation,
-        *,
-        turns: Sequence[Turn] = (),
-        beside_prompt: Sequence[str] = (),
-    ) -> bool:
-        """Screens the prompt together with the turns before it and the texts beside it, which all
-        come from the user."""
-        _require_to_go_on(deadline, invocation)
-        invocation.report_progress("Checking the prompt")
-        try:
-            with invocation.measure("guardrail"):
-                score = self.guardrails.prompt_injection_score(
-                    prompt, turns=turns, beside_prompt=beside_prompt
-                )
-        except GuardrailUnavailable as error:
-            invocation.record_guardrail(
-                PROMPT_INJECTION, decision="unavailable", error_code=error.code
-            )
-            raise
-        _require_to_go_on(deadline, invocation)
-        blocked = score >= self.guardrail_threshold
-        invocation.record_guardrail(
-            PROMPT_INJECTION, decision="block" if blocked else "allow", score=score
-        )
-        return not blocked
-
-    def _query_failure(self, result: dict[str, Any], invocation: Invocation) -> str:
-        query_id = result["query_id"]
+    def _query_failure(self, failure: QueryFailure, invocation: Invocation) -> str:
         self.logger.warning(
             "Athena query returned no usable results (request_id=%s, query_id=%s, code=%s)",
             invocation.request_id,
-            query_id,
-            result.pop("failure_code"),
+            failure.query_id,
+            failure.code,
         )
-        return f"{result.pop('failure_summary')} Query ID {query_id}."
+        return f"{failure.summary} Query ID {failure.query_id}."
 
     def _run_python(
         self,
         arguments: dict[str, Any],
-        evidence: dict[str, dict[str, Any]],
-        deadline: float,
+        evidence: Mapping[str, QueryRows],
         invocation: Invocation,
     ) -> tuple[dict[str, Any], bool]:
         """Returns (result, attempted). attempted is False for a validation miss, so a
         malformed call doesn't spend one of the model's few Python sessions on nothing."""
         query_ids = arguments.get("query_ids")
-        with_rows = [query_id for query_id, result in evidence.items() if "rows" in result]
+        with_rows = list(evidence)
         if (
             not isinstance(query_ids, list)
             or not 1 <= len(query_ids) <= 2
@@ -334,10 +282,7 @@ class EquityResearchWorkflow:
         with invocation.measure("code_interpreter"):
             # The dispatcher checks that the interpreter is enabled.
             result = self.interpreter.run(  # type: ignore[union-attr]
-                arguments.get("code"),
-                results,
-                deadline,
-                invocation,
+                arguments.get("code"), results, invocation
             )
         invocation.report_progress("Python failed" if "error" in result else "Python finished")
         return result, True
@@ -347,14 +292,13 @@ class EquityResearchWorkflow:
         tool: ToolCall,
         state: _ResearchState,
         published: Mapping[str, Partitions],
-        deadline: float,
         invocation: Invocation,
     ) -> dict[str, Any]:
         state.sql_attempts = invocation.record_sql_query_attempt()
         query = f"Query {state.sql_attempts}"
         invocation.report_progress(f"Running query {state.sql_attempts}")
         try:
-            result = self._execute_athena_tool(tool, published, deadline, invocation)
+            result = self._execute_athena_tool(tool, published, invocation)
         except ValueError as error:
             state.last_failure = f"The generated SQL was rejected. {error}"
             self.logger.warning(
@@ -365,132 +309,111 @@ class EquityResearchWorkflow:
             invocation.report_progress(f"{query} was rejected")
             return {"error": str(error)}
 
-        query_id = result["query_id"]
-        if "error" in result:
+        if isinstance(result, QueryFailure):
             state.last_failure = self._query_failure(result, invocation)
             invocation.report_progress(f"{query} failed")
-        elif result["rows"]:
-            state.evidence[query_id] = result
+        elif result.rows:
+            state.evidence[result.query_id] = result
             invocation.report_progress(f"{query} returned {_row_count(result)}")
         else:
-            state.empty_query_ids.append(query_id)
+            state.found_no_rows = True
             invocation.report_progress(f"{query} found nothing")
-        return result
+        return result.as_tool_output()
 
     def _run_research(
         self,
         conversation: Conversation,
         published: Mapping[str, Partitions],
         settings: LiveSettings,
-        deadline: float,
         invocation: Invocation,
-    ) -> tuple[str, dict[str, Any]]:
+    ) -> tuple[str, str]:
         state = _ResearchState()
-        model_answer = "I found some results, but the research limit was reached before I could summarize them."
-        model_outcome = "query_limit"
         revising_answer = False
         for turn_index in range(settings.max_model_turns):
-            _require_to_go_on(deadline, invocation)
+            invocation.require_to_go_on()
             last_model_turn = turn_index == settings.max_model_turns - 1
             if last_model_turn:
                 self._reach_limit(Limit.MODEL_TURNS, invocation)
-            sql_exhausted = state.sql_attempts >= settings.max_query_attempts
-            python_available = (
-                self.interpreter is not None
-                and state.python_sessions < settings.max_python_sessions
-                and any("rows" in result for result in state.evidence.values())
-            )
-            final_turn = (sql_exhausted and not python_available) or last_model_turn
+            final_turn, instruction = self._turn_rules(state, settings, last_model_turn)
             if final_turn and not state.evidence:
                 break
-            instruction: str | None = None
             # A turn that revises the answer already has its instruction.
-            if not revising_answer:
-                if final_turn:
-                    instruction = FINAL_ANSWER
-                elif sql_exhausted:
-                    instruction = PYTHON_AFTER_SQL_LIMIT
-            invocation.report_progress(f"Asking {conversation.model_name}")
-            asked_at = monotonic()
-            with invocation.measure("bedrock"):
-                turn = conversation.next_turn(
-                    deadline,
-                    instruction=instruction,
-                    report_progress=invocation.report_progress,
-                )
-                invocation.record_stop_reason(turn.stop_reason)
-                invocation.record_token_usage(turn.usage)
-            revising_answer = False
-            invocation.report_progress(f"The model replied after {monotonic() - asked_at:.0f} s")
-            _require_to_go_on(deadline, invocation)
+            turn = ask_model(conversation, invocation, None if revising_answer else instruction)
+            state.last_stop_reason = turn.stop_reason
+            if turn.hit_output_limit:
+                return "model_output_limit", _cut_short_answer(turn.text, state)
             if not turn.needs_tools:
-                text = THINKING.sub("", turn.text).strip()
-                if turn.hit_output_limit:
-                    answer = "The model reached its output limit before it could finish the answer."
-                    query_ids = list(state.evidence) or state.empty_query_ids
-                    if text and state.evidence:
-                        answer += f"\n\n**Partial answer**\n\n{without_markup(text)}"
-                    elif not query_ids and state.last_failure:
-                        answer += f" {state.last_failure}"
-                    return "model_output_limit", {"answer": answer, "query_ids": query_ids}
-                if has_markup(text):
-                    if state.evidence and not state.asked_for_markdown and not last_model_turn:
-                        state.asked_for_markdown = True
-                        revising_answer = True
-                        invocation.record_answer_markup("rewrite_requested")
-                        invocation.report_progress(
-                            "The answer had HTML, SVG or an image, so asking for Markdown"
-                        )
-                        conversation.ask_to_revise(text, MARKDOWN_ONLY)
-                        # In case the next turn brings no answer.
-                        model_answer, model_outcome = without_markup(text), "answered"
-                        continue
-                    invocation.record_answer_markup("removed")
-                    text = without_markup(text)
-                model_answer = text or "The model returned no answer."
-                model_outcome = "answered" if text else "no_model_answer"
+                revising_answer = self._take_answer(
+                    turn.text, state, conversation, invocation, can_revise=not last_model_turn
+                )
+                if revising_answer:
+                    continue
                 break
-
+            revising_answer = False
             if final_turn:
                 break
             tool_results = self._execute_tool_calls(
-                turn.tool_calls, state, published, settings, deadline, invocation
+                turn.tool_calls, state, published, settings, invocation
             )
             conversation.add_tool_results(tool_results)
+        return self._research_result(state, invocation)
 
+    def _turn_rules(
+        self, state: _ResearchState, settings: LiveSettings, last_model_turn: bool
+    ) -> tuple[bool, str | None]:
+        """Whether the next turn is the final one, and the instruction for it."""
+        sql_exhausted = state.sql_attempts >= settings.max_query_attempts
+        python_available = (
+            self.interpreter is not None
+            and state.python_sessions < settings.max_python_sessions
+            and bool(state.evidence)
+        )
+        if (sql_exhausted and not python_available) or last_model_turn:
+            return True, FINAL_ANSWER
+        return False, PYTHON_AFTER_SQL_LIMIT if sql_exhausted else None
+
+    def _take_answer(
+        self,
+        text: str,
+        state: _ResearchState,
+        conversation: Conversation,
+        invocation: Invocation,
+        *,
+        can_revise: bool,
+    ) -> bool:
+        """Keeps the model's answer, without markup. True when it asks the model to write the
+        answer again in Markdown, so the research goes on."""
+        if has_markup(text):
+            if state.evidence and not state.asked_for_markdown and can_revise:
+                state.asked_for_markdown = True
+                invocation.record_answer_markup("rewrite_requested")
+                invocation.report_progress(
+                    "The answer had HTML, SVG or an image, so asking for Markdown"
+                )
+                conversation.ask_to_revise(text, MARKDOWN_ONLY)
+                # In case the next turn brings no answer.
+                state.outcome, state.answer = "answered", without_markup(text)
+                return True
+            invocation.record_answer_markup("removed")
+            text = without_markup(text)
+        state.outcome = "answered" if text else "no_model_answer"
+        state.answer = text or "The model returned no answer."
+        return False
+
+    def _research_result(self, state: _ResearchState, invocation: Invocation) -> tuple[str, str]:
         if state.evidence:
-            return model_outcome, {"answer": model_answer, "query_ids": list(state.evidence)}
-        if state.empty_query_ids:
-            return "no_data", {
-                "answer": "No matching rows were found in the published equity research data.",
-                "query_ids": state.empty_query_ids,
-            }
+            return state.outcome, state.answer
+        if state.found_no_rows:
+            return "no_data", "No matching rows were found in the published equity research data."
         last_failure = state.last_failure
         if last_failure is None:
             last_failure = "The model did not submit an Athena query."
             self.logger.warning(
                 "No Athena query was attempted (request_id=%s, stop_reason=%s)",
                 invocation.request_id,
-                turn.stop_reason,
+                state.last_stop_reason,
             )
-        return "no_evidence", {
-            "answer": f"I couldn't verify an answer. {last_failure}",
-            "query_ids": [],
-        }
-
-    def published_tables(self, invocation: Invocation) -> dict[str, Partitions]:
-        """What Glue publishes, read again once older than PUBLISHED_TABLES_MAX_AGE_SECONDS.
-        Raises CatalogMismatch when Glue disagrees with the protocol, and then keeps nothing."""
-        catalog = self.tables.catalog
-        with self._published_lock:
-            read_at = self._published_read_at
-            if read_at is None or monotonic() - read_at >= PUBLISHED_TABLES_MAX_AGE_SECONDS:
-                with invocation.measure("glue"):
-                    names = [table.name for table in catalog.tables]
-                    glue_tables = get_tables(self.glue, catalog.database, names)
-                self._published = published_partitions(catalog, glue_tables)
-                self._published_read_at = monotonic()
-            return self._published
+        return "no_evidence", f"I couldn't verify an answer. {last_failure}"
 
     def _start_conversation(
         self,
@@ -502,7 +425,7 @@ class EquityResearchWorkflow:
         preferences: Sequence[str],
         settings: LiveSettings,
     ) -> tuple[Conversation, dict[str, Partitions]]:
-        published = self.published_tables(invocation)
+        published = self.published_tables.partitions(invocation)
         instructions = equity_research_context(
             self.tables.catalog,
             published,
@@ -531,8 +454,19 @@ def _preferences_text(preferences: Sequence[str]) -> str:
     return "\n".join([PREFERENCES, *(f"- {preference}" for preference in preferences)])
 
 
-def _row_count(result: dict[str, Any]) -> str:
-    count = len(result["rows"])
-    if result.get("truncated"):
+def _cut_short_answer(text: str, state: _ResearchState) -> str:
+    """The answer when the model reached its output limit, with its partial text when there is
+    evidence for it."""
+    answer = "The model reached its output limit before it could finish the answer."
+    if text and state.evidence:
+        return f"{answer}\n\n**Partial answer**\n\n{without_markup(text)}"
+    if not state.evidence and not state.found_no_rows and state.last_failure:
+        return f"{answer} {state.last_failure}"
+    return answer
+
+
+def _row_count(result: QueryRows) -> str:
+    count = len(result.rows)
+    if result.truncated:
         return f"more than {count} rows"
     return "1 row" if count == 1 else f"{count} rows"

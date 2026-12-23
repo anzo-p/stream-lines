@@ -7,6 +7,7 @@ export const equityResearchLimits = conversation.equityResearchLimits;
 export const languageModel = conversation.languageModel;
 export const maxPromptChars = conversation.maxPromptChars;
 export const streamKeepaliveMs = conversation.streamKeepaliveSeconds * 1000;
+export const failureCodes = conversation.failureCodes.codes;
 
 export const equityResearchModels = {
 	default: conversation.equityResearchModels.default,

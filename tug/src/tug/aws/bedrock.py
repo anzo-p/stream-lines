@@ -1,17 +1,16 @@
 """Run model conversations through the AWS Bedrock Converse API."""
 
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from random import uniform
-from time import monotonic, sleep
+from time import sleep
 from typing import Any
 
 from botocore.exceptions import ClientError
 
 from ..conversation import Turn, messages
-from ..deadline import RequestDeadlineExceeded
-from ..invocation import TokenUsage
+from ..invocation import Invocation, RequestDeadlineExceeded, TokenUsage
 from .errors import aws_error_code, aws_error_details
 from .pacing import CallPacer
 
@@ -124,13 +123,7 @@ class Conversation:
         self._tool_config = tool_config(tools) if tools else None
         self._messages = messages
 
-    def next_turn(
-        self,
-        deadline: float,
-        *,
-        instruction: str | None = None,
-        report_progress: Callable[[str], None],
-    ) -> ModelTurn:
+    def next_turn(self, invocation: Invocation, *, instruction: str | None = None) -> ModelTurn:
         messages = self._messages.copy()
         if instruction is not None:
             # This user message has yet to be sent. Keep the signed prefix intact.
@@ -139,7 +132,7 @@ class Conversation:
                 "content": [*messages[-1]["content"], {"text": instruction}],
             }
         try:
-            response = self._converse(messages, deadline, report_progress)
+            response = self._converse(messages, invocation)
         except ClientError as error:
             code = aws_error_code(error)
             if code in {"AccessDeniedException", "ResourceNotFoundException"}:
@@ -169,15 +162,10 @@ class Conversation:
         text = "\n".join(block["text"] for block in message["content"] if "text" in block)
         return ModelTurn(stop_reason, text=text, usage=usage)
 
-    def _converse(
-        self,
-        messages: list[dict[str, Any]],
-        deadline: float,
-        report_progress: Callable[[str], None],
-    ) -> dict[str, Any]:
+    def _converse(self, messages: list[dict[str, Any]], invocation: Invocation) -> dict[str, Any]:
         waits = iter(_LONGEST_WAITS_WHEN_BUSY)
         while True:
-            self._wait_for_turn(deadline, report_progress)
+            self._wait_for_turn(invocation)
             try:
                 request: dict[str, Any] = {
                     "modelId": self._model_id,
@@ -195,17 +183,17 @@ class Conversation:
                     raise
                 # Random, so that requests throttled together do not all return together.
                 wait = uniform(longest / 2, longest)
-                if monotonic() + wait >= deadline:
+                if wait >= invocation.seconds_left():
                     raise
-                report_progress(f"The model is busy. Trying again in {wait:.0f} s")
+                invocation.report_progress(f"The model is busy. Trying again in {wait:.0f} s")
                 sleep(wait)
 
-    def _wait_for_turn(self, deadline: float, report_progress: Callable[[str], None]) -> None:
+    def _wait_for_turn(self, invocation: Invocation) -> None:
         wait = self._pacer.reserve() if self._pacer else 0
-        if monotonic() + wait >= deadline:
+        if wait >= invocation.seconds_left():
             raise RequestDeadlineExceeded
         if wait >= 1:
-            report_progress(f"Pausing {wait:.0f} s before asking the model")
+            invocation.report_progress(f"Pausing {wait:.0f} s before asking the model")
         if wait:
             sleep(wait)
 

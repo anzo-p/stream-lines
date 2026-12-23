@@ -4,10 +4,9 @@ use serde::{Deserialize, Serialize};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use uuid::Uuid;
 
-use crate::config::CONVERSATION_SETTINGS;
+use crate::config::{CONVERSATION_SETTINGS, failure_codes};
 
 pub(crate) const KEPT_AFTER_LAST_SAVE: Duration = Duration::from_secs(90 * 24 * 60 * 60);
-const STOPPED_BY_USER: &str = "stopped";
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -178,7 +177,7 @@ impl Conversation {
                 && message
                     .failure
                     .as_ref()
-                    .is_none_or(|failure| failure.code == STOPPED_BY_USER)
+                    .is_none_or(|failure| failure.code == failure_codes().stopped)
         });
         if already_answered {
             return AddedAnswer::AlreadyAnswered;
@@ -406,7 +405,7 @@ pub(crate) mod tests {
             assert_eq!(conversation.shown_message_id, answer_ids.answer_id);
         }
 
-        let mut stopped = answered_with(Some(failure(STOPPED_BY_USER)));
+        let mut stopped = answered_with(Some(failure(&failure_codes().stopped)));
         assert_eq!(
             stopped.add_answer(answer_ids.question_id, answer.clone()),
             AddedAnswer::AlreadyAnswered

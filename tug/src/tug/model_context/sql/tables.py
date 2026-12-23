@@ -1,7 +1,7 @@
 """Run queries over the catalog tables through a supplied SQL executor."""
 
 from collections.abc import Callable, Mapping
-from typing import Any
+from typing import TypeVar
 
 from ..catalog import Catalog
 from ..partitions import Partitions
@@ -10,6 +10,8 @@ from .guard import read_only_sql
 # What the model sees of a result. Python gets all of it.
 MAX_SHOWN_ROWS = 100
 MAX_SHOWN_BYTES = 24_000
+
+_Result = TypeVar("_Result")
 
 
 class AthenaTables:
@@ -20,9 +22,9 @@ class AthenaTables:
         self,
         sql: object,
         *,
-        execute: Callable[..., dict[str, Any]],
+        execute: Callable[..., _Result],
         published: Mapping[str, Partitions] | None = None,
-    ) -> dict[str, Any]:
+    ) -> _Result:
         validated_sql = read_only_sql(sql, self.catalog, published)
         return execute(
             validated_sql,

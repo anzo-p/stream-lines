@@ -1,8 +1,7 @@
 import type { components } from '../protocol/conversations-api.ts';
+import { failureCodes } from '../protocol/settings.ts';
 
 type Shapes = components['schemas'];
-
-export const stoppedByUser = 'stopped';
 
 export type Message = Pick<Shapes['Message'], 'id' | 'parentId' | 'role' | 'text'> & {
 	progress: string[];
@@ -76,7 +75,7 @@ export function mergeMessages(theirs: Message[], ours: Message[]): Message[] {
 		...theirs.map((message) => {
 			const our = ourById.get(message.id);
 			const finishedByBrook =
-				our?.failure && our.failure.code !== stoppedByUser && !message.failure;
+				our?.failure && our.failure.code !== failureCodes.stopped && !message.failure;
 			return our && !finishedByBrook ? our : message;
 		}),
 		...ours.filter((message) => !theirIds.has(message.id))

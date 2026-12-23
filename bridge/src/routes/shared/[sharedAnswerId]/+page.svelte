@@ -7,6 +7,7 @@
 	import { conversations } from '#lib/conversations/store.svelte.ts';
 	import { messageIn } from '#lib/conversations/wire.ts';
 	import { session } from '#lib/session/session.svelte.ts';
+	import { failureCodes } from '#lib/protocol/settings.ts';
 	import { openShared } from '#lib/sharing.ts';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -44,7 +45,7 @@
 			await openCopy();
 		} catch (error) {
 			if (!signal.aborted) {
-				view = { kind: isFailure(error, 'shared_answer_not_found') ? 'gone' : 'failed' };
+				view = { kind: isFailure(error, failureCodes.sharedAnswerNotFound) ? 'gone' : 'failed' };
 			}
 		}
 	}
