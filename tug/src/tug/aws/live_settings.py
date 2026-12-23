@@ -5,7 +5,9 @@ overrides it.
 """
 
 import json
-from dataclasses import dataclass, fields, replace
+import os
+from collections.abc import Mapping
+from dataclasses import dataclass, field, fields, replace
 from logging import Logger, getLogger
 from threading import Lock
 from time import monotonic
@@ -20,9 +22,36 @@ LIVE_SETTINGS_MAX_AGE_SECONDS = 60
 
 @dataclass(frozen=True)
 class LiveSettings:
-    """Each field is a key of the parameter's JSON, in camelCase, such as dataDescriptions."""
+    """Each field is a key of the parameter's JSON, in camelCase, such as dataDescriptions. A field
+    with an env variable in its metadata takes its default from that variable when it is set."""
 
     data_descriptions: DescriptionStyle = "human"
+    max_model_turns: int = field(default=20, metadata={"env": "TUG_MAX_MODEL_TURNS", "minimum": 2})
+    max_python_sessions: int = field(
+        default=6, metadata={"env": "TUG_MAX_PYTHON_SESSIONS", "minimum": 1}
+    )
+    max_query_attempts: int = field(
+        default=12, metadata={"env": "TUG_MAX_QUERY_ATTEMPTS", "minimum": 1}
+    )
+
+    def __post_init__(self) -> None:
+        for setting in fields(self):
+            minimum = setting.metadata.get("minimum")
+            if minimum is not None and getattr(self, setting.name) < minimum:
+                raise ValueError(f"{_camel_case(setting.name)} must be at least {minimum}")
+
+
+def live_settings_from_env(environ: Mapping[str, str] = os.environ) -> LiveSettings:
+    """The defaults, with the value of each field's env variable that is set."""
+    variables = {
+        setting.name: setting.metadata["env"]
+        for setting in fields(LiveSettings)
+        if "env" in setting.metadata
+    }
+    values: dict[str, Any] = {
+        name: int(environ[variable]) for name, variable in variables.items() if variable in environ
+    }
+    return LiveSettings(**values)
 
 
 def parse_live_settings(document: str, defaults: LiveSettings) -> LiveSettings:
@@ -35,15 +64,13 @@ def parse_live_settings(document: str, defaults: LiveSettings) -> LiveSettings:
     if not isinstance(values, dict):
         raise TypeError("is not a JSON object")
     types = get_type_hints(LiveSettings)
-    names = {_camel_case(field.name): field.name for field in fields(LiveSettings)}
+    names = {_camel_case(setting.name): setting.name for setting in fields(LiveSettings)}
     changes: dict[str, Any] = {}
     for key, value in values.items():
         name = names.get(key)
         if name is None:
             raise ValueError(f"has an unknown key {key}")
-        allowed = _allowed(types[name])
-        if value not in allowed:
-            raise ValueError(f"{key} must be one of {', '.join(map(json.dumps, allowed))}")
+        _check(key, value, types[name])
         changes[name] = value
     return replace(defaults, **changes)
 
@@ -103,10 +130,17 @@ class LiveSettingsParameter:
             return self._settings
 
 
-def _allowed(field_type: Any) -> tuple[Any, ...]:
-    if get_origin(field_type) is not Literal:
+def _check(key: str, value: Any, field_type: Any) -> None:
+    if get_origin(field_type) is Literal:
+        allowed = get_args(field_type)
+        if value not in allowed:
+            raise ValueError(f"{key} must be one of {', '.join(map(json.dumps, allowed))}")
+    elif field_type is int:
+        # JSON's true and false would pass as Python's 1 and 0.
+        if type(value) is not int:
+            raise TypeError(f"{key} must be a whole number")
+    else:
         raise NotImplementedError(f"Live settings can not check {field_type} values yet")
-    return get_args(field_type)
 
 
 def _camel_case(name: str) -> str:

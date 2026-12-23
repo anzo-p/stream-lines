@@ -16,13 +16,12 @@ from .aws.code_interpreter import CodeInterpreter
 from .aws.errors import aws_error_code
 from .aws.glue import get_tables
 from .aws.guardrails import PROMPT_INJECTION, Guardrails, GuardrailUnavailable
-from .aws.live_settings import LiveSettingsParameter
+from .aws.live_settings import LiveSettings, LiveSettingsParameter
 from .aws.memory import PreferenceMemory
 from .conversation import Turn
 from .deadline import RequestStopped, require_time_remaining
 from .invocation import Invocation
 from .markup import has_markup, without_markup
-from .model_context.catalog import DescriptionStyle
 from .model_context.context import equity_research_context
 from .model_context.instructions import (
     EARLIER_TURNS,
@@ -82,9 +81,6 @@ class EquityResearchWorkflow:
         bedrock: Bedrock,
         guardrails: Guardrails,
         guardrail_threshold: float,
-        max_query_attempts: int,
-        max_python_sessions: int,
-        max_model_turns: int,
         tables: AthenaTables,
         logger: Logger,
         interpreter: CodeInterpreter | None = None,
@@ -93,20 +89,11 @@ class EquityResearchWorkflow:
     ) -> None:
         if not 0 < guardrail_threshold <= 1:
             raise ValueError("TUG_PROMPT_INJECTION_THRESHOLD must be greater than 0 and at most 1.")
-        if max_query_attempts < 1:
-            raise ValueError("TUG_MAX_QUERY_ATTEMPTS must be at least 1.")
-        if max_python_sessions < 1:
-            raise ValueError("TUG_MAX_PYTHON_SESSIONS must be at least 1.")
-        if max_model_turns < 2:
-            raise ValueError("TUG_MAX_MODEL_TURNS must be at least 2.")
         self.athena = athena
         self.glue = glue
         self.bedrock = bedrock
         self.guardrails = guardrails
         self.guardrail_threshold = guardrail_threshold
-        self.max_query_attempts = max_query_attempts
-        self.max_python_sessions = max_python_sessions
-        self.max_model_turns = max_model_turns
         self.tables = tables
         self.logger = logger
         self.interpreter = interpreter
@@ -146,9 +133,9 @@ class EquityResearchWorkflow:
             model=model,
             turns=turns,
             preferences=preferences,
-            style=settings.data_descriptions,
+            settings=settings,
         )
-        outcome, reply = self._run_research(conversation, published, deadline, invocation)
+        outcome, reply = self._run_research(conversation, published, settings, deadline, invocation)
         self._report_token_usage(invocation)
         if outcome == "answered" and actor_id is not None:
             self._keep_for_preferences(actor_id, prompt, reply["answer"], deadline, invocation)
@@ -223,6 +210,7 @@ class EquityResearchWorkflow:
         calls: Sequence[ToolCall],
         state: _ResearchState,
         published: Mapping[str, Partitions],
+        settings: LiveSettings,
         deadline: float,
         invocation: Invocation,
     ) -> list[tuple[str, dict[str, Any]]]:
@@ -235,9 +223,9 @@ class EquityResearchWorkflow:
             if tool.name == RUN_PYTHON_TOOL and self.interpreter is not None:
                 python_calls.append(tool)
                 continue
-            if tool.name == QUERY_ATHENA_TOOL and state.sql_attempts < self.max_query_attempts:
+            if tool.name == QUERY_ATHENA_TOOL and state.sql_attempts < settings.max_query_attempts:
                 result = self._run_query(tool, state, published, deadline, invocation)
-                if state.sql_attempts == self.max_query_attempts:
+                if state.sql_attempts == settings.max_query_attempts:
                     self._reach_limit(Limit.QUERY_ATTEMPTS, invocation)
             else:
                 result = {"error": unavailable}
@@ -245,13 +233,13 @@ class EquityResearchWorkflow:
 
         for tool in python_calls:
             _require_to_go_on(deadline, invocation)
-            if state.python_sessions < self.max_python_sessions:
+            if state.python_sessions < settings.max_python_sessions:
                 result, attempted = self._run_python(
                     tool.arguments, state.evidence, deadline, invocation
                 )
                 if attempted:
                     state.python_sessions += 1
-                    if state.python_sessions == self.max_python_sessions:
+                    if state.python_sessions == settings.max_python_sessions:
                         self._reach_limit(Limit.PYTHON_SESSIONS, invocation)
             else:
                 result = {"error": unavailable}
@@ -394,6 +382,7 @@ class EquityResearchWorkflow:
         self,
         conversation: Conversation,
         published: Mapping[str, Partitions],
+        settings: LiveSettings,
         deadline: float,
         invocation: Invocation,
     ) -> tuple[str, dict[str, Any]]:
@@ -401,15 +390,15 @@ class EquityResearchWorkflow:
         model_answer = "I found some results, but the research limit was reached before I could summarize them."
         model_outcome = "query_limit"
         revising_answer = False
-        for turn_index in range(self.max_model_turns):
+        for turn_index in range(settings.max_model_turns):
             _require_to_go_on(deadline, invocation)
-            last_model_turn = turn_index == self.max_model_turns - 1
+            last_model_turn = turn_index == settings.max_model_turns - 1
             if last_model_turn:
                 self._reach_limit(Limit.MODEL_TURNS, invocation)
-            sql_exhausted = state.sql_attempts >= self.max_query_attempts
+            sql_exhausted = state.sql_attempts >= settings.max_query_attempts
             python_available = (
                 self.interpreter is not None
-                and state.python_sessions < self.max_python_sessions
+                and state.python_sessions < settings.max_python_sessions
                 and any("rows" in result for result in state.evidence.values())
             )
             final_turn = (sql_exhausted and not python_available) or last_model_turn
@@ -466,7 +455,7 @@ class EquityResearchWorkflow:
             if final_turn:
                 break
             tool_results = self._execute_tool_calls(
-                turn.tool_calls, state, published, deadline, invocation
+                turn.tool_calls, state, published, settings, deadline, invocation
             )
             conversation.add_tool_results(tool_results)
 
@@ -512,17 +501,17 @@ class EquityResearchWorkflow:
         model: BedrockModel,
         turns: Sequence[Turn],
         preferences: Sequence[str],
-        style: DescriptionStyle,
+        settings: LiveSettings,
     ) -> tuple[Conversation, dict[str, Partitions]]:
         published = self.published_tables(invocation)
         instructions = equity_research_context(
             self.tables.catalog,
             published,
-            style=style,
+            style=settings.data_descriptions,
             tools=self.tools,
             max_rows=MAX_SHOWN_ROWS,
-            max_query_attempts=self.max_query_attempts,
-            max_python_sessions=self.max_python_sessions,
+            max_query_attempts=settings.max_query_attempts,
+            max_python_sessions=settings.max_python_sessions,
         )
         conversation = self.bedrock.start_conversation(
             prompt,

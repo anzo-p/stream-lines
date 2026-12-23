@@ -178,9 +178,6 @@ class PartitionTests(unittest.TestCase):
             bedrock=bedrock,
             guardrails=cast(Guardrails, guardrails),
             guardrail_threshold=0.6,
-            max_query_attempts=8,
-            max_python_sessions=2,
-            max_model_turns=10,
             tables=AthenaTables(bars_catalog()),
             logger=logger,
         )

@@ -11,6 +11,7 @@ from tug.aws.athena import Athena, ResultTooLarge
 from tug.aws.bedrock import Bedrock, BedrockModel, ModelBusy
 from tug.aws.code_interpreter import CodeInterpreter
 from tug.aws.guardrails import Guardrails
+from tug.aws.live_settings import LiveSettings, LiveSettingsParameter
 from tug.deadline import RequestStopped
 from tug.invocation import Invocation
 from tug.model_context.instructions import FINAL_ANSWER, MARKDOWN_ONLY, PYTHON_AFTER_SQL_LIMIT
@@ -101,12 +102,16 @@ class QueryLimitsTests(unittest.TestCase):
             bedrock=Bedrock(self.client),
             guardrails=cast(Guardrails, self.guardrails),
             guardrail_threshold=0.6,
-            max_query_attempts=max_query_attempts,
-            max_python_sessions=max_python_sessions,
-            max_model_turns=max_model_turns,
             tables=cast(AthenaTables, self.tables),
             logger=logging.getLogger("test-tug-query-limits"),
             interpreter=interpreter,
+            live_settings=LiveSettingsParameter(
+                defaults=LiveSettings(
+                    max_query_attempts=max_query_attempts,
+                    max_python_sessions=max_python_sessions,
+                    max_model_turns=max_model_turns,
+                )
+            ),
         )
 
     def test_sql_budget_counts_rejections_and_reserves_a_final_turn(self) -> None:

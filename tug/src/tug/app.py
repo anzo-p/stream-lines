@@ -8,7 +8,7 @@ from .aws.athena import Athena
 from .aws.bedrock import Bedrock
 from .aws.code_interpreter import CodeInterpreter
 from .aws.guardrails import Guardrails
-from .aws.live_settings import LiveSettings, LiveSettingsParameter
+from .aws.live_settings import LiveSettings, LiveSettingsParameter, live_settings_from_env
 from .aws.memory import PreferenceMemory
 from .deadline import REQUEST_TIMEOUT, AnswerWorkers
 from .http.api import register_routes
@@ -48,6 +48,7 @@ def create_app(live_settings: LiveSettings | None = None) -> Flask:
         else LiveSettingsParameter(
             boto3.client("ssm", region_name=region, config=quick_call),
             os.environ.get("TUG_LIVE_SETTINGS_PARAMETER"),
+            defaults=live_settings_from_env(),
             logger=app.logger,
         )
     )
@@ -83,9 +84,6 @@ def create_app(live_settings: LiveSettings | None = None) -> Flask:
         bedrock=bedrock,
         guardrails=guardrails,
         guardrail_threshold=float(os.environ.get("TUG_PROMPT_INJECTION_THRESHOLD", "0.6")),
-        max_query_attempts=int(os.environ.get("TUG_MAX_QUERY_ATTEMPTS", "12")),
-        max_python_sessions=int(os.environ.get("TUG_MAX_PYTHON_SESSIONS", "6")),
-        max_model_turns=int(os.environ.get("TUG_MAX_MODEL_TURNS", "20")),
         tables=tables,
         logger=app.logger,
         interpreter=interpreter,

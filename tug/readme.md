@@ -76,14 +76,9 @@ Tug refuses to answer if a table in Athena does not match the schema. Then publi
 
 ## Live settings
 
-Tug reads these from an SSM parameter once a minute, so they change without a deploy:
+Tug reads these from an SSM parameter once a minute, so they change without a deploy. [Infra's readme](../infra/readme.md#change-tugs-live-settings) shows how to set them.
 
-```bash
-aws ssm put-parameter --name /stream-lines/tug/live-settings --type String --overwrite \
-  --value '{"dataDescriptions": "formal"}'
-```
-
-`dataDescriptions` is `human` or `formal`, and each answer's log line says which it used. Deleting the parameter brings back the defaults. A value Tug can't read keeps the last good settings, with a warning in the log.
+`dataDescriptions` is `human` or `formal`, and each answer's log line says which it used. `maxModelTurns`, `maxPythonSessions` and `maxQueryAttempts` limit each answer. Without them, Tug takes `TUG_MAX_MODEL_TURNS`, `TUG_MAX_PYTHON_SESSIONS` and `TUG_MAX_QUERY_ATTEMPTS` from its environment, or 20, 6 and 12. Deleting the parameter brings back the defaults. A value Tug can't read keeps the last good settings, with a warning in the log.
 
 ## Check
 
