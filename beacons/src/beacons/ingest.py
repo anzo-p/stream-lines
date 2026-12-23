@@ -113,6 +113,9 @@ def ingest_alphavantage_fundamentals(
 
         replies.write(function, company.ticker, payload)
         stored_count += 1
+        logger.info(
+            "Stored %s %s, call %d of %d.", company.ticker, function.value, index + 1, len(requests)
+        )
 
     logger.info("Stored %d of %d files.", stored_count, len(requests))
     if failed_tickers:
