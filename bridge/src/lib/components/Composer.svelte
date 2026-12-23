@@ -30,7 +30,9 @@
 		clearSuggestions();
 		const controller = (suggesting = new AbortController());
 		try {
-			suggestions = await onsuggest(draft, controller.signal);
+			const suggested = await onsuggest(draft, controller.signal);
+			// Stopped while the reply was already on its way
+			if (!controller.signal.aborted) suggestions = suggested;
 		} catch {
 			if (!controller.signal.aborted) suggestionProblem = "Couldn't suggest questions. Try again.";
 		} finally {
@@ -45,9 +47,21 @@
 		suggestionProblem = '';
 	}
 
+	/** Stops the suggestions, or hides them, and goes back to the draft. */
+	function dismissSuggestions() {
+		clearSuggestions();
+		box.focus();
+	}
+
+	function dismissOnEscape(event: KeyboardEvent) {
+		if (event.key !== 'Escape' || !(suggesting || suggestions || suggestionProblem)) return;
+		event.preventDefault();
+		dismissSuggestions();
+	}
+
 	function useSuggestion(question: string) {
 		prompt = question;
-		box.focus();
+		dismissSuggestions();
 		requestAnimationFrame(fitHeight);
 	}
 
@@ -75,6 +89,7 @@
 			event.preventDefault();
 			submit();
 		}
+		dismissOnEscape(event);
 	}
 </script>
 
@@ -101,15 +116,18 @@
 		{#if onsuggest}
 			<button
 				type="button"
-				onclick={askForSuggestions}
-				disabled={!helperReady || !!suggesting}
+				onclick={suggesting ? dismissSuggestions : askForSuggestions}
+				onkeydown={dismissOnEscape}
+				disabled={!helperReady && !suggesting}
 				aria-busy={!!suggesting}
-				aria-label="Help improve my question"
-				title={isSuggestActionablePhrase(prompt)
-					? 'Help improve my question'
-					: 'Write a few more words, and I can help improve it'}
+				aria-label={suggesting ? 'Stop suggesting' : 'Help improve my question'}
+				title={suggesting
+					? 'Stop suggesting'
+					: isSuggestActionablePhrase(prompt)
+						? 'Help improve my question'
+						: 'Write a few more words, and I can help improve it'}
 				class="grid size-9 shrink-0 place-items-center rounded-full text-zinc-500 transition-opacity"
-				class:opacity-30={!helperReady}
+				class:opacity-30={!helperReady && !suggesting}
 			>
 				<QuestionHelperIcon ready={helperReady} working={!!suggesting} />
 			</button>
@@ -137,21 +155,34 @@
 	</div>
 </form>
 {#if suggestions || suggestionProblem}
-	<div class="mt-2 flex flex-col items-start gap-1.5 px-2">
-		{#each suggestions?.questions ?? [] as question (question)}
-			<button
-				type="button"
-				onclick={() => useSuggestion(question)}
-				class="rounded-2xl border border-zinc-200 px-3 py-1.5 text-left text-sm text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
-			>
-				{question}
-			</button>
-		{/each}
-		{#if suggestions?.note}
-			<p class="text-xs text-zinc-500">{suggestions.note}</p>
-		{/if}
-		{#if suggestionProblem}
-			<p class="text-xs text-red-600 dark:text-red-400">{suggestionProblem}</p>
-		{/if}
+	<div class="mt-2 flex items-start gap-2 px-2">
+		<div class="flex min-w-0 flex-1 flex-col items-start gap-1.5">
+			{#each suggestions?.questions ?? [] as question (question)}
+				<button
+					type="button"
+					onclick={() => useSuggestion(question)}
+					onkeydown={dismissOnEscape}
+					class="rounded-2xl border border-zinc-200 px-3 py-1.5 text-left text-sm text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+				>
+					{question}
+				</button>
+			{/each}
+			{#if suggestions?.note}
+				<p class="text-xs text-zinc-500">{suggestions.note}</p>
+			{/if}
+			{#if suggestionProblem}
+				<p class="text-xs text-red-600 dark:text-red-400">{suggestionProblem}</p>
+			{/if}
+		</div>
+		<button
+			type="button"
+			onclick={dismissSuggestions}
+			onkeydown={dismissOnEscape}
+			aria-label="Dismiss suggestions"
+			title="Dismiss suggestions"
+			class="shrink-0 rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+		>
+			<Icon name="close" />
+		</button>
 	</div>
 {/if}
