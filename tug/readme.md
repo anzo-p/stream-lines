@@ -70,9 +70,20 @@ curl -N http://127.0.0.1:8080/v1/equity-research \
 
 ## The schema decides
 
-What the LLM knows about the tables comes from [protocol/datasets](../protocol/datasets). To change it, edit the descriptions there. Example queries are in `src/tug/model_context/recipes.py`.
+What the LLM knows about the tables comes from [protocol/datasets](../protocol/datasets). To change it, edit the descriptions there, or their [formal versions](../protocol/readme.md#formal-descriptions). Example queries are in `src/tug/model_context/recipes.py`.
 
 Tug refuses to answer if a table in Athena does not match the schema. Then publish it again with the service in its `athena.owner`, such as [Floorist](../floorist/README.md).
+
+## Live settings
+
+Tug reads these from an SSM parameter once a minute, so they change without a deploy:
+
+```bash
+aws ssm put-parameter --name /stream-lines/tug/live-settings --type String --overwrite \
+  --value '{"dataDescriptions": "formal"}'
+```
+
+`dataDescriptions` is `human` or `formal`, and each answer's log line says which it used. Deleting the parameter brings back the defaults. A value Tug can't read keeps the last good settings, with a warning in the log.
 
 ## Check
 
@@ -85,6 +96,8 @@ This asks the real models questions with known answers, and costs money. It runs
 ```bash
 python -m evaluation --models nova ergo --repeat 3
 ```
+
+`--descriptions human formal` compares the two description styles.
 
 ## Conversation starters
 

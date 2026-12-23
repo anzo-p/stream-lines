@@ -22,7 +22,7 @@ PARTITION_KEY = {"name": "partition_start", "glueType": "string", "format": "yyy
 # The rules of a schema that Beacons keeps to. With any other rule in a schema it does not start.
 SCHEMA_RULES = {"type", "properties", "required", "additionalProperties"}
 PROPERTY_RULES = {"type", "format", "minLength", "enum", "pattern"}
-ANNOTATIONS = {"$schema", "$id", "title", "description"}
+ANNOTATIONS = {"$schema", "$id", "title", "description", "formal"}
 
 MAX_GLUE_COMMENT_BYTES = 255
 MAX_GLUE_DESCRIPTION_BYTES = 2048

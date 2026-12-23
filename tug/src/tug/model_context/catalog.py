@@ -9,7 +9,7 @@ import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from .partitions import PartitionPeriod
 
@@ -22,12 +22,28 @@ class CatalogError(ValueError):
     """protocol/datasets does not fully describe a table Tug would query."""
 
 
+DescriptionStyle = Literal["human", "formal"]
+
+
+@dataclass(frozen=True)
+class Description:
+    """A text of the protocol that the model reads: in plain words, and in the formal notation of
+    protocol/readme.md once that is written."""
+
+    human: str
+    formal: str | None = None
+
+    def in_style(self, style: DescriptionStyle) -> str:
+        """The human text stands in for a formal one not yet written."""
+        return self.formal if style == "formal" and self.formal is not None else self.human
+
+
 @dataclass(frozen=True)
 class Column:
     name: str
     glue_type: str
     property: str
-    description: str
+    description: Description
 
 
 @dataclass(frozen=True)
@@ -39,7 +55,7 @@ class Derivation:
     on: tuple[tuple[str, str], ...]
     # Pairs where the date in column equals the New York date of the source column.
     on_new_york_date: tuple[tuple[str, str], ...]
-    description: str
+    description: Description
 
 
 @dataclass(frozen=True)
@@ -47,18 +63,18 @@ class Table:
     dataset_id: str
     name: str
     owner: str
-    grain: str
-    description: str
+    grain: Description
+    description: Description
     partition_date_column: str
     key: tuple[str, ...]
     partition_key: str
     partition_period: PartitionPeriod
-    partition_description: str
+    partition_description: Description
     columns: tuple[Column, ...]
-    coverage_semantics: str
-    timestamp_semantics: str | None = None
-    session_semantics: str | None = None
-    regular_hours_semantics: str | None = None
+    coverage_semantics: Description
+    timestamp_semantics: Description | None = None
+    session_semantics: Description | None = None
+    regular_hours_semantics: Description | None = None
     derived_from: tuple[Derivation, ...] = ()
 
 
@@ -69,7 +85,7 @@ class Measure:
     name: str
     formula: str
     also_called: tuple[str, ...] = ()
-    description: str | None = None
+    description: Description | None = None
 
     @property
     def parts(self) -> set[str]:
@@ -78,7 +94,7 @@ class Measure:
 
 @dataclass(frozen=True)
 class CalculatedMeasures:
-    description: str
+    description: Description
     measures: tuple[Measure, ...]
 
 
@@ -127,11 +143,13 @@ def measures_from_protocol(content: Any, catalog: Catalog) -> CalculatedMeasures
                 name,
                 measure["formula"],
                 tuple(measure.get("alsoCalled", ())),
-                measure.get("description"),
+                _optional_description(measure, "description", f"calculated-measures.json {name}"),
             )
             for name, measure in content["measures"].items()
         )
-        calculated = CalculatedMeasures(content["description"], measures)
+        calculated = CalculatedMeasures(
+            _description(content, "description", "calculated-measures.json"), measures
+        )
     except (AttributeError, KeyError, TypeError) as error:
         raise CatalogError(f"calculated-measures.json is not as Tug reads it: {error}") from error
     known = {column.name for table in catalog.tables for column in table.columns}
@@ -205,11 +223,10 @@ def _table(dataset_id: str, dataset: Mapping[str, Any], schema_of: Callable[[str
                 name=name,
                 glue_type=_text(spec.get("glueType"), f"{where} {name} glueType"),
                 property=property_name,
-                description=_text(
-                    _object(properties[property_name], f"{schema_name} {property_name}").get(
-                        "description"
-                    ),
-                    f"{schema_name} {property_name} description",
+                description=_description(
+                    _object(properties[property_name], f"{schema_name} {property_name}"),
+                    "description",
+                    f"{schema_name} {property_name}",
                 ),
             )
         )
@@ -261,24 +278,24 @@ def _table(dataset_id: str, dataset: Mapping[str, Any], schema_of: Callable[[str
         dataset_id=dataset_id,
         name=_text(athena.get("table"), f"{where} athena.table"),
         owner=_text(athena.get("owner"), f"{where} athena.owner"),
-        grain=_text(dataset.get("grain"), f"{where} grain"),
-        description=_text(schema.get("description"), f"{schema_name} description"),
+        grain=_description(dataset, "grain", where),
+        description=_description(schema, "description", schema_name),
         partition_date_column=dated_by.name,
         key=key,
         partition_key=partition_key,
         partition_period=period,
-        partition_description=_text(
-            partition.get("description"), f"{where} partition key description"
-        ),
+        partition_description=_description(partition, "description", f"{where} partition key"),
         columns=tuple(columns),
-        coverage_semantics=_text(dataset.get("coverageSemantics"), f"{where} coverageSemantics"),
+        coverage_semantics=_description(dataset, "coverageSemantics", where),
         timestamp_semantics=(
-            _text(dataset.get("timestampSemantics"), f"{where} timestampSemantics")
+            _description(dataset, "timestampSemantics", where)
             if dated_by.glue_type == "timestamp"
-            else _optional_text(dataset, "timestampSemantics", where)
+            else _optional_description(dataset, "timestampSemantics", where)
         ),
-        session_semantics=_optional_text(dataset, "sessionSemantics", where),
-        regular_hours_semantics=_optional_text(dataset, "regularTradingHoursSemantics", where),
+        session_semantics=_optional_description(dataset, "sessionSemantics", where),
+        regular_hours_semantics=_optional_description(
+            dataset, "regularTradingHoursSemantics", where
+        ),
     )
 
 
@@ -309,7 +326,7 @@ def _with_derivations(
                 source=source.name,
                 on=on,
                 on_new_york_date=on_new_york_date,
-                description=_text(spec.get("description"), f"{where} {source_id} description"),
+                description=_description(spec, "description", f"{where} {source_id}"),
             )
         )
     return replace(table, derived_from=tuple(derivations))
@@ -348,6 +365,24 @@ def _text(value: object, what: str) -> str:
     return value
 
 
-def _optional_text(dataset: Mapping[str, Any], field: str, where: str) -> str | None:
-    value = dataset.get(field)
-    return None if value is None else _text(value, f"{where} {field}")
+def _description(owner: Mapping[str, Any], field: str, where: str) -> Description:
+    return Description(
+        _text(owner.get(field), f"{where} {field}"), _formal(owner, where).get(field)
+    )
+
+
+def _optional_description(owner: Mapping[str, Any], field: str, where: str) -> Description | None:
+    formal = _formal(owner, where)
+    if owner.get(field) is None:
+        return None
+    return Description(_text(owner[field], f"{where} {field}"), formal.get(field))
+
+
+def _formal(owner: Mapping[str, Any], where: str) -> Mapping[str, Any]:
+    """owner's formal texts, under the names of the human texts they stand for."""
+    formal = _object(owner.get("formal", {}), f"{where} formal")
+    for field, text in formal.items():
+        if not isinstance(owner.get(field), str):
+            raise CatalogError(f"{where} formal.{field} has no {field} beside it")
+        _text(text, f"{where} formal.{field}")
+    return formal
