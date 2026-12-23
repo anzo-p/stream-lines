@@ -8,7 +8,7 @@ TOOL_SELECTION = (
     "tables, and questions about reported results only the financial statements. A question that "
     "relates a price to reported results, such as price to earnings, needs both: join them on "
     "company, which reaches every listed security of the company. For a price on a past date, use "
-    "only fiscal periods that ended before it."
+    "only fiscal periods that ended on or before it."
 )
 
 SQL_RULES = (

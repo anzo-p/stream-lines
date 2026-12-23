@@ -28,6 +28,14 @@ def read_only_sql(
         query = statements[0]
         if query.find(exp.Into, exp.Lock, exp.Command):
             raise ValueError("Use a read-only SELECT query.")
+        if any(
+            data_type.this == exp.DataType.Type.DECIMAL and len(data_type.expressions) < 2
+            for data_type in query.find_all(exp.DataType)
+        ):
+            raise ValueError(
+                "DECIMAL without a scale rounds to whole numbers. "
+                "Use DOUBLE, or DECIMAL(precision, scale)."
+            )
 
         scans_by_scope = []
         for scope in traverse_scope(query):

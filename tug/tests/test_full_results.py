@@ -88,6 +88,13 @@ class FullResultTests(unittest.TestCase):
             f"LIMIT {MAX_RESULT_ROWS}", read_only_sql(f"{sql} LIMIT 9000000", bars_catalog())
         )
 
+    def test_sql_refuses_a_decimal_that_rounds_to_whole_numbers(self) -> None:
+        for decimal in ("CAST(closing_price AS DECIMAL)", "CAST(closing_price AS DECIMAL(10))"):
+            with self.subTest(decimal), self.assertRaisesRegex(ValueError, "Use DOUBLE"):
+                read_only_sql(f"SELECT {decimal} FROM markets.bars", bars_catalog())
+        sql = "SELECT CAST(closing_price AS DECIMAL(10, 2)) FROM markets.bars"
+        self.assertIn("DECIMAL(10, 2)", read_only_sql(sql, bars_catalog()))
+
 
 if __name__ == "__main__":
     unittest.main()

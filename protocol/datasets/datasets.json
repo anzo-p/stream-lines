@@ -10,6 +10,9 @@
         "ticker"
       ],
       "sessionSemantics": "The session date is the America/New_York date of marketTimestamp. Regular hours, holidays and early closes follow the New York Stock Exchange (NYSE). Regular-hours windows start from 09:30 to 15:30 New York time, 13 per full session, or to 12:30 on early-close days, when the session closes at 13:00, and always fall on the session's UTC date. The closing auction prints at the close, in the first window after regular hours, so the last regular close is the last trade before it and can differ slightly from the official close, and regular-hours trading value leaves the auction out. Extended-hours windows start from 04:00 to 19:30 New York time; in winter (EST) those from 19:00 fall on the next UTC date. Overnight windows exist since Sunday 2026-12-06 and start from 21:00 to 03:30 New York time, from Sunday evening to Friday morning. They are not regular hours, and before that date there are only a few stray ones.",
+      "formal": {
+        "sessionSemantics": "session date: CAST(at_timezone(with_timezone(marketTimestamp, 'UTC'), 'America/New_York') AS DATE), which for regular-hours windows equals CAST(marketTimestamp AS DATE); regular hours, holidays and early closes follow the NYSE; regular-hours windows start 09:30 to 15:30 New York time, 13 per full session, or to 12:30 on early-close days, which close at 13:00; the closing auction prints at the close, in the first window after regular hours, so the last regular close is the last trade before it and can differ slightly from the official close, and regular-hours trading value leaves the auction out; extended-hours windows start 04:00 to 19:30 New York time; in winter (EST) those from 19:00 fall on the next UTC date; overnight windows, since Sunday 2026-12-06, start 21:00 to 03:30 New York time, Sunday evening to Friday morning, and are not regular hours; before that date only a few stray ones"
+      },
       "coverageSemantics": "A window has a row only if the security traded in it. Windows without trades have no rows, rather than zero values. Weekends and market holidays have no rows in regular hours; overnight trading starts on Sunday evening.",
       "influx": {
         "measurement": "securities-semi-hourly-bars-raw",
@@ -299,7 +302,10 @@
           "on": [
             "marketTimestamp"
           ],
-          "description": "Each price field is the previous index value times the mean over the same date's member rows of that field / prevPriceChangeAvg, so every member weighs the same. A member counts from its second day; on its first, priceChangeAvg equals prevPriceChangeAvg. A member's contribution to the index's move of a day, in index points, is the index's prevPriceChangeAvg * (priceChangeAvg / prevPriceChangeAvg - 1) / the number of members that count. The contributions add up to the index's priceChangeAvg - prevPriceChangeAvg, and those of several days can be summed. totalTradingValue is the sum over all member rows."
+          "description": "Each price field is the previous index value times the mean over the same date's member rows of that field / prevPriceChangeAvg, so every member weighs the same. A member counts from its second day; on its first, priceChangeAvg equals prevPriceChangeAvg. A member's contribution to the index's move of a day, in index points, is the index's prevPriceChangeAvg * (priceChangeAvg / prevPriceChangeAvg - 1) / the number of members that count. The contributions add up to the index's priceChangeAvg - prevPriceChangeAvg, and those of several days can be summed. totalTradingValue is the sum over all member rows.",
+          "formal": {
+            "description": "Each price field: the previous index value * AVG(that field / prevPriceChangeAvg) over the same date's member rows, so every member weighs the same; a member counts from its second day: on its first, priceChangeAvg = prevPriceChangeAvg; a member's contribution to the index's move of a day, in index points: the index's prevPriceChangeAvg * (the member's priceChangeAvg / prevPriceChangeAvg - 1) / the number of members that count; the contributions sum to the index's priceChangeAvg - prevPriceChangeAvg and can be summed over several days; totalTradingValue: SUM over all member rows"
+          }
         }
       },
       "influx": {

@@ -45,11 +45,14 @@
     },
     "changeInCashAndCashEquivalents": {
       "type": ["number", "null"],
-      "description": "How much cash grew or shrank. Often null. When null, add operatingCashflow, cashflowFromInvestment and cashflowFromFinancing, which leaves out only changeInExchangeRate."
+      "description": "How much cash grew or shrank. Mostly null since 2023. When null, add operatingCashflow, cashflowFromInvestment and cashflowFromFinancing, which leaves out only changeInExchangeRate.",
+      "formal": {
+        "description": "how much cash grew or shrank; mostly null since 2023, so use COALESCE(changeInCashAndCashEquivalents, operatingCashflow + cashflowFromInvestment + cashflowFromFinancing), whose sum leaves out only changeInExchangeRate"
+      }
     },
     "changeInExchangeRate": {
       "type": ["number", "null"],
-      "description": "Effect of exchange rates on the cash held in other currencies. Often null."
+      "description": "Effect of exchange rates on the cash held in other currencies. Mostly null."
     },
     "capitalExpenditures": {
       "type": ["number", "null"],
@@ -65,7 +68,7 @@
     },
     "changeInReceivables": {
       "type": ["number", "null"],
-      "description": "Effect on cash of a change in what customers owe. Positive when customers owe less than before. Often null."
+      "description": "Effect on cash of a change in what customers owe. Positive when customers owe less than before. Mostly null."
     },
     "changeInInventory": {
       "type": ["number", "null"],
@@ -73,19 +76,19 @@
     },
     "changeInOperatingAssets": {
       "type": ["number", "null"],
-      "description": "Effect on cash of a change in the assets used to run the business. Often null."
+      "description": "Effect on cash of a change in the assets used to run the business. Always null so far."
     },
     "changeInOperatingLiabilities": {
       "type": ["number", "null"],
-      "description": "Effect on cash of a change in what the business owes in its daily operations. Often null."
+      "description": "Effect on cash of a change in what the business owes in its daily operations. Always null so far."
     },
     "proceedsFromOperatingActivities": {
       "type": ["number", "null"],
-      "description": "Cash received from running the business. Often null. Use operatingCashflow."
+      "description": "Cash received from running the business. Always null so far. Use operatingCashflow."
     },
     "paymentsForOperatingActivities": {
       "type": ["number", "null"],
-      "description": "Cash paid to run the business. Often null. Use operatingCashflow."
+      "description": "Cash paid to run the business. Always null so far. Use operatingCashflow."
     },
     "dividendPayout": {
       "type": ["number", "null"],
@@ -97,7 +100,7 @@
     },
     "dividendPayoutPreferredStock": {
       "type": ["number", "null"],
-      "description": "Dividends paid on preferred stock. Often null. A null does not mean that there were none."
+      "description": "Dividends paid on preferred stock. Always null so far, which does not mean that there were none."
     },
     "proceedsFromRepurchaseOfEquity": {
       "type": ["number", "null"],
@@ -105,35 +108,35 @@
     },
     "paymentsForRepurchaseOfCommonStock": {
       "type": ["number", "null"],
-      "description": "Cash spent on buying back common stock. Often null. When null, use proceedsFromRepurchaseOfEquity."
+      "description": "Cash spent on buying back common stock. Always null so far. When null, use proceedsFromRepurchaseOfEquity."
     },
     "paymentsForRepurchaseOfEquity": {
       "type": ["number", "null"],
-      "description": "Cash spent on buying back shares of any kind. Often null. When null, use proceedsFromRepurchaseOfEquity."
+      "description": "Cash spent on buying back shares of any kind. Always null so far. When null, use proceedsFromRepurchaseOfEquity."
     },
     "paymentsForRepurchaseOfPreferredStock": {
       "type": ["number", "null"],
-      "description": "Cash spent on buying back preferred stock. Often null."
+      "description": "Cash spent on buying back preferred stock. Always null so far."
     },
     "proceedsFromIssuanceOfCommonStock": {
       "type": ["number", "null"],
-      "description": "Cash received for new common stock. Often null."
+      "description": "Cash received for new common stock. Always null so far."
     },
     "proceedsFromIssuanceOfPreferredStock": {
       "type": ["number", "null"],
-      "description": "Cash received for new preferred stock. Often null."
+      "description": "Cash received for new preferred stock. Always null so far."
     },
     "proceedsFromSaleOfTreasuryStock": {
       "type": ["number", "null"],
-      "description": "Cash received for selling the company's own shares that it had bought back. Often null."
+      "description": "Cash received for selling the company's own shares that it had bought back. Always null so far."
     },
     "proceedsFromIssuanceOfLongTermDebtAndCapitalSecuritiesNet": {
       "type": ["number", "null"],
-      "description": "Cash received from new long-term debt and similar securities. Often null."
+      "description": "Cash received from new long-term debt and similar securities. Always null so far."
     },
     "proceedsFromRepaymentsOfShortTermDebt": {
       "type": ["number", "null"],
-      "description": "Cash from new short-term debt less repayments of it. Often null."
+      "description": "Cash from new short-term debt less repayments of it. Always null so far."
     },
     "netIncome": {
       "type": ["number", "null"],
@@ -141,7 +144,10 @@
     },
     "profitLoss": {
       "type": ["number", "null"],
-      "description": "Profit after tax, including the share of minority owners in subsidiaries. Often null. When null, use netIncome."
+      "description": "Profit after tax, including the share of minority owners in subsidiaries. Always null so far. When null, use netIncome from the same row.",
+      "formal": {
+        "description": "profit after tax, including the share of minority owners in subsidiaries; always null so far, so use COALESCE(profitLoss, netIncome)"
+      }
     }
   },
   "required": [

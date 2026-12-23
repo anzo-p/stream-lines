@@ -4,6 +4,9 @@
   "title": "Security Price Change",
   "$comment": "A member's prices are divided by its VWAP on its first day with trades and multiplied by the index value at that time. That factor stays fixed. The dataset that uses this schema defines whether the rows are securities or the index, and whether extended trading hours are included.",
   "description": "Cumulative price change since the start of the index, as a multiple of the index's starting value 1.0 on 2016-01-04: 1.25 means 25% above the start, so 100 * (value - 1) is the percentage change since the start. The values are neither prices in currency nor the change of a single day. For the percentage change between two days, use 100 * (later value / earlier value - 1). For a security this equals the return of its actual prices. A security that first traded after the start joined at the index value of that day, so its values continue from there and only its own later returns can be read from them. Members are never removed. The index is rebalanced daily, so every member weighs the same in each day's index change.",
+  "formal": {
+    "description": "Cumulative price change since the start of the index, as a multiple of its starting value 1.0 on 2016-01-04: percentage change since the start = 100 * (value - 1), so 1.25 is 25% above the start; neither prices in currency nor one day's change; percentage change between two days = 100 * (later value / earlier value - 1), which for a security equals the return of its actual prices; a security that first traded after the start joined at that day's index value, so its values continue from there and only its own later returns can be read from them; members are never removed; rebalanced daily, so every member weighs the same in each day's index change"
+  },
   "type": "object",
   "properties": {
     "marketTimestamp": {
@@ -32,7 +35,10 @@
     },
     "priceChangeClose": {
       "type": "number",
-      "description": "Cumulative change since the start of the index at the day's closing price, as a multiple. Compare it between days for close-to-close returns."
+      "description": "Cumulative change since the start of the index at the day's closing price, as a multiple. Compare it between days for close-to-close returns.",
+      "formal": {
+        "description": "cumulative change since the start of the index at the day's closing price, as a multiple; close-to-close return: priceChangeClose / LAG(priceChangeClose) OVER (PARTITION BY ticker ORDER BY marketTimestamp) - 1"
+      }
     },
     "priceChangeHigh": {
       "type": "number",
