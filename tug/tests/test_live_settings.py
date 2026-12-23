@@ -1,9 +1,7 @@
 import unittest
-from dataclasses import replace
 from unittest.mock import Mock, patch
 
 from botocore.exceptions import ClientError, EndpointConnectionError
-from fixtures import bars_catalog
 from test_preferences import answering_workflow, ask
 
 from tug.aws.live_settings import (
@@ -12,11 +10,9 @@ from tug.aws.live_settings import (
     LiveSettingsParameter,
     live_settings_from_env,
 )
-from tug.model_context.catalog import Description
-from tug.model_context.sql.tables import AthenaTables
 
 NAME = "/stream-lines/tug/live-settings"
-FORMAL = '{"dataDescriptions": "formal"}'
+EIGHT_ATTEMPTS = '{"maxQueryAttempts": 8}'
 
 
 def ssm(*replies: str | Exception) -> Mock:
@@ -47,41 +43,40 @@ class LiveSettingsTests(unittest.TestCase):
     def test_are_the_defaults_without_a_parameter_name(self) -> None:
         client = Mock()
         self.assertEqual(LiveSettingsParameter(client, None).current(), LiveSettings())
-        self.assertEqual(LiveSettingsParameter().current().data_descriptions, "human")
+        self.assertEqual(LiveSettingsParameter().current().max_query_attempts, 12)
         client.get_parameter.assert_not_called()
 
     def test_reads_the_parameter_again_once_a_minute(self) -> None:
-        client = ssm(FORMAL, '{"dataDescriptions": "human"}')
+        client = ssm(EIGHT_ATTEMPTS, '{"maxQueryAttempts": 4}')
         parameter = LiveSettingsParameter(client, NAME)
 
-        self.assertEqual(parameter.current().data_descriptions, "formal")
+        self.assertEqual(parameter.current().max_query_attempts, 8)
         self.now += LIVE_SETTINGS_MAX_AGE_SECONDS - 1
-        self.assertEqual(parameter.current().data_descriptions, "formal")
-        self.assertEqual(self.a_minute_later(parameter).data_descriptions, "human")
+        self.assertEqual(parameter.current().max_query_attempts, 8)
+        self.assertEqual(self.a_minute_later(parameter).max_query_attempts, 4)
         self.assertEqual(client.get_parameter.call_count, 2)
         client.get_parameter.assert_called_with(Name=NAME)
 
     def test_are_the_defaults_while_the_parameter_does_not_exist(self) -> None:
-        parameter = LiveSettingsParameter(ssm(FORMAL, ssm_error("ParameterNotFound")), NAME)
-        self.assertEqual(parameter.current().data_descriptions, "formal")
+        parameter = LiveSettingsParameter(ssm(EIGHT_ATTEMPTS, ssm_error("ParameterNotFound")), NAME)
+        self.assertEqual(parameter.current().max_query_attempts, 8)
         self.assertEqual(self.a_minute_later(parameter), LiveSettings())
 
     def test_keep_the_last_good_settings_when_the_parameter_holds_something_else(self) -> None:
         documents = {
-            "formal": "is not JSON",
-            '["formal"]': "is not a JSON object",
-            '{"dataDescription": "formal"}': "has an unknown key dataDescription",
-            '{"dataDescriptions": "fancy"}': 'dataDescriptions must be one of "human", "formal"',
+            "eight": "is not JSON",
+            "[8]": "is not a JSON object",
+            '{"maxQueryAttempt": 8}': "has an unknown key maxQueryAttempt",
             '{"maxQueryAttempts": "4"}': "maxQueryAttempts must be a whole number",
             '{"maxQueryAttempts": true}': "maxQueryAttempts must be a whole number",
             '{"maxModelTurns": 1}': "maxModelTurns must be at least 2",
         }
         for document, problem in documents.items():
             with self.subTest(document=document):
-                parameter = LiveSettingsParameter(ssm(FORMAL, document), NAME)
+                parameter = LiveSettingsParameter(ssm(EIGHT_ATTEMPTS, document), NAME)
                 parameter.current()
                 with self.assertLogs("tug.aws.live_settings", "WARNING") as logs:
-                    self.assertEqual(self.a_minute_later(parameter).data_descriptions, "formal")
+                    self.assertEqual(self.a_minute_later(parameter).max_query_attempts, 8)
                 self.assertIn(f"Kept the live settings: {NAME} {problem}", logs.output[0])
 
     def test_limits_default_to_their_env_variables_and_the_parameter_overrides_them(self) -> None:
@@ -101,26 +96,11 @@ class LiveSettingsTests(unittest.TestCase):
         }
         for problem, failure in failures.items():
             with self.subTest(problem=problem):
-                parameter = LiveSettingsParameter(ssm(FORMAL, failure), NAME)
+                parameter = LiveSettingsParameter(ssm(EIGHT_ATTEMPTS, failure), NAME)
                 parameter.current()
                 with self.assertLogs("tug.aws.live_settings", "WARNING") as logs:
-                    self.assertEqual(self.a_minute_later(parameter).data_descriptions, "formal")
+                    self.assertEqual(self.a_minute_later(parameter).max_query_attempts, 8)
                 self.assertIn(f"could not read {NAME} ({problem})", logs.output[0])
-
-    def test_an_answer_reads_the_data_in_the_style_of_its_settings(self) -> None:
-        workflow, model, _ = answering_workflow(memory=None)
-        table = bars_catalog().tables[0]
-        formal = replace(table, grain=Description(table.grain.human, "FORMAL GRAIN"))
-        workflow.tables = AthenaTables(replace(bars_catalog(), tables=(formal,)))
-        workflow.live_settings = LiveSettingsParameter(
-            defaults=LiveSettings(data_descriptions="formal")
-        )
-
-        outcome, invocation, _ = ask(workflow, None)
-
-        self.assertEqual(outcome, "answered")
-        self.assertIn("FORMAL GRAIN", model.converse.call_args_list[0].kwargs["system"][0]["text"])
-        self.assertEqual(invocation.summary(200)["data_descriptions"], "formal")
 
     def test_an_answer_keeps_to_the_limits_of_its_settings(self) -> None:
         workflow, model, _ = answering_workflow(memory=None)

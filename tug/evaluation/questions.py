@@ -195,7 +195,7 @@ QUESTIONS = (
         SELECT close, sum(earnings_per_share), close / sum(earnings_per_share)
         FROM latest_close, quarters GROUP BY close""",
     ),
-    # Each of these two leans on several texts that have formal versions, for comparing the styles.
+    # These two need columns that are always empty, and the price at a statement's date.
     Question(
         "debt-and-investments",
         "On Microsoft's annual statements for its fiscal year that ended on 2026-06-30, what were "

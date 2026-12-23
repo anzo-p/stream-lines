@@ -24,7 +24,7 @@ class CalculatedMeasuresTests(unittest.TestCase):
         assert catalog.calculated_measures is not None
         names = [measure.name for measure in catalog.calculated_measures.measures]
         self.assertEqual(names, list(protocol_measures()["measures"]))
-        described = describe_measures(catalog, "human")
+        described = describe_measures(catalog)
         assert described is not None
         for name in names:
             self.assertIn(f"\n- {name}", described)
@@ -53,35 +53,12 @@ class CalculatedMeasuresTests(unittest.TestCase):
     def test_shows_only_the_measures_that_the_tables_at_hand_calculate(self) -> None:
         catalog = load_catalog()
         only_income = replace(catalog, tables=(catalog.dataset(INCOME),))
-        described = describe_measures(only_income, "human")
+        described = describe_measures(only_income)
         assert described is not None
         self.assertIn("- net_margin (profit margin) = net_income / total_revenue", described)
         for needs_other_tables in ("market_value", "price_to_earnings", "return_on_equity"):
             self.assertNotIn(f"- {needs_other_tables}", described)
-        self.assertIsNone(describe_measures(replace(catalog, calculated_measures=None), "human"))
-
-    def test_describes_the_measures_in_the_style_asked_for(self) -> None:
-        content = protocol_measures()
-        content["formal"] = {"description": "FORMAL INTRODUCTION"}
-        content["measures"]["price_to_book"]["formal"] = {"description": "FORMAL P/B"}
-        catalog = load_catalog()
-        catalog = replace(catalog, calculated_measures=measures_from_protocol(content, catalog))
-
-        formal = describe_measures(catalog, "formal")
-        human = describe_measures(catalog, "human")
-
-        assert formal is not None and human is not None
-        self.assertIn("FORMAL INTRODUCTION", formal)
-        self.assertIn("= market_value / book_value. FORMAL P/B\n", formal)
-        self.assertIn(content["description"], human)
-        self.assertNotIn("FORMAL", human)
-
-    def test_refuses_a_formal_text_without_its_human_one(self) -> None:
-        content = protocol_measures()
-        content["measures"]["current_ratio"].pop("description", None)
-        content["measures"]["current_ratio"]["formal"] = {"description": "assets/liabilities"}
-        with self.assertRaisesRegex(CatalogError, "current_ratio formal.description has no"):
-            measures_from_protocol(content, load_catalog())
+        self.assertIsNone(describe_measures(replace(catalog, calculated_measures=None)))
 
 
 if __name__ == "__main__":

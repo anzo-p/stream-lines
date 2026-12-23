@@ -1,8 +1,5 @@
 {
   "description": "No column holds these measures. Calculate them from the columns, in SQL, as each formula says: a formula names columns and other measures. Join statements to each other on ticker, fiscal_period_type and fiscal_date_ending, and to prices on company, because a statement covers the whole company. When a measure puts a statement together with a price, use the closing price of the last regular session on or before the statement's fiscal_date_ending, or the latest close with the latest statement. For an amount over a year, such as net income, revenue or dividends, use an annual row or add up the last four quarters, never both.",
-  "formal": {
-    "description": "No column holds these; calculate them in SQL by formula, whose names are columns or other measures; join statements to each other USING (ticker, fiscal_period_type, fiscal_date_ending), and to prices on company, since a statement covers the whole company; price with a statement: closing_price of the last regular session with session date <= fiscal_date_ending, or the latest close with the latest statement; amount over a year, such as net_income, total_revenue or dividend_payout_common_stock: one row with fiscal_period_type = 'annual', or SUM of the 4 latest rows with fiscal_period_type = 'quarterly', never both"
-  },
   "measures": {
     "aggregate_price_to_earnings": {
       "alsoCalled": [
@@ -12,9 +9,6 @@
         "market valuation"
       ],
       "description": "Losses included: not an average of P/Es. Use every company's price on the same date, with net income from its four most recent quarterly rows on or before that date, or its latest annual row only if it has fewer.",
-      "formal": {
-        "description": "losses included; not an average of P/Es; one price date for all companies; net_income per company: its 4 latest quarterly rows with fiscal_date_ending <= that date, or its latest annual row only if it has fewer than 4"
-      },
       "formula": "SUM(market_value) / SUM(net_income)"
     },
     "book_value": {
@@ -23,9 +17,6 @@
         "net asset value"
       ],
       "description": "What the balance sheet says the company is worth to its shareholders.",
-      "formal": {
-        "description": "the company's worth to shareholders per its balance sheet"
-      },
       "formula": "total_shareholder_equity"
     },
     "book_value_per_share": {
@@ -49,9 +40,6 @@
     },
     "dividend_yield": {
       "description": "Price to dividend is its inverse: closing_price / dividend_per_share.",
-      "formal": {
-        "description": "its inverse, price to dividend: closing_price / dividend_per_share"
-      },
       "formula": "dividend_per_share / closing_price"
     },
     "earnings_per_share": {
@@ -112,9 +100,6 @@
         "market to book"
       ],
       "description": "The market value against the book value.",
-      "formal": {
-        "description": "market_value against book_value"
-      },
       "formula": "market_value / book_value"
     },
     "price_to_earnings": {

@@ -77,10 +77,7 @@
     },
     "interestAndDebtExpense": {
       "type": ["number", "null"],
-      "description": "Interest together with other costs of debt. Always null so far. When null, use interestExpense.",
-      "formal": {
-        "description": "interest together with other costs of debt; always null so far, so use COALESCE(interestAndDebtExpense, interestExpense)"
-      }
+      "description": "Interest together with other costs of debt. Always null so far. When null, use interestExpense."
     },
     "netInterestIncome": {
       "type": ["number", "null"],

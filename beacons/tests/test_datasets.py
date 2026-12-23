@@ -155,17 +155,6 @@ def test_schema_and_columns_must_agree(
         load_dataset(INCOME_STATEMENTS, directory)
 
 
-def test_formal_descriptions_are_annotations(changed_protocol: Callable[[Change], Path]) -> None:
-    def describe_formally(entry: dict[str, Any], schema: dict[str, Any]) -> None:
-        schema["formal"] = {"description": "1 row = 1 company × fiscal period"}
-        schema["properties"]["netIncome"]["formal"] = {"description": "reportedCurrency units"}
-
-    # Glue keeps the human descriptions: only Tug reads the formal ones.
-    assert load_dataset(INCOME_STATEMENTS, changed_protocol(describe_formally)) == load_dataset(
-        INCOME_STATEMENTS
-    )
-
-
 def test_unknown_dataset_is_rejected() -> None:
     with pytest.raises(DatasetError, match="no-such-dataset"):
         load_dataset("no-such-dataset")

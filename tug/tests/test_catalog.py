@@ -52,8 +52,8 @@ class CatalogTests(unittest.TestCase):
         )
         for table in catalog.tables:
             self.assertEqual(table.partition_key, "partition_start")
-            self.assertTrue(all(column.description.human for column in table.columns))
-            self.assertTrue(table.coverage_semantics.human)
+            self.assertTrue(all(column.description for column in table.columns))
+            self.assertTrue(table.coverage_semantics)
             if table.dataset_id in STATEMENTS:
                 self.assertEqual(table.owner, "beacons")
                 self.assertEqual(table.partition_date_column, "fiscal_date_ending")
@@ -155,32 +155,6 @@ class CatalogTests(unittest.TestCase):
             del registry["datasets"][INCOME]["athena"]["partitionKeys"][0]["property"]
 
         self.rejects(change, "partition key property None has no Athena column")
-
-    def test_reads_a_formal_text_beside_its_human_one(self) -> None:
-        registry, schemas = copy.deepcopy(protocol())
-        registry["datasets"][INDEX_DAILY]["formal"] = {"coverageSemantics": "FORMAL COVERAGE"}
-
-        table = catalog_from_protocol(registry, schemas.__getitem__).dataset(INDEX_DAILY)
-
-        coverage = registry["datasets"][INDEX_DAILY]["coverageSemantics"]
-        self.assertEqual(table.coverage_semantics.in_style("formal"), "FORMAL COVERAGE")
-        self.assertEqual(table.coverage_semantics.in_style("human"), coverage)
-        # Until its formal text is written, the human one stands in.
-        grain = registry["datasets"][INDEX_DAILY]["grain"]
-        self.assertEqual(table.grain.in_style("formal"), grain)
-
-    def test_rejects_a_formal_text_without_its_human_one(self) -> None:
-        def change(registry: dict[str, Any], _: dict[str, Any]) -> None:
-            registry["datasets"][INDEX_DAILY]["formal"] = {"grian": "1 row = 1 session"}
-
-        self.rejects(change, "formal.grian has no grian beside it")
-
-    def test_rejects_an_empty_formal_text(self) -> None:
-        def change(_: dict[str, Any], schemas: dict[str, Any]) -> None:
-            ticker = schemas["price-change.v1.schema.json"]["properties"]["ticker"]
-            ticker["formal"] = {"description": " "}
-
-        self.rejects(change, "ticker formal.description must be a nonempty string")
 
     def test_timestamps_need_their_semantics(self) -> None:
         def change(registry: dict[str, Any], _: dict[str, Any]) -> None:

@@ -117,7 +117,6 @@ class EquityResearchWorkflow:
         """Answers as the user that actor_id names, with their preferences, or as no one in
         particular without it."""
         settings = self.live_settings.current()
-        invocation.data_descriptions = settings.data_descriptions
         preferences = self._recall_preferences(actor_id, prompt, deadline, invocation)
         if not self.prompt_is_allowed(
             prompt, deadline, invocation, turns=turns, beside_prompt=preferences
@@ -507,7 +506,6 @@ class EquityResearchWorkflow:
         instructions = equity_research_context(
             self.tables.catalog,
             published,
-            style=settings.data_descriptions,
             tools=self.tools,
             max_rows=MAX_SHOWN_ROWS,
             max_query_attempts=settings.max_query_attempts,
