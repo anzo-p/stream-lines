@@ -427,7 +427,7 @@ class QueryLimitsTests(unittest.TestCase):
             },
         ]
 
-        with patch("tug.aws.bedrock.sleep"), patch("tug.aws.bedrock.uniform", return_value=2):
+        with patch.object(Invocation, "pause"), patch("tug.aws.bedrock.uniform", return_value=2):
             self.answer(
                 max_query_attempts=4,
                 max_model_turns=4,
@@ -632,11 +632,11 @@ class QueryLimitsTests(unittest.TestCase):
         }
         self.client.converse.side_effect = [throttled, throttled, tool_turn("query"), answer]
 
-        with patch("tug.aws.bedrock.sleep") as sleep:
+        with patch.object(Invocation, "pause") as pause:
             outcome, _ = self.answer(max_query_attempts=2, max_model_turns=3)
 
         self.assertEqual(outcome, "answered")
-        self.assertEqual(sleep.call_count, 2)
+        self.assertEqual(pause.call_count, 2)
 
     def test_a_throttled_model_call_is_not_retried_past_the_deadline(self) -> None:
         self.client.converse.side_effect = ClientError(
@@ -650,12 +650,12 @@ class QueryLimitsTests(unittest.TestCase):
         nearly_out_of_time.deadline = monotonic() + 0.5
 
         with (
-            patch("tug.aws.bedrock.sleep") as sleep,
+            patch.object(Invocation, "pause") as pause,
             self.assertRaisesRegex(ModelBusy, "ThrottlingException: Too many tokens"),
         ):
             conversation.next_turn(nearly_out_of_time)
 
-        sleep.assert_not_called()
+        pause.assert_not_called()
         self.client.converse.assert_called_once()
 
     def test_logs_why_the_sql_was_rejected(self) -> None:

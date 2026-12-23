@@ -89,6 +89,11 @@ class Invocation:
     def stopped(self) -> bool:
         return self._stopped.is_set()
 
+    def pause(self, seconds: float) -> None:
+        """Waits the seconds, or raises RequestStopped as soon as the request stops."""
+        if self._stopped.wait(seconds):
+            raise RequestStopped
+
     def seconds_left(self) -> float:
         return self.deadline - monotonic()
 
