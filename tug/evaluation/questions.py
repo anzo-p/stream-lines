@@ -195,6 +195,35 @@ QUESTIONS = (
         SELECT close, sum(earnings_per_share), close / sum(earnings_per_share)
         FROM latest_close, quarters GROUP BY close""",
     ),
+    # Each of these two leans on several texts that have formal versions, for comparing the styles.
+    Question(
+        "debt-and-investments",
+        "On Microsoft's annual statements for its fiscal year that ended on 2026-06-30, what were "
+        "its debt due within a year, its debt due after more than a year, its total investments, "
+        "and its interest and other costs of debt, in billions of dollars? " + TWO_DECIMALS,
+        """SELECT coalesce(b.current_debt, b.short_term_debt) / 1e9,
+          coalesce(b.long_term_debt_noncurrent, b.long_term_debt) / 1e9,
+          coalesce(b.investments, b.short_term_investments + b.long_term_investments) / 1e9,
+          coalesce(i.interest_and_debt_expense, i.interest_expense) / 1e9
+        FROM balance b JOIN income i USING (ticker, fiscal_period_type, fiscal_date_ending)
+        WHERE ticker = 'MSFT' AND fiscal_period_type = 'annual'
+          AND fiscal_date_ending = '2026-06-30'""",
+    ),
+    Question(
+        "valuation-ratios",
+        "What were Microsoft's price-to-book ratio and dividend yield for its fiscal year that "
+        f"ended on 2026-06-30? Give the yield as a percentage. {TWO_DECIMALS}",
+        f"""{SESSIONS}, statement_close AS (
+          SELECT close FROM sessions WHERE ticker = 'MSFT' AND day <= '2026-06-30'
+          ORDER BY day DESC LIMIT 1
+        )
+        SELECT close * b.common_stock_shares_outstanding / b.total_shareholder_equity,
+          100 * c.dividend_payout_common_stock / b.common_stock_shares_outstanding / close
+        FROM statement_close, balance b
+          JOIN cash_flows c USING (ticker, fiscal_period_type, fiscal_date_ending)
+        WHERE ticker = 'MSFT' AND fiscal_period_type = 'annual'
+          AND fiscal_date_ending = '2026-06-30'""",
+    ),
     Question(
         "before-statements",
         "What was Microsoft's total revenue in its fiscal year that ended on 2003-06-30?",
