@@ -11,8 +11,9 @@
 	let { ready, working, pulseEveryMs = 5000, sweepMs = 1400 }: Props = $props();
 
 	const id = $props.id();
-	const gold = '#e5b80b';
-	const dollarGreen = '#2f9a3c';
+	// Red, green and blue, so that each use can add its own opacity.
+	const gold = '229 184 11';
+	const dollarGreen = '47 154 60';
 	// From where the band rests left of the icon to where it rests right of it, both out of sight.
 	const sweepLength = 50;
 
@@ -22,8 +23,11 @@
 	let shine: Animation[] = [];
 
 	const glow = (strength: number) => ({
-		filter: `drop-shadow(0 0 ${4 * strength}px rgb(229 184 11 / ${0.9 * strength}))`
+		filter: `drop-shadow(0 0 ${4 * strength}px rgb(${gold} / ${0.9 * strength}))`
 	});
+	const halo = `radial-gradient(circle, rgb(${gold} / calc(0.2 * var(--shine))) 0%, rgb(${dollarGreen} / calc(0.09 * var(--shine))) 45%, transparent 60%)`;
+	/** The theme's --shine, read when an animation starts. */
+	const shineOfTheme = () => Number(getComputedStyle(breathing).getPropertyValue('--shine')) || 1;
 
 	/** The band's sweep and the glow, at once and then again every pulseEveryMs. */
 	function startShine() {
@@ -37,6 +41,7 @@
 		}
 		for (const animation of shine) animation.cancel();
 		const timing = { duration: pulseEveryMs, iterations: Infinity };
+		const brightest = shineOfTheme();
 		shine = [
 			band.animate(
 				[
@@ -49,7 +54,7 @@
 			icon.animate(
 				[
 					{ ...glow(0), offset: 0, easing: 'ease-out' },
-					{ ...glow(1), offset: share * 0.4, easing: 'ease-in-out' },
+					{ ...glow(brightest), offset: share * 0.4, easing: 'ease-in-out' },
 					{ ...glow(0), offset: share },
 					{ ...glow(0), offset: 1 }
 				],
@@ -72,7 +77,7 @@
 
 	$effect(() => {
 		if (!working || prefersReducedMotion.current) return;
-		const breath = breathing.animate([glow(0), glow(1), glow(0)], {
+		const breath = breathing.animate([glow(0), glow(shineOfTheme()), glow(0)], {
 			duration: 1600,
 			easing: 'ease-in-out',
 			iterations: Infinity
@@ -81,12 +86,16 @@
 	});
 </script>
 
-<span bind:this={breathing} class="relative grid place-items-center">
+<!-- Shines brighter on the light theme's paper. -->
+<span
+	bind:this={breathing}
+	class="relative grid place-items-center [--shine:1] not-dark:[--shine:1.4]"
+>
 	<!-- The halo: on while Tug works on the suggestions. -->
 	<span
 		class="pointer-events-none absolute top-1/2 left-1/2 size-9 -translate-x-1/2 -translate-y-1/2 rounded-full transition-opacity duration-300 ease-out"
 		class:opacity-0={!working}
-		style:background="radial-gradient(circle, {gold}33 0%, {dollarGreen}17 45%, transparent 60%)"
+		style:background={halo}
 	></span>
 	<svg
 		bind:this={icon}
@@ -98,8 +107,8 @@
 	>
 		<defs>
 			<linearGradient id="{id}-colors" x1="4" y1="4" x2="20" y2="20" gradientUnits="userSpaceOnUse">
-				<stop offset="0.15" stop-color={gold} />
-				<stop offset="0.85" stop-color={dollarGreen} />
+				<stop offset="0.15" stop-color="rgb({gold})" />
+				<stop offset="0.85" stop-color="rgb({dollarGreen})" />
 			</linearGradient>
 			<linearGradient id="{id}-soft-edges">
 				<stop offset="0" stop-color="white" stop-opacity="0" />

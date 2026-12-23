@@ -96,42 +96,45 @@
 		aria-label="Prompt"
 		class="max-h-60 min-w-0 flex-1 resize-none bg-transparent py-2 leading-6 outline-none placeholder:text-zinc-400"
 	></textarea>
-	{#if onsuggest}
-		<button
-			type="button"
-			onclick={askForSuggestions}
-			disabled={!helperReady || !!suggesting}
-			aria-busy={!!suggesting}
-			aria-label="Help improve my question"
-			title={isSuggestActionablePhrase(prompt)
-				? 'Help improve my question'
-				: 'Write a few more words, and I can help improve it'}
-			class="grid size-9 shrink-0 place-items-center rounded-full text-zinc-500 transition-opacity"
-			class:opacity-30={!helperReady}
-		>
-			<QuestionHelperIcon ready={helperReady} working={!!suggesting} />
-		</button>
-	{/if}
-	{@render beforeSend?.()}
-	{#if busy}
-		<button
-			type="button"
-			onclick={onstop}
-			aria-label="Stop"
-			class="grid size-9 shrink-0 place-items-center rounded-full bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
-		>
-			<span class="size-3 rounded-sm bg-current"></span>
-		</button>
-	{:else}
-		<button
-			type="submit"
-			disabled={!prompt.trim()}
-			aria-label="Send"
-			class="grid size-9 shrink-0 place-items-center rounded-full bg-send text-white disabled:opacity-30"
-		>
-			<Icon name="send" class="size-5" strokeWidth={2.2} />
-		</button>
-	{/if}
+	<!-- As tall as one line of the textarea, so the buttons stay centered on its last line -->
+	<div class="flex h-10 shrink-0 items-center gap-2">
+		{#if onsuggest}
+			<button
+				type="button"
+				onclick={askForSuggestions}
+				disabled={!helperReady || !!suggesting}
+				aria-busy={!!suggesting}
+				aria-label="Help improve my question"
+				title={isSuggestActionablePhrase(prompt)
+					? 'Help improve my question'
+					: 'Write a few more words, and I can help improve it'}
+				class="grid size-9 shrink-0 place-items-center rounded-full text-zinc-500 transition-opacity"
+				class:opacity-30={!helperReady}
+			>
+				<QuestionHelperIcon ready={helperReady} working={!!suggesting} />
+			</button>
+		{/if}
+		{@render beforeSend?.()}
+		{#if busy}
+			<button
+				type="button"
+				onclick={onstop}
+				aria-label="Stop"
+				class="grid size-9 shrink-0 place-items-center rounded-full bg-send text-white"
+			>
+				<span class="size-3 rounded-sm bg-current"></span>
+			</button>
+		{:else}
+			<button
+				type="submit"
+				disabled={!prompt.trim()}
+				aria-label="Send"
+				class="grid size-9 shrink-0 place-items-center rounded-full bg-send text-white disabled:opacity-30"
+			>
+				<Icon name="send" class="size-5" strokeWidth={2.2} />
+			</button>
+		{/if}
+	</div>
 </form>
 {#if suggestions || suggestionProblem}
 	<div class="mt-2 flex flex-col items-start gap-1.5 px-2">
