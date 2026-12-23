@@ -8,7 +8,7 @@ from botocore.exceptions import ClientError
 from fixtures import bars_catalog, published_glue
 
 from tug.aws.athena import Athena, ResultTooLarge
-from tug.aws.bedrock import Bedrock, BedrockModel
+from tug.aws.bedrock import Bedrock, BedrockModel, ModelBusy
 from tug.aws.code_interpreter import CodeInterpreter
 from tug.aws.guardrails import Guardrails
 from tug.deadline import RequestStopped
@@ -649,17 +649,53 @@ class QueryLimitsTests(unittest.TestCase):
 
     def test_a_throttled_model_call_is_not_retried_past_the_deadline(self) -> None:
         self.client.converse.side_effect = ClientError(
-            {"Error": {"Code": "ThrottlingException"}}, "Converse"
+            {"Error": {"Code": "ThrottlingException", "Message": "Too many tokens"}}, "Converse"
         )
         conversation = Bedrock(self.client).start_conversation(
             "Question", "Instructions", [], model=BedrockModel("fixture")
         )
 
-        with patch("tug.aws.bedrock.sleep") as sleep, self.assertRaises(ClientError):
+        with (
+            patch("tug.aws.bedrock.sleep") as sleep,
+            self.assertRaisesRegex(ModelBusy, "ThrottlingException: Too many tokens"),
+        ):
             conversation.next_turn(monotonic() + 0.5, report_progress=Mock())
 
         sleep.assert_not_called()
         self.client.converse.assert_called_once()
+
+    def test_logs_why_the_sql_was_rejected(self) -> None:
+        self.tables.query.side_effect = ValueError("Use one SELECT query.")
+        self.client.converse.side_effect = [
+            tool_turn("invalid"),
+            {"stopReason": "end_turn", "output": {"message": {"content": [{"text": "None."}]}}},
+        ]
+
+        with self.assertLogs("test-tug-query-limits", level="WARNING") as logs:
+            self.answer(max_query_attempts=2, max_model_turns=3)
+
+        self.assertIn("Use one SELECT query.", " ".join(logs.output))
+
+    def test_a_python_call_without_query_ids_is_told_which_to_pass(self) -> None:
+        self.tables.query.return_value = query_result("query-1")
+        self.client.converse.side_effect = [
+            tool_turn("select count(*)"),
+            tools_turn(("python", RUN_PYTHON_TOOL, {"code": "print(1)"})),
+            {"stopReason": "end_turn", "output": {"message": {"content": [{"text": "40 bars."}]}}},
+        ]
+
+        with self.assertLogs("test-tug-query-limits", level="WARNING"):
+            self.answer(
+                max_query_attempts=2,
+                max_model_turns=3,
+                interpreter=cast(CodeInterpreter, Mock()),
+            )
+
+        sent = self.client.converse.call_args.kwargs["messages"][-1]["content"][0]
+        self.assertEqual(
+            sent["toolResult"]["content"][0]["json"]["error"],
+            f"Pass query_ids with one or two {QUERY_ATHENA_TOOL} IDs that have rows: query-1.",
+        )
 
     def test_a_result_too_large_for_python_goes_back_to_the_model(self) -> None:
         interpreter = Mock()

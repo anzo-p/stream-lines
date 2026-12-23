@@ -7,7 +7,8 @@ from botocore.exceptions import BotoCoreError, ClientError
 from flask import Flask, Response, g, request
 from flask.typing import ResponseReturnValue
 
-from ..aws.bedrock import BedrockModel, ModelUnavailable
+from ..aws.bedrock import BedrockModel, ModelBusy, ModelUnavailable
+from ..aws.errors import aws_error_details
 from ..aws.guardrails import GuardrailUnavailable
 from ..deadline import (
     QUESTION_HELPER_TIMEOUT,
@@ -171,10 +172,17 @@ def register_routes(
 
     def known_failure(error: Exception, invocation: Invocation) -> Event | None:
         """The error event of a failure Tug expects, or None for any other."""
+        if isinstance(error, ModelBusy):
+            invocation.outcome = "model_busy"
+            app.logger.warning(
+                "Bedrock model busy (request_id=%s, error=%s)", invocation.request_id, error
+            )
+            busy = "The model is busy. Try again shortly or choose another model."
+            return failed("model_unavailable", busy, 503)
         if isinstance(error, ModelUnavailable):
             invocation.outcome = "model_unavailable"
             app.logger.warning(
-                "Bedrock model unavailable (request_id=%s, code=%s)", invocation.request_id, error
+                "Bedrock model unavailable (request_id=%s, error=%s)", invocation.request_id, error
             )
             return failed("model_unavailable", "Tug cannot use the model right now.", 503)
         if isinstance(error, CatalogMismatch):
@@ -190,11 +198,10 @@ def register_routes(
             return failed("guardrail_unavailable", screening, 503)
         if isinstance(error, (BotoCoreError, ClientError)):
             invocation.outcome = "aws_error"
-            code = type(error).__name__
-            if isinstance(error, ClientError):
-                code = error.response.get("Error", {}).get("Code", code)
             app.logger.error(
-                "AWS call failed (request_id=%s, code=%s)", invocation.request_id, code
+                "AWS call failed (request_id=%s, error=%s)",
+                invocation.request_id,
+                aws_error_details(error),
             )
             return failed("aws_error", "An AWS call failed. Check the AgentCore runtime logs.", 502)
         return None

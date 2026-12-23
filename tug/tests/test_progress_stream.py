@@ -11,7 +11,7 @@ from fixtures import reply_stream_events, server_sent_events
 from flask import Flask
 from werkzeug.test import TestResponse
 
-from tug.aws.bedrock import BedrockModel, ModelUnavailable
+from tug.aws.bedrock import BedrockModel, ModelBusy, ModelUnavailable
 from tug.deadline import AnswerWorkers
 from tug.http.api import register_routes
 from tug.invocation import Invocation
@@ -113,6 +113,21 @@ class ProgressStreamTests(unittest.TestCase):
                 self.assertEqual(received[0], ("progress", {"message": "Asking the model"}))
                 self.assertEqual((received[1][0], received[1][1]["code"]), ("error", code))
                 self.assertNotIn("secret detail", json.dumps(received))
+
+    def test_a_busy_model_is_unavailable_to_the_caller_and_busy_in_the_log(self) -> None:
+        def answer(prompt: str, deadline: float, invocation: Invocation, **_: object) -> Any:
+            raise ModelBusy("ThrottlingException: Too many tokens")
+
+        with (
+            self.assertLogs("test-tug-stream", level=logging.WARNING) as warnings,
+            self.assertLogs("tug.invocations", level="INFO") as logs,
+        ):
+            received = reply_stream_events(self.post(answer))
+
+        self.assertEqual((received[-1][0], received[-1][1]["code"]), ("error", "model_unavailable"))
+        self.assertIn("busy", received[-1][1]["message"])
+        self.assertEqual(json.loads(logs.records[0].getMessage())["outcome"], "model_busy")
+        self.assertIn("Too many tokens", " ".join(warnings.output))
 
     def test_a_caller_that_leaves_stops_the_work(self) -> None:
         work_stopped = Event()

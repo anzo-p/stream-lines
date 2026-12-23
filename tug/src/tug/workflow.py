@@ -13,6 +13,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 from .aws.athena import Athena, ResultTooLarge
 from .aws.bedrock import Bedrock, BedrockModel, Conversation, ToolCall
 from .aws.code_interpreter import CodeInterpreter
+from .aws.errors import aws_error_code
 from .aws.glue import get_tables
 from .aws.guardrails import PROMPT_INJECTION, Guardrails, GuardrailUnavailable
 from .aws.live_settings import LiveSettingsParameter
@@ -168,7 +169,7 @@ class EquityResearchWorkflow:
             self.logger.warning(
                 "Could not recall preferences (request_id=%s, code=%s)",
                 invocation.request_id,
-                _aws_error_code(error),
+                aws_error_code(error),
             )
             return []
         invocation.preferences_used = len(preferences)
@@ -190,7 +191,7 @@ class EquityResearchWorkflow:
             self.logger.warning(
                 "Could not keep the answer for preferences (request_id=%s, code=%s)",
                 invocation.request_id,
-                _aws_error_code(error),
+                aws_error_code(error),
             )
             return
         invocation.kept_in_memory = True
@@ -313,23 +314,23 @@ class EquityResearchWorkflow:
         """Returns (result, attempted). attempted is False for a validation miss, so a
         malformed call doesn't spend one of the model's few Python sessions on nothing."""
         query_ids = arguments.get("query_ids")
+        with_rows = [query_id for query_id, result in evidence.items() if "rows" in result]
         if (
             not isinstance(query_ids, list)
             or not 1 <= len(query_ids) <= 2
-            or any(
-                not isinstance(query_id, str) or "rows" not in evidence.get(query_id, {})
-                for query_id in query_ids
-            )
+            or any(query_id not in with_rows for query_id in query_ids)
         ):
             self.logger.warning(
                 "Rejected Python query IDs (request_id=%s, query_ids=%.200r, available=%s)",
                 invocation.request_id,
                 query_ids,
-                list(evidence),
+                with_rows,
             )
             invocation.report_progress("The Python call was rejected")
+            choices = ", ".join(with_rows) or f"none yet, so run {QUERY_ATHENA_TOOL} first"
             error = {
-                "error": f"Select one or two {QUERY_ATHENA_TOOL} IDs with rows from this request."
+                "error": f"Pass query_ids with one or two {QUERY_ATHENA_TOOL} IDs that have rows: "
+                f"{choices}."
             }
             return error, False
         invocation.report_progress("Running Python")
@@ -370,7 +371,9 @@ class EquityResearchWorkflow:
         except ValueError as error:
             state.last_failure = f"The generated SQL was rejected. {error}"
             self.logger.warning(
-                "Rejected generated Athena SQL (request_id=%s)", invocation.request_id
+                "Rejected generated Athena SQL (request_id=%s): %.300s",
+                invocation.request_id,
+                error,
             )
             invocation.report_progress(f"{query} was rejected")
             return {"error": str(error)}
@@ -539,12 +542,6 @@ class EquityResearchWorkflow:
 def _preferences_text(preferences: Sequence[str]) -> str:
     """The user's preferences, as the model reads them beside the prompt."""
     return "\n".join([PREFERENCES, *(f"- {preference}" for preference in preferences)])
-
-
-def _aws_error_code(error: BotoCoreError | ClientError) -> str:
-    if isinstance(error, ClientError):
-        return str(error.response.get("Error", {}).get("Code", type(error).__name__))
-    return type(error).__name__
 
 
 def _row_count(result: dict[str, Any]) -> str:

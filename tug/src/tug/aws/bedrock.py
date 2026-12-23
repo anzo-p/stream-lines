@@ -12,6 +12,7 @@ from botocore.exceptions import ClientError
 from ..conversation import Turn, messages
 from ..deadline import RequestDeadlineExceeded
 from ..invocation import TokenUsage
+from .errors import aws_error_code, aws_error_details
 from .pacing import CallPacer
 
 _TOOL_USE = "tool_use"
@@ -38,6 +39,11 @@ class BedrockModel:
 
 class ModelUnavailable(Exception):
     pass
+
+
+class ModelBusy(ModelUnavailable):
+    """Still throttled after Tug's own retries. Callers that don't tell busy apart see it as
+    unavailable."""
 
 
 @dataclass(frozen=True)
@@ -135,9 +141,11 @@ class Conversation:
         try:
             response = self._converse(messages, deadline, report_progress)
         except ClientError as error:
-            code = _error_code(error)
+            code = aws_error_code(error)
             if code in {"AccessDeniedException", "ResourceNotFoundException"}:
-                raise ModelUnavailable(code) from error
+                raise ModelUnavailable(aws_error_details(error)) from error
+            if code in _BUSY:
+                raise ModelBusy(aws_error_details(error)) from error
             raise
         stop_reason = response["stopReason"]
         usage = _token_usage(response.get("usage", {}))
@@ -183,7 +191,7 @@ class Conversation:
                 return response
             except ClientError as error:
                 longest = next(waits, None)
-                if _error_code(error) not in _BUSY or longest is None:
+                if aws_error_code(error) not in _BUSY or longest is None:
                     raise
                 # Random, so that requests throttled together do not all return together.
                 wait = uniform(longest / 2, longest)
@@ -222,10 +230,6 @@ def _token_usage(usage: Mapping[str, int]) -> TokenUsage:
         cache_read=usage.get("cacheReadInputTokens", 0),
         cache_write=usage.get("cacheWriteInputTokens", 0),
     )
-
-
-def _error_code(error: ClientError) -> str | None:
-    return error.response.get("Error", {}).get("Code")
 
 
 def tool_config(tools: Sequence[dict[str, Any]]) -> dict[str, Any]:
