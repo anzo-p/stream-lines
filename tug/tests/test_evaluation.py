@@ -1,8 +1,16 @@
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 
 from fixtures import protocol_file
 
-from evaluation.deployed import read_reply
+from evaluation.deployed import (
+    PAUSES_WHEN_BUSY_SECONDS,
+    ReplyWithSummary,
+    TugReply,
+    ask_again_while_busy,
+    read_reply,
+)
 from evaluation.grading import numbers, problems
 from tug.http.api import server_sent
 
@@ -24,6 +32,38 @@ class TugReplyTests(unittest.TestCase):
         self.assertEqual(read_reply(streamed("progress", "delta", "done")), (answer, None))
         self.assertEqual(read_reply(streamed("progress", "error")), (None, failure))
         self.assertEqual(read_reply(streamed("progress", "delta")), (None, "incomplete"))
+
+
+class BusyModelTests(unittest.TestCase):
+    def test_asks_again_after_a_longer_pause_each_time_the_model_is_busy(self) -> None:
+        outcomes = iter(["model_busy", "model_busy", "answered"])
+        pauses: list[float] = []
+
+        def ask() -> ReplyWithSummary:
+            return TugReply("request", "answer", None), {"outcome": next(outcomes)}
+
+        with redirect_stdout(StringIO()) as printed:
+            reply, summary = ask_again_while_busy(ask, "ergo latest-bar", wait=pauses.append)
+
+        self.assertEqual(
+            (reply.text, summary), ("answer", {"outcome": "answered", "busy_tries": 2})
+        )
+        self.assertEqual(len(pauses), 2)
+        for pause, longest in zip(pauses, PAUSES_WHEN_BUSY_SECONDS):
+            self.assertTrue(longest / 2 <= pause <= longest)
+        self.assertIn("ergo latest-bar: the model is busy, asking again in", printed.getvalue())
+
+    def test_gives_up_when_the_model_stays_busy(self) -> None:
+        pauses: list[float] = []
+
+        def ask() -> ReplyWithSummary:
+            return TugReply("request", None, "model_unavailable"), {"outcome": "model_busy"}
+
+        with redirect_stdout(StringIO()):
+            _, summary = ask_again_while_busy(ask, "ergo latest-bar", wait=pauses.append)
+
+        self.assertEqual(summary["busy_tries"], len(PAUSES_WHEN_BUSY_SECONDS))
+        self.assertEqual(len(pauses), len(PAUSES_WHEN_BUSY_SECONDS))
 
 
 class GradingTests(unittest.TestCase):

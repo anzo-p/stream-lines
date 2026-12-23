@@ -127,6 +127,15 @@ docker buildx imagetools create -t "$REGISTRY/stream-lines-gather:latest" "$REGI
 
 To run Gather at once, see [its readme](../gather/readme.md#run-as-an-ecs-task).
 
+## Change Tug's live settings
+
+Tug reads them once a minute, so no deploy is needed. The value replaces all of them, and a key left out goes back to its default. [Tug's readme](../tug/readme.md#live-settings) lists the keys.
+
+```bash
+aws ssm put-parameter --name /stream-lines/tug/live-settings --type String --overwrite \
+  --value '{"dataDescriptions": "human", "maxQueryAttempts": 8}'
+```
+
 ## InfluxDB
 
 ### Open it

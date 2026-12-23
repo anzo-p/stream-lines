@@ -3,12 +3,17 @@
 import json
 import logging
 import os
+from collections.abc import Callable
+from random import uniform
+from time import sleep
 from typing import Any, NamedTuple
 
 import boto3
 from flask.testing import FlaskClient
 
 RUNTIME = "tug_equity_research"
+# Bedrock can stay busy for an hour, while Tug gives up on a busy model in about half a minute.
+PAUSES_WHEN_BUSY_SECONDS = (60, 120, 240, 480, 900, 900, 900)
 
 
 class Summaries(logging.Handler):
@@ -49,6 +54,26 @@ class TugReply(NamedTuple):
     request_id: str
     text: str | None
     failure: str | None
+
+
+ReplyWithSummary = tuple[TugReply, dict[str, Any]]
+
+
+def ask_again_while_busy(
+    ask: Callable[[], ReplyWithSummary], name: str, wait: Callable[[float], None] = sleep
+) -> ReplyWithSummary:
+    """The first reply whose model was not busy, or the last one, with how many tries before it
+    found the model busy. Each pause is longer than the last, and random, so that questions that
+    found it busy together are not asked again together."""
+    for busy_tries, longest in enumerate(PAUSES_WHEN_BUSY_SECONDS):
+        reply, summary = ask()
+        if summary["outcome"] != "model_busy":
+            return reply, {**summary, "busy_tries": busy_tries}
+        pause = uniform(longest / 2, longest)
+        print(f"{name}: the model is busy, asking again in {pause / 60:.1f} min", flush=True)
+        wait(pause)
+    reply, summary = ask()
+    return reply, {**summary, "busy_tries": len(PAUSES_WHEN_BUSY_SECONDS)}
 
 
 def ask_tug(client: FlaskClient, question: dict[str, Any]) -> TugReply:
