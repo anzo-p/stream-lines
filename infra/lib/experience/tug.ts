@@ -15,6 +15,8 @@ import { TugSettings } from '../settings';
 export const tugRuntimeName = 'tug_equity_research';
 export const tugRuntimeArnParameterName = '/stream-lines/tug/runtime-arn';
 
+const liveSettingsParameterName = '/stream-lines/tug/live-settings';
+
 interface TugProps {
   lake: LakeStack;
   preferences: agentcore.CfnMemory;
@@ -116,6 +118,12 @@ export class Tug extends Construct {
         resources: [preferences.attrMemoryArn]
       },
       {
+        actions: ['ssm:GetParameter'],
+        resources: [
+          stack.formatArn({ resource: 'parameter', resourceName: liveSettingsParameterName.slice(1), service: 'ssm' })
+        ]
+      },
+      {
         actions: [
           'athena:StartQueryExecution',
           'athena:GetQueryExecution',
@@ -174,6 +182,7 @@ export class Tug extends Construct {
         AWS_REGION: stack.region,
         TUG_ATHENA_WORKGROUP: workgroupName,
         TUG_CODE_INTERPRETER_ID: interpreter.attrCodeInterpreterId,
+        TUG_LIVE_SETTINGS_PARAMETER: liveSettingsParameterName,
         TUG_MAX_MODEL_TURNS: settings.maxModelTurns,
         TUG_MAX_PYTHON_SESSIONS: settings.maxPythonSessions,
         TUG_MAX_QUERY_ATTEMPTS: settings.maxQueryAttempts,

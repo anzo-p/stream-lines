@@ -41,6 +41,7 @@ class Invocation:
         self.started_at = monotonic()
         self.outcome: str | None = None
         self.model_id: str | None = None
+        self.data_descriptions: str | None = None
         self.earlier_turns = 0
         self.preferences_used = 0
         self.kept_in_memory = False
@@ -168,6 +169,7 @@ class Invocation:
                 or ("internal_error" if status_code >= 500 else "invalid_request"),
                 "http_status": status_code,
                 "model_id": self.model_id,
+                "data_descriptions": self.data_descriptions,
                 "earlier_turns": self.earlier_turns,
                 "preferences_used": self.preferences_used,
                 "kept_in_memory": self.kept_in_memory,

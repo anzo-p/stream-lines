@@ -15,11 +15,13 @@ from .aws.bedrock import Bedrock, BedrockModel, Conversation, ToolCall
 from .aws.code_interpreter import CodeInterpreter
 from .aws.glue import get_tables
 from .aws.guardrails import PROMPT_INJECTION, Guardrails, GuardrailUnavailable
+from .aws.live_settings import LiveSettingsParameter
 from .aws.memory import PreferenceMemory
 from .conversation import Turn
 from .deadline import RequestStopped, require_time_remaining
 from .invocation import Invocation
 from .markup import has_markup, without_markup
+from .model_context.catalog import DescriptionStyle
 from .model_context.context import equity_research_context
 from .model_context.instructions import (
     EARLIER_TURNS,
@@ -86,6 +88,7 @@ class EquityResearchWorkflow:
         logger: Logger,
         interpreter: CodeInterpreter | None = None,
         memory: PreferenceMemory | None = None,
+        live_settings: LiveSettingsParameter | None = None,
     ) -> None:
         if not 0 < guardrail_threshold <= 1:
             raise ValueError("TUG_PROMPT_INJECTION_THRESHOLD must be greater than 0 and at most 1.")
@@ -107,6 +110,7 @@ class EquityResearchWorkflow:
         self.logger = logger
         self.interpreter = interpreter
         self.memory = memory
+        self.live_settings = live_settings or LiveSettingsParameter()
         self.tools = equity_research_tools(tables.catalog, python_enabled=interpreter is not None)
         self._published: dict[str, Partitions] = {}
         self._published_read_at: float | None = None
@@ -124,6 +128,8 @@ class EquityResearchWorkflow:
     ) -> tuple[str, dict[str, Any]]:
         """Answers as the user that actor_id names, with their preferences, or as no one in
         particular without it."""
+        settings = self.live_settings.current()
+        invocation.data_descriptions = settings.data_descriptions
         preferences = self._recall_preferences(actor_id, prompt, deadline, invocation)
         if not self.prompt_is_allowed(
             prompt, deadline, invocation, turns=turns, beside_prompt=preferences
@@ -134,7 +140,12 @@ class EquityResearchWorkflow:
             }
 
         conversation, published = self._start_conversation(
-            prompt, invocation, model=model, turns=turns, preferences=preferences
+            prompt,
+            invocation,
+            model=model,
+            turns=turns,
+            preferences=preferences,
+            style=settings.data_descriptions,
         )
         outcome, reply = self._run_research(conversation, published, deadline, invocation)
         self._report_token_usage(invocation)
@@ -498,11 +509,13 @@ class EquityResearchWorkflow:
         model: BedrockModel,
         turns: Sequence[Turn],
         preferences: Sequence[str],
+        style: DescriptionStyle,
     ) -> tuple[Conversation, dict[str, Partitions]]:
         published = self.published_tables(invocation)
         instructions = equity_research_context(
             self.tables.catalog,
             published,
+            style=style,
             tools=self.tools,
             max_rows=MAX_SHOWN_ROWS,
             max_query_attempts=self.max_query_attempts,

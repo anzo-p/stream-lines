@@ -1,13 +1,14 @@
 import unittest
 from dataclasses import replace
 from datetime import date
+from typing import get_args
 
 from fixtures import bars_catalog
 from sqlglot import parse_one
 from sqlglot.optimizer.qualify import qualify
 
 from tug.aws.bedrock import tool_config, tool_result
-from tug.model_context.catalog import Catalog, load_catalog
+from tug.model_context.catalog import Catalog, Description, DescriptionStyle, load_catalog
 from tug.model_context.context import equity_research_context
 from tug.model_context.partitions import PartitionPeriod, Partitions
 from tug.model_context.recipes import INDEX, RECIPES, example_queries
@@ -73,7 +74,7 @@ class ModelContextTests(unittest.TestCase):
         for tool in tool_config(tools)["tools"]:
             self.assertNotIn("outputSchema", tool["toolSpec"])
 
-    def context(self, catalog: Catalog) -> str:
+    def context(self, catalog: Catalog, style: DescriptionStyle = "human") -> str:
         published = {
             table.name: Partitions(table.partition_period, date(2016, 1, 1), date(2026, 1, 1))
             for table in catalog.tables
@@ -81,6 +82,7 @@ class ModelContextTests(unittest.TestCase):
         return equity_research_context(
             catalog,
             published,
+            style=style,
             tools=equity_research_tools(catalog),
             max_rows=75,
             max_query_attempts=8,
@@ -96,7 +98,7 @@ class ModelContextTests(unittest.TestCase):
             section = context.split(f"## {catalog.database}.{table.name}\n")[1].split("\n\n")[0]
             self.assertIn(f"Key: {', '.join(table.key)}.", section)
             self.assertIn("The oldest starts on 2016-01-01, the newest on 2026-01-01.", section)
-            self.assertIn(table.partition_description, section)
+            self.assertIn(table.partition_description.human, section)
             for source in table.derived_from:
                 self.assertIn(f"Built from {catalog.database}.{source.source}, joined on", section)
             for column in table.columns:
@@ -132,12 +134,38 @@ class ModelContextTests(unittest.TestCase):
 
     def test_system_context_uses_column_names_instead_of_protocol_properties(self) -> None:
         catalog = load_catalog()
-        context = self.context(catalog)
-        for table in catalog.tables:
-            for column in table.columns:
-                if column.property != column.name:
-                    self.assertNotRegex(context, rf"\b{column.property}\b")
-        self.assertIn("that field / prev_price_change_avg", context)
+        for style in get_args(DescriptionStyle):
+            context = self.context(catalog, style)
+            for table in catalog.tables:
+                for column in table.columns:
+                    if column.property != column.name:
+                        self.assertNotRegex(context, rf"\b{column.property}\b")
+        self.assertIn("that field / prev_price_change_avg", self.context(catalog))
+
+    def test_system_context_reads_the_descriptions_in_the_style_asked_for(self) -> None:
+        bars = bars_catalog()
+        table = bars.tables[0]
+        timestamp = replace(
+            table.columns[0],
+            description=Description("UTC start of the bar.", "UTC; marketTimestamp = bar start"),
+        )
+        formal = replace(
+            table,
+            grain=Description(table.grain.human, "1 row = 1 bar × ticker"),
+            columns=(timestamp, *table.columns[1:]),
+        )
+        catalog = replace(bars, tables=(formal,))
+
+        formal_context = self.context(catalog, "formal")
+        human_context = self.context(catalog, "human")
+
+        self.assertIn("1 row = 1 bar × ticker", formal_context)
+        self.assertIn(
+            "- market_timestamp timestamp: UTC; market_timestamp = bar start", formal_context
+        )
+        self.assertIn(table.description.human, formal_context)
+        self.assertNotIn("1 row = 1 bar", human_context)
+        self.assertIn(table.grain.human, human_context)
 
     def test_tables_that_share_a_schema_describe_their_columns_once(self) -> None:
         context = self.context(load_catalog())
@@ -186,6 +214,7 @@ class ModelContextTests(unittest.TestCase):
                             PartitionPeriod.parse("P1M"), date(2026, 6, 1), date(2026, 12, 1)
                         )
                     },
+                    style="human",
                     tools=tools,
                     max_rows=75,
                     max_query_attempts=8,
