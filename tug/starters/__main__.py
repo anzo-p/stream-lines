@@ -40,8 +40,8 @@ def main() -> None:
         boto3.client("glue"), catalog.database, [table.name for table in catalog.tables]
     )
     data = describe_data(
-        describe_tables(catalog, published_partitions(catalog, glue_tables), "human"),
-        describe_measures(catalog, "human"),
+        describe_tables(catalog, published_partitions(catalog, glue_tables)),
+        describe_measures(catalog),
         load_companies(),
         datetime.now(timezone.utc).date(),
     )

@@ -6,7 +6,7 @@ from datetime import date, datetime, timezone
 from typing import Any
 
 from . import instructions
-from .catalog import Catalog, Derivation, DescriptionStyle, Measure, Table
+from .catalog import Catalog, Derivation, Measure, Table
 from .partitions import Partitions
 from .recipes import example_queries
 from .tools import RUN_PYTHON_TOOL
@@ -21,7 +21,6 @@ def equity_research_context(
     tools: Sequence[dict[str, Any]],
     max_rows: int,
     max_query_attempts: int,
-    style: DescriptionStyle,
     max_python_sessions: int | None = None,
     today: date | None = None,
 ) -> str:
@@ -30,8 +29,8 @@ def equity_research_context(
     if any(tool["name"] == RUN_PYTHON_TOOL for tool in tools):
         sections.append(instructions.python_analysis(max_python_sessions))
     sections.append("# Tables")
-    sections.extend(describe_tables(catalog, published, style))
-    if measures := describe_measures(catalog, style):
+    sections.extend(describe_tables(catalog, published))
+    if measures := describe_measures(catalog):
         sections.append(measures)
     sections.append(f"# Writing SQL\n\nToday's UTC date is {today.isoformat()}.")
     date_columns = sorted({table.partition_date_column for table in catalog.tables})
@@ -51,7 +50,7 @@ def equity_research_context(
     return "\n\n".join(sections)
 
 
-def describe_measures(catalog: Catalog, style: DescriptionStyle) -> str | None:
+def describe_measures(catalog: Catalog) -> str | None:
     """The calculated measures that the catalog's columns can calculate, or None without any."""
     if catalog.calculated_measures is None:
         return None
@@ -72,51 +71,37 @@ def describe_measures(catalog: Catalog, style: DescriptionStyle) -> str | None:
             line += f" ({', '.join(measure.also_called)})"
         line += f" = {measure.formula}"
         if measure.description:
-            line += f". {measure.description.in_style(style)}"
+            line += f". {measure.description}"
         lines.append(line)
     return "\n\n".join(
-        [
-            "# Calculated measures",
-            catalog.calculated_measures.description.in_style(style),
-            "\n".join(lines),
-        ]
+        ["# Calculated measures", catalog.calculated_measures.description, "\n".join(lines)]
     )
 
 
-def describe_tables(
-    catalog: Catalog, published: Mapping[str, Partitions], style: DescriptionStyle
-) -> list[str]:
+def describe_tables(catalog: Catalog, published: Mapping[str, Partitions]) -> list[str]:
     """Each table as the model reads it: its meaning, columns and the dates it covers."""
     return [
-        _describe(catalog, table, published[table.name], catalog.tables[:index], style)
+        _describe(catalog, table, published[table.name], catalog.tables[:index])
         for index, table in enumerate(catalog.tables)
     ]
 
 
 def _describe(
-    catalog: Catalog,
-    table: Table,
-    partitions: Partitions,
-    earlier: Sequence[Table],
-    style: DescriptionStyle,
+    catalog: Catalog, table: Table, partitions: Partitions, earlier: Sequence[Table]
 ) -> str:
     period = partitions.period
     span = PERIODS.get(period.unit, f"{period.length} days")
-    lines = [
-        f"## {catalog.database}.{table.name}",
-        table.grain.in_style(style),
-        f"Key: {', '.join(table.key)}.",
-    ]
+    lines = [f"## {catalog.database}.{table.name}", table.grain, f"Key: {', '.join(table.key)}."]
     if table.timestamp_semantics:
-        lines.append(f"{table.partition_date_column}: {table.timestamp_semantics.in_style(style)}")
+        lines.append(f"{table.partition_date_column}: {table.timestamp_semantics}")
     if table.session_semantics:
-        lines.append(f"Sessions: {table.session_semantics.in_style(style)}")
-    lines.append(f"Coverage: {table.coverage_semantics.in_style(style)}")
+        lines.append(f"Sessions: {table.session_semantics}")
+    lines.append(f"Coverage: {table.coverage_semantics}")
     if table.regular_hours_semantics:
-        lines.append(f"Regular trading hours: {table.regular_hours_semantics.in_style(style)}")
+        lines.append(f"Regular trading hours: {table.regular_hours_semantics}")
     lines.extend(
         f"Built from {catalog.database}.{source.source}, joined on {_join(table, source)}. "
-        f"{source.description.in_style(style)}"
+        f"{source.description}"
         for source in table.derived_from
     )
 
@@ -127,15 +112,13 @@ def _describe(
     if twin:
         lines.append(f"Meaning and columns: the same as {catalog.database}.{twin.name}.")
     else:
-        lines.append(f"Meaning: {table.description.in_style(style)}")
+        lines.append(f"Meaning: {table.description}")
         lines.append("Columns:")
-        lines.extend(
-            f"- {c.name} {c.glue_type}: {c.description.in_style(style)}" for c in table.columns
-        )
+        lines.extend(f"- {c.name} {c.glue_type}: {c.description}" for c in table.columns)
     lines.append(
         f"Partition key: {table.partition_key} string, YYYY-MM-DD, one partition per {span}. "
         f"The oldest starts on {partitions.first}, the newest on {partitions.latest}. "
-        f"{table.partition_description.in_style(style)}"
+        f"{table.partition_description}"
     )
     return _with_column_names("\n".join(lines), catalog, table)
 

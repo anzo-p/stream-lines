@@ -12,7 +12,7 @@ from referencing import Registry
 from referencing.jsonschema import DRAFT202012
 from werkzeug.test import TestResponse
 
-from tug.model_context.catalog import Catalog, Column, Description, Table, protocol_directory
+from tug.model_context.catalog import Catalog, Column, Table, protocol_directory
 from tug.model_context.partitions import PartitionPeriod
 
 FIRST = date(2026, 6, 1)
@@ -21,26 +21,24 @@ LATEST = date(2026, 12, 1)
 
 def bars_catalog() -> Catalog:
     columns = (
-        Column(
-            "market_timestamp", "timestamp", "marketTimestamp", Description("UTC start of the bar.")
-        ),
-        Column("ticker", "string", "ticker", Description("Security ticker symbol.")),
+        Column("market_timestamp", "timestamp", "marketTimestamp", "UTC start of the bar."),
+        Column("ticker", "string", "ticker", "Security ticker symbol."),
     )
     table = Table(
         dataset_id="securities-semi-hourly-prices",
         name="bars",
         owner="floorist",
-        grain=Description("One 30-minute bar per security."),
-        description=Description("Price bars."),
+        grain="One 30-minute bar per security.",
+        description="Price bars.",
         partition_date_column="market_timestamp",
         key=("market_timestamp", "ticker"),
         partition_key="partition_start",
         partition_period=PartitionPeriod.parse("P1M"),
-        partition_description=Description("UTC date on which the partition starts."),
+        partition_description="UTC date on which the partition starts.",
         columns=columns,
-        timestamp_semantics=Description("UTC start of the window."),
-        session_semantics=Description("New York session date."),
-        coverage_semantics=Description("Rows only for windows with trades."),
+        timestamp_semantics="UTC start of the window.",
+        session_semantics="New York session date.",
+        coverage_semantics="Rows only for windows with trades.",
     )
     return Catalog(catalog="AwsDataCatalog", database="markets", tables=(table,))
 

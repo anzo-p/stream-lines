@@ -6,7 +6,6 @@ from datetime import date, datetime, timezone
 from typing import Any
 
 from .aws.bedrock import Bedrock, BedrockModel, Conversation
-from .aws.live_settings import LiveSettingsParameter
 from .conversation import CONVERSATION, MAX_PROMPT_CHARS
 from .deadline import RequestStopped, require_time_remaining
 from .invocation import Invocation
@@ -63,7 +62,6 @@ class QuestionHelper:
         companies: list[str],
         prompt_is_allowed: Callable[[str, float, Invocation], bool],
         published_tables: Callable[[Invocation], Mapping[str, Partitions]],
-        live_settings: LiveSettingsParameter | None = None,
     ) -> None:
         self.model = model
         self._bedrock = bedrock
@@ -71,19 +69,16 @@ class QuestionHelper:
         self._companies = companies
         self._prompt_is_allowed = prompt_is_allowed
         self._published_tables = published_tables
-        self._live_settings = live_settings or LiveSettingsParameter()
 
     def suggest(
         self, draft: str, deadline: float, invocation: Invocation
     ) -> tuple[str, dict[str, Any] | None]:
         """The outcome, and the suggestions or None when the model's reply can not be read."""
-        style = self._live_settings.current().data_descriptions
-        invocation.data_descriptions = style
         if not self._prompt_is_allowed(draft, deadline, invocation):
             return "prompt_blocked", {"questions": [], "note": BLOCKED}
         instructions = question_helper_context(
-            describe_tables(self._catalog, self._published_tables(invocation), style),
-            describe_measures(self._catalog, style),
+            describe_tables(self._catalog, self._published_tables(invocation)),
+            describe_measures(self._catalog),
             self._companies,
         )
         conversation = self._bedrock.start_conversation(draft, instructions, [], model=self.model)

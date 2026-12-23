@@ -1,24 +1,19 @@
-"""Run this checkout of Tug against the known answers: python -m evaluation --models nova sonnet
-
---descriptions human formal runs each model with both description styles, to compare them."""
+"""Run this checkout of Tug against the known answers: python -m evaluation --models nova sonnet"""
 
 import argparse
 import json
 import logging
 import os
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
 from datetime import datetime
 from functools import partial
 from pathlib import Path
-from typing import Any, get_args
+from typing import Any
 
 import boto3
-from flask import Flask
 
 from tug.app import create_app
-from tug.aws.live_settings import live_settings_from_env
-from tug.model_context.catalog import DescriptionStyle, load_catalog
+from tug.model_context.catalog import load_catalog
 from tug.models import bedrock_models
 
 from .deployed import (
@@ -41,12 +36,6 @@ def main() -> None:
     parser.add_argument("--models", nargs="+", default=["default"], metavar="PROFILE")
     parser.add_argument("--questions", nargs="+", choices=[q.id for q in QUESTIONS], metavar="ID")
     parser.add_argument("--repeat", type=int, default=1)
-    parser.add_argument(
-        "--descriptions",
-        nargs="+",
-        choices=get_args(DescriptionStyle),
-        help="description styles to run; without it, the deployed Tug's live settings decide",
-    )
     parser.add_argument("--answers-only", action="store_true", help="print the known answers")
     options = parser.parse_args()
     questions = [q for q in QUESTIONS if not options.questions or q.id in options.questions]
@@ -71,16 +60,10 @@ def main() -> None:
     summaries = Summaries()
     completions = logging.getLogger("tug.invocations")
     completions.addHandler(summaries)  # Also keeps Tug from printing these lines.
-    styles: list[DescriptionStyle | None] = options.descriptions or [None]
-    apps: dict[DescriptionStyle | None, Flask] = {
-        style: create_app(
-            None if style is None else replace(live_settings_from_env(), data_descriptions=style)
-        )
-        for style in styles
-    }
+    app = create_app()
     athena = boto3.client("athena")
 
-    def ask(app: Flask, model: str, question: Question) -> dict[str, Any]:
+    def ask(model: str, question: Question) -> dict[str, Any]:
         def ask_once() -> ReplyWithSummary:
             reply = ask_tug(app.test_client(), {"model": model, "prompt": question.prompt})
             return reply, summaries.by_request[reply.request_id]
@@ -102,28 +85,24 @@ def main() -> None:
 
     results = []
     for model in options.models:
-        for style, app in apps.items():
-            run = model if style is None else f"{model} {style}"
-            with ThreadPoolExecutor(max_workers=3) as pool:
-                answered = list(pool.map(partial(ask, app, model), questions * options.repeat))
-            results.extend(answered)
-            for result in answered:
-                print(
-                    f"{_verdict(result)} {run:15} {result['question']:22} "
-                    f"{result['elapsed_ms'] / 1000:5.1f}s {result['sql_query_attempts']} sql "
-                    f"{sum(_tokens(result).values()):>8,} tokens  "
-                    f"{'; '.join(result['problems'] + result['limits_reached'])}"
-                )
-            replies = [result for result in answered if result["answer"] is not None]
-            right = sum(not result["problems"] for result in replies)
-            print(f"{run}: {right} of {len(replies)} right, {len(answered) - len(replies)} failed")
-            totals = {
-                kind: sum(_tokens(result)[kind] for result in answered) for kind in TOKEN_KINDS
-            }
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            answered = list(pool.map(partial(ask, model), questions * options.repeat))
+        results.extend(answered)
+        for result in answered:
             print(
-                f"{run} tokens: " + ", ".join(f"{count:,} {kind}" for kind, count in totals.items())
+                f"{_verdict(result)} {model:8} {result['question']:22} "
+                f"{result['elapsed_ms'] / 1000:5.1f}s {result['sql_query_attempts']} sql "
+                f"{sum(_tokens(result).values()):>8,} tokens  "
+                f"{'; '.join(result['problems'] + result['limits_reached'])}"
             )
-            print()
+        replies = [result for result in answered if result["answer"] is not None]
+        right = sum(not result["problems"] for result in replies)
+        print(f"{model}: {right} of {len(replies)} right, {len(answered) - len(replies)} failed")
+        totals = {kind: sum(_tokens(result)[kind] for result in answered) for kind in TOKEN_KINDS}
+        print(
+            f"{model} tokens: " + ", ".join(f"{count:,} {kind}" for kind, count in totals.items())
+        )
+        print()
 
     file = OUTPUT / f"{datetime.now():%Y-%m-%dT%H%M%S}.json"
     file.write_text(json.dumps(results, indent=2))

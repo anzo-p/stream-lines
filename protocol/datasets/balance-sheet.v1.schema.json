@@ -89,10 +89,7 @@
     },
     "investments": {
       "type": ["number", "null"],
-      "description": "Investments in total. Always null so far. When null, use shortTermInvestments and longTermInvestments.",
-      "formal": {
-        "description": "investments in total; always null so far, so use COALESCE(investments, shortTermInvestments + longTermInvestments)"
-      }
+      "description": "Investments in total. Always null so far. When null, use shortTermInvestments and longTermInvestments."
     },
     "longTermInvestments": {
       "type": ["number", "null"],
@@ -120,10 +117,7 @@
     },
     "currentDebt": {
       "type": ["number", "null"],
-      "description": "Debt due within a year. Always null so far. When null, use shortTermDebt.",
-      "formal": {
-        "description": "debt due within a year; always null so far, so use COALESCE(currentDebt, shortTermDebt)"
-      }
+      "description": "Debt due within a year. Always null so far. When null, use shortTermDebt."
     },
     "shortTermDebt": {
       "type": ["number", "null"],
@@ -147,10 +141,7 @@
     },
     "longTermDebtNoncurrent": {
       "type": ["number", "null"],
-      "description": "Debt due after more than a year. Always null so far. When null, use longTermDebt.",
-      "formal": {
-        "description": "debt due after more than a year; always null so far, so use COALESCE(longTermDebtNoncurrent, longTermDebt)"
-      }
+      "description": "Debt due after more than a year. Always null so far. When null, use longTermDebt."
     },
     "capitalLeaseObligations": {
       "type": ["number", "null"],

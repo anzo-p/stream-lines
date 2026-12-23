@@ -11,21 +11,18 @@ from dataclasses import dataclass, field, fields, replace
 from logging import Logger, getLogger
 from threading import Lock
 from time import monotonic
-from typing import Any, Literal, get_args, get_origin, get_type_hints
+from typing import Any, get_type_hints
 
 from botocore.exceptions import BotoCoreError, ClientError
-
-from ..model_context.catalog import DescriptionStyle
 
 LIVE_SETTINGS_MAX_AGE_SECONDS = 60
 
 
 @dataclass(frozen=True)
 class LiveSettings:
-    """Each field is a key of the parameter's JSON, in camelCase, such as dataDescriptions. A field
+    """Each field is a key of the parameter's JSON, in camelCase, such as maxQueryAttempts. A field
     with an env variable in its metadata takes its default from that variable when it is set."""
 
-    data_descriptions: DescriptionStyle = "human"
     max_model_turns: int = field(default=20, metadata={"env": "TUG_MAX_MODEL_TURNS", "minimum": 2})
     max_python_sessions: int = field(
         default=6, metadata={"env": "TUG_MAX_PYTHON_SESSIONS", "minimum": 1}
@@ -131,16 +128,11 @@ class LiveSettingsParameter:
 
 
 def _check(key: str, value: Any, field_type: Any) -> None:
-    if get_origin(field_type) is Literal:
-        allowed = get_args(field_type)
-        if value not in allowed:
-            raise ValueError(f"{key} must be one of {', '.join(map(json.dumps, allowed))}")
-    elif field_type is int:
-        # JSON's true and false would pass as Python's 1 and 0.
-        if type(value) is not int:
-            raise TypeError(f"{key} must be a whole number")
-    else:
+    if field_type is not int:
         raise NotImplementedError(f"Live settings can not check {field_type} values yet")
+    # JSON's true and false would pass as Python's 1 and 0.
+    if type(value) is not int:
+        raise TypeError(f"{key} must be a whole number")
 
 
 def _camel_case(name: str) -> str:

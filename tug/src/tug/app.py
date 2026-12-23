@@ -8,7 +8,7 @@ from .aws.athena import Athena
 from .aws.bedrock import Bedrock
 from .aws.code_interpreter import CodeInterpreter
 from .aws.guardrails import Guardrails
-from .aws.live_settings import LiveSettings, LiveSettingsParameter, live_settings_from_env
+from .aws.live_settings import LiveSettingsParameter, live_settings_from_env
 from .aws.memory import PreferenceMemory
 from .deadline import REQUEST_TIMEOUT, AnswerWorkers
 from .http.api import register_routes
@@ -20,8 +20,7 @@ from .question_helper import QuestionHelper
 from .workflow import EquityResearchWorkflow
 
 
-def create_app(live_settings: LiveSettings | None = None) -> Flask:
-    """With live_settings, Tug keeps to them instead of reading its live settings parameter."""
+def create_app() -> Flask:
     app = Flask(__name__)
 
     region = os.environ["AWS_REGION"]
@@ -42,15 +41,11 @@ def create_app(live_settings: LiveSettings | None = None) -> Flask:
     models = bedrock_models()
     quick_call = Config(connect_timeout=2, read_timeout=3, retries={"total_max_attempts": 1})
     guardrails = Guardrails(boto3.client("bedrock-runtime", region_name=region, config=quick_call))
-    live_settings_parameter = (
-        LiveSettingsParameter(defaults=live_settings)
-        if live_settings
-        else LiveSettingsParameter(
-            boto3.client("ssm", region_name=region, config=quick_call),
-            os.environ.get("TUG_LIVE_SETTINGS_PARAMETER"),
-            defaults=live_settings_from_env(),
-            logger=app.logger,
-        )
+    live_settings = LiveSettingsParameter(
+        boto3.client("ssm", region_name=region, config=quick_call),
+        os.environ.get("TUG_LIVE_SETTINGS_PARAMETER"),
+        defaults=live_settings_from_env(),
+        logger=app.logger,
     )
     preferences_memory_id = os.environ.get("TUG_PREFERENCES_MEMORY_ID")
     memory = None
@@ -88,7 +83,7 @@ def create_app(live_settings: LiveSettings | None = None) -> Flask:
         logger=app.logger,
         interpreter=interpreter,
         memory=memory,
-        live_settings=live_settings_parameter,
+        live_settings=live_settings,
     )
 
     # Fewer than Gunicorn's request threads, so /ping is answered while Tug works.
@@ -100,7 +95,6 @@ def create_app(live_settings: LiveSettings | None = None) -> Flask:
         companies=load_companies(),
         prompt_is_allowed=workflow.prompt_is_allowed,
         published_tables=workflow.published_tables,
-        live_settings=live_settings_parameter,
     )
     register_routes(
         app,

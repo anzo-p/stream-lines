@@ -45,10 +45,7 @@
     },
     "changeInCashAndCashEquivalents": {
       "type": ["number", "null"],
-      "description": "How much cash grew or shrank. Mostly null since 2023. When null, add operatingCashflow, cashflowFromInvestment and cashflowFromFinancing, which leaves out only changeInExchangeRate.",
-      "formal": {
-        "description": "how much cash grew or shrank; mostly null since 2023, so use COALESCE(changeInCashAndCashEquivalents, operatingCashflow + cashflowFromInvestment + cashflowFromFinancing), whose sum leaves out only changeInExchangeRate"
-      }
+      "description": "How much cash grew or shrank. Mostly null since 2023. When null, add operatingCashflow, cashflowFromInvestment and cashflowFromFinancing, which leaves out only changeInExchangeRate."
     },
     "changeInExchangeRate": {
       "type": ["number", "null"],
@@ -144,10 +141,7 @@
     },
     "profitLoss": {
       "type": ["number", "null"],
-      "description": "Profit after tax, including the share of minority owners in subsidiaries. Always null so far. When null, use netIncome from the same row.",
-      "formal": {
-        "description": "profit after tax, including the share of minority owners in subsidiaries; always null so far, so use COALESCE(profitLoss, netIncome)"
-      }
+      "description": "Profit after tax, including the share of minority owners in subsidiaries. Always null so far. When null, use netIncome from the same row."
     }
   },
   "required": [
