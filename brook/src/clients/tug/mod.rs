@@ -18,7 +18,11 @@ use tokio::time::{Instant, sleep, timeout_at};
 use tracing::{info, warn};
 use uuid::Uuid;
 
-use crate::{auth::AuthenticatedUser, config::CONVERSATION_SETTINGS, conversation::Turn};
+use crate::{
+    auth::AuthenticatedUser,
+    config::{CONVERSATION_SETTINGS, failure_codes},
+    conversation::Turn,
+};
 
 pub(crate) use self::preferences::PreferencesError;
 pub(crate) use self::reply_stream::TugReplyStream;
@@ -235,10 +239,10 @@ impl TugError {
             Self::Offline => "offline",
             Self::Timeout => "timeout",
             Self::Encode => "encode_error",
-            Self::UnsupportedModel => "unsupported_model",
-            Self::ModelUnavailable => "model_unavailable",
+            Self::UnsupportedModel => &failure_codes().unsupported_model,
+            Self::ModelUnavailable => &failure_codes().model_unavailable,
             Self::Throttled => "throttled",
-            Self::Stopped => "stopped",
+            Self::Stopped => &failure_codes().stopped,
             Self::InvocationFailed(code) => code,
             Self::Interrupted => "interrupted",
             Self::ReplyTooLarge => "reply_too_large",

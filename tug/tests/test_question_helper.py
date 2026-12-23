@@ -15,7 +15,6 @@ from tug.app import create_app
 from tug.aws.bedrock import BedrockModel, ModelUnavailable
 from tug.aws.guardrails import GuardrailUnavailable
 from tug.conversation import CONVERSATION
-from tug.deadline import AnswerWorkers
 from tug.http.api import register_routes
 from tug.invocation import Invocation
 from tug.model_context.catalog import load_catalog
@@ -29,6 +28,7 @@ from tug.question_helper import (
     WRITE_QUESTIONS,
     read_suggestions,
 )
+from tug.work import AnswerWorkers
 
 API = "equity-research-agent-api.v1.json#/components"
 SCHEMAS = protocol_file("equity-research-agent-api.v1.json")["components"]["schemas"]
@@ -39,14 +39,14 @@ ANALYSIS = "Apple's closing prices are in the daily prices table, over the last 
 
 
 def suggesting(outcome: str, suggestions: Any) -> Callable[..., Any]:
-    def suggest(draft: str, deadline: float, invocation: Invocation) -> Any:
+    def suggest(draft: str, invocation: Invocation) -> Any:
         return outcome, suggestions
 
     return suggest
 
 
 def failing_with(failure: Exception) -> Callable[..., Any]:
-    def suggest(draft: str, deadline: float, invocation: Invocation) -> Any:
+    def suggest(draft: str, invocation: Invocation) -> Any:
         raise failure
 
     return suggest

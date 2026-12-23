@@ -1,6 +1,5 @@
 import logging
 import unittest
-from time import monotonic
 from typing import Any, cast
 from unittest.mock import Mock
 
@@ -16,6 +15,8 @@ from tug.aws.memory import MAX_PREFERENCE_CHARS, MAX_PREFERENCES, PreferenceMemo
 from tug.invocation import Invocation
 from tug.model_context.instructions import PREFERENCES
 from tug.model_context.sql.tables import AthenaTables
+from tug.prompt_screen import PromptScreen
+from tug.published_tables import PublishedTables
 from tug.workflow import EquityResearchWorkflow
 
 ACTOR_ID = "9f2c4e81b7d05a63c1e8f4a29b6d03e7a5c8f1b4e2d79a06c3b5e8f1a4d7c2b9"
@@ -61,10 +62,9 @@ def answering_workflow(
     guardrails.prompt_injection_score.return_value = guardrail_score
     workflow = EquityResearchWorkflow(
         athena=Athena(athena_client, s3=Mock(), workgroup="fixture", logger=logger),
-        glue=published_glue(bars_catalog()),
         bedrock=Bedrock(model),
-        guardrails=cast(Guardrails, guardrails),
-        guardrail_threshold=0.6,
+        prompt_screen=PromptScreen(cast(Guardrails, guardrails), 0.6),
+        published_tables=PublishedTables(published_glue(bars_catalog()), bars_catalog()),
         tables=AthenaTables(bars_catalog()),
         logger=logger,
         memory=cast(PreferenceMemory, memory),
@@ -86,13 +86,12 @@ def ask(
     invocation.report_progress = updates.append
     outcome, reply = workflow.answer(
         PROMPT,
-        monotonic() + 60,
         invocation,
         model=BedrockModel("fixture", temperature=0),
         actor_id=actor_id,
     )
     if outcome == "answered":
-        assert reply["answer"] == ANSWER
+        assert reply == ANSWER
     return outcome, invocation, updates
 
 

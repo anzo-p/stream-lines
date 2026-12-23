@@ -1,4 +1,4 @@
-import { streamKeepaliveMs } from '../protocol/settings.ts';
+import { failureCodes, streamKeepaliveMs } from '../protocol/settings.ts';
 import type { components } from '../protocol/conversations-api.ts';
 import { readServerEvents, StreamSilent } from './sse.ts';
 
@@ -154,7 +154,10 @@ async function failureOf(response: Response): Promise<BrookFailure> {
 	} catch {
 		// WAF and CloudFront reply without Brook's JSON.
 		const byStatus: Record<number, BrookFailure> = {
-			401: { code: 'unauthorized', message: 'The access token is missing or has expired' },
+			401: {
+				code: failureCodes.unauthorized,
+				message: 'The access token is missing or has expired'
+			},
 			403: { code: 'forbidden', message: 'The request was refused' },
 			429: { code: 'busy', message: 'Too many requests. Try again in a moment' }
 		};

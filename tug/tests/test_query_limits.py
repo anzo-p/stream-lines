@@ -7,17 +7,18 @@ from unittest.mock import MagicMock, Mock, patch
 from botocore.exceptions import ClientError
 from fixtures import bars_catalog, published_glue
 
-from tug.aws.athena import Athena, ResultTooLarge
+from tug.aws.athena import Athena, QueryResult, QueryRows, ResultTooLarge
 from tug.aws.bedrock import Bedrock, BedrockModel, ModelBusy
 from tug.aws.code_interpreter import CodeInterpreter
 from tug.aws.guardrails import Guardrails
 from tug.aws.live_settings import LiveSettings, LiveSettingsParameter
-from tug.deadline import RequestStopped
-from tug.invocation import Invocation
+from tug.invocation import Invocation, RequestStopped
 from tug.model_context.instructions import FINAL_ANSWER, MARKDOWN_ONLY, PYTHON_AFTER_SQL_LIMIT
 from tug.model_context.publication import CatalogMismatch
 from tug.model_context.sql.tables import AthenaTables
 from tug.model_context.tools import QUERY_ATHENA_TOOL, RUN_PYTHON_TOOL
+from tug.prompt_screen import PromptScreen
+from tug.published_tables import PublishedTables
 from tug.workflow import EquityResearchWorkflow
 
 
@@ -52,8 +53,8 @@ def text_turn(text: str) -> dict[str, Any]:
     return {"stopReason": "end_turn", "output": {"message": {"content": [{"text": text}]}}}
 
 
-def query_result(query_id: str) -> dict[str, Any]:
-    return {"query_id": query_id, "columns": ["count"], "rows": [["40"]]}
+def query_result(query_id: str, *, truncated: bool = False) -> QueryRows:
+    return QueryRows(query_id, ["count"], [["40"]], truncated)
 
 
 class QueryLimitsTests(unittest.TestCase):
@@ -74,7 +75,7 @@ class QueryLimitsTests(unittest.TestCase):
         max_model_turns: int,
         max_python_sessions: int = 2,
         interpreter: CodeInterpreter | None = None,
-    ) -> tuple[str, dict[str, Any]]:
+    ) -> tuple[str, str]:
         workflow = self.workflow(
             max_query_attempts=max_query_attempts,
             max_model_turns=max_model_turns,
@@ -83,7 +84,6 @@ class QueryLimitsTests(unittest.TestCase):
         )
         return workflow.answer(
             "Compare the two periods",
-            monotonic() + 10,
             self.invocation,
             model=BedrockModel("fixture"),
         )
@@ -98,10 +98,9 @@ class QueryLimitsTests(unittest.TestCase):
     ) -> EquityResearchWorkflow:
         return EquityResearchWorkflow(
             athena=cast(Athena, self.athena),
-            glue=self.glue,
             bedrock=Bedrock(self.client),
-            guardrails=cast(Guardrails, self.guardrails),
-            guardrail_threshold=0.6,
+            prompt_screen=PromptScreen(cast(Guardrails, self.guardrails), 0.6),
+            published_tables=PublishedTables(self.glue, self.tables.catalog),
             tables=cast(AthenaTables, self.tables),
             logger=logging.getLogger("test-tug-query-limits"),
             interpreter=interpreter,
@@ -127,7 +126,7 @@ class QueryLimitsTests(unittest.TestCase):
         outcome, reply = self.answer(max_query_attempts=2, max_model_turns=5)
 
         self.assertEqual(outcome, "answered")
-        self.assertEqual(reply, {"answer": "40 bars in one period.", "query_ids": ["query-2"]})
+        self.assertEqual(reply, "40 bars in one period.")
         self.assertEqual(self.tables.query.call_count, 2)
         self.assertEqual(self.invocation.summary(200)["sql_query_attempts"], 2)
         self.assertEqual(self.client.converse.call_count, 2)
@@ -147,10 +146,9 @@ class QueryLimitsTests(unittest.TestCase):
         self.tables.query.return_value = query_result("query-1")
         self.client.converse.side_effect = [tool_turn("first query"), tool_turn("another query")]
 
-        outcome, reply = self.answer(max_query_attempts=8, max_model_turns=2)
+        outcome, _ = self.answer(max_query_attempts=8, max_model_turns=2)
 
         self.assertEqual(outcome, "query_limit")
-        self.assertEqual(reply["query_ids"], ["query-1"])
         self.assertEqual(self.tables.query.call_count, 1)
         self.assertEqual(self.client.converse.call_count, 2)
         self.assertEqual(
@@ -168,10 +166,9 @@ class QueryLimitsTests(unittest.TestCase):
             },
         ]
 
-        outcome, reply = self.answer(max_query_attempts=4, max_model_turns=5)
+        outcome, _ = self.answer(max_query_attempts=4, max_model_turns=5)
 
         self.assertEqual(outcome, "answered")
-        self.assertEqual(reply["query_ids"], [f"query-{index}" for index in range(4)])
         self.assertEqual(
             [query.args[0] for query in self.tables.query.call_args_list],
             [f"query {index}" for index in range(4)],
@@ -197,9 +194,7 @@ class QueryLimitsTests(unittest.TestCase):
             max_query_attempts=1, max_model_turns=4, interpreter=cast(CodeInterpreter, interpreter)
         )
 
-        self.assertEqual(
-            (outcome, reply), ("answered", {"answer": "40 bars.", "query_ids": ["query-1"]})
-        )
+        self.assertEqual((outcome, reply), ("answered", "40 bars."))
         self.tables.query.assert_called_once()
         self.assertEqual(interpreter.run.call_count, 2)
         python_turn = self.client.converse.call_args_list[1].kwargs["messages"][-1]
@@ -223,9 +218,8 @@ class QueryLimitsTests(unittest.TestCase):
         outcome, reply = self.answer(max_query_attempts=1, max_model_turns=3)
 
         self.assertEqual(outcome, "model_output_limit")
-        self.assertIn("output limit", reply["answer"])
-        self.assertTrue(reply["answer"].endswith("**Partial answer**\n\n40 bars."))
-        self.assertEqual(reply["query_ids"], ["query-1"])
+        self.assertIn("output limit", reply)
+        self.assertTrue(reply.endswith("**Partial answer**\n\n40 bars."))
         self.assertEqual(self.invocation.summary(200)["bedrock_stop_reason"], "max_tokens")
 
     def test_asks_once_for_markdown_in_place_of_html(self) -> None:
@@ -240,7 +234,7 @@ class QueryLimitsTests(unittest.TestCase):
 
         outcome, reply = self.answer(max_query_attempts=1, max_model_turns=4)
 
-        self.assertEqual((outcome, reply["answer"]), ("answered", markdown))
+        self.assertEqual((outcome, reply), ("answered", markdown))
         self.assertEqual(
             self.client.converse.call_args.kwargs["messages"][-2:],
             [
@@ -260,7 +254,7 @@ class QueryLimitsTests(unittest.TestCase):
 
         outcome, reply = self.answer(max_query_attempts=2, max_model_turns=4)
 
-        self.assertEqual((outcome, reply["answer"]), ("answered", "40 bars."))
+        self.assertEqual((outcome, reply), ("answered", "40 bars."))
         self.assertEqual(self.invocation.summary(200)["answer_markup"], "removed")
 
     def test_removes_markup_from_an_answer_on_the_last_turn(self) -> None:
@@ -269,7 +263,7 @@ class QueryLimitsTests(unittest.TestCase):
 
         outcome, reply = self.answer(max_query_attempts=2, max_model_turns=2)
 
-        self.assertEqual((outcome, reply["answer"]), ("answered", "40 bars."))
+        self.assertEqual((outcome, reply), ("answered", "40 bars."))
         self.assertEqual(self.client.converse.call_count, 2)
 
     def test_output_limit_can_be_reported_without_evidence_or_text(self) -> None:
@@ -282,11 +276,7 @@ class QueryLimitsTests(unittest.TestCase):
 
         self.assertEqual(outcome, "model_output_limit")
         self.assertEqual(
-            reply,
-            {
-                "answer": "The model reached its output limit before it could finish the answer.",
-                "query_ids": [],
-            },
+            reply, "The model reached its output limit before it could finish the answer."
         )
 
     def test_python_uses_only_query_results_from_this_request(self) -> None:
@@ -325,9 +315,7 @@ class QueryLimitsTests(unittest.TestCase):
             max_query_attempts=8, max_model_turns=6, interpreter=interpreter
         )
 
-        self.assertEqual(
-            (outcome, reply), ("answered", {"answer": "40 bars.", "query_ids": ["query-1"]})
-        )
+        self.assertEqual((outcome, reply), ("answered", "40 bars."))
         # The rejected first call never reached AWS, so only the two real attempts did.
         self.assertEqual(aws.start_code_interpreter_session.call_count, 2)
         self.assertEqual(aws.stop_code_interpreter_session.call_count, 2)
@@ -408,9 +396,7 @@ class QueryLimitsTests(unittest.TestCase):
             max_query_attempts=8, max_model_turns=4, interpreter=interpreter
         )
 
-        self.assertEqual(
-            (outcome, reply), ("answered", {"answer": "40 bars.", "query_ids": ["query-1"]})
-        )
+        self.assertEqual((outcome, reply), ("answered", "40 bars."))
         aws.start_code_interpreter_session.assert_called_once()
         sent = self.client.converse.call_args_list[1].kwargs["messages"][-1]["content"]
         results_by_id = {entry["toolResult"]["toolUseId"]: entry["toolResult"] for entry in sent}
@@ -424,7 +410,7 @@ class QueryLimitsTests(unittest.TestCase):
         interpreter.run.return_value = {"output": "40", "truncated": False}
         self.tables.query.side_effect = [
             ValueError("Invalid query"),
-            {**query_result("query-2"), "truncated": True},
+            query_result("query-2", truncated=True),
         ]
         throttled = ClientError({"Error": {"Code": "ThrottlingException"}}, "Converse")
         self.client.converse.side_effect = [
@@ -568,12 +554,12 @@ class QueryLimitsTests(unittest.TestCase):
         workflow = self.workflow()
 
         def ask() -> None:
-            workflow.answer("q", monotonic() + 10, Invocation(), model=BedrockModel("fixture"))
+            workflow.answer("q", Invocation(), model=BedrockModel("fixture"))
 
         ask()
         ask()
         self.assertEqual(self.glue.get_table.call_count, 1)
-        with patch("tug.workflow.PUBLISHED_TABLES_MAX_AGE_SECONDS", 0):
+        with patch("tug.published_tables.MAX_AGE_SECONDS", 0):
             ask()
         self.assertEqual(self.glue.get_table.call_count, 2)
 
@@ -587,9 +573,9 @@ class QueryLimitsTests(unittest.TestCase):
         self.glue.get_table.side_effect = published_glue(catalog, bars=None).get_table.side_effect
 
         with self.assertRaises(CatalogMismatch):
-            workflow.answer("q", monotonic() + 10, Invocation(), model=BedrockModel("fixture"))
+            workflow.answer("q", Invocation(), model=BedrockModel("fixture"))
         self.glue.get_table.side_effect = published_glue(catalog).get_table.side_effect
-        workflow.answer("q", monotonic() + 10, Invocation(), model=BedrockModel("fixture"))
+        workflow.answer("q", Invocation(), model=BedrockModel("fixture"))
 
         self.assertEqual(self.glue.get_table.call_count, 2)
 
@@ -602,7 +588,7 @@ class QueryLimitsTests(unittest.TestCase):
         for cache_prompt in (True, False):
             model = BedrockModel("fixture", cache_prompt=cache_prompt)
             conversation = Bedrock(self.client).start_conversation("q", "rules", (), model=model)
-            conversation.next_turn(monotonic() + 10, report_progress=lambda _: None)
+            conversation.next_turn(Invocation())
             systems.append(self.client.converse.call_args.kwargs["system"])
 
         self.assertEqual(
@@ -660,11 +646,14 @@ class QueryLimitsTests(unittest.TestCase):
             "Question", "Instructions", [], model=BedrockModel("fixture")
         )
 
+        nearly_out_of_time = Invocation()
+        nearly_out_of_time.deadline = monotonic() + 0.5
+
         with (
             patch("tug.aws.bedrock.sleep") as sleep,
             self.assertRaisesRegex(ModelBusy, "ThrottlingException: Too many tokens"),
         ):
-            conversation.next_turn(monotonic() + 0.5, report_progress=Mock())
+            conversation.next_turn(nearly_out_of_time)
 
         sleep.assert_not_called()
         self.client.converse.assert_called_once()
@@ -728,7 +717,7 @@ class QueryLimitsTests(unittest.TestCase):
         )
         interpreter = CodeInterpreter(aws, "interpreter", logging.getLogger("test-tug-python"))
         with self.assertLogs("test-tug-python", level="WARNING"):
-            result = interpreter.run("print(1)", {}, monotonic() + 10, self.invocation)
+            result = interpreter.run("print(1)", {}, self.invocation)
         self.assertIn("error", result)
         aws.stop_code_interpreter_session.assert_called_once()
 
@@ -743,10 +732,9 @@ class QueryLimitsTests(unittest.TestCase):
         client = Mock()
         athena = Athena(client, s3=Mock(), workgroup="test", logger=logging.getLogger("test"))
 
-        def execute() -> dict[str, Any]:
+        def execute() -> QueryResult:
             return athena.execute(
                 f"SELECT {client.start_query_execution.call_count}",
-                monotonic() + 10,
                 Invocation(),
                 database="markets",
                 catalog="AwsDataCatalog",

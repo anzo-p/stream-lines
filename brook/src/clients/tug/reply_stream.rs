@@ -4,7 +4,10 @@ use aws_sdk_bedrockagentcore::{
 use tokio::time::{Instant, timeout_at};
 use tracing::{info, warn};
 
-use crate::reply_stream::{Failure, ReplyStreamEvent};
+use crate::{
+    config::failure_codes,
+    reply_stream::{Failure, ReplyStreamEvent},
+};
 
 use super::{TugError, log_failure};
 
@@ -110,18 +113,21 @@ fn parse_event(event: &[u8]) -> Result<ReplyStreamEvent, TugError> {
 }
 
 fn reported(failure: Failure) -> TugError {
-    match failure.code.as_ref() {
-        "unsupported_model" => TugError::UnsupportedModel,
-        "model_unavailable" => TugError::ModelUnavailable,
-        "stopped" => TugError::Stopped,
-        code => {
-            warn!(
-                code,
-                message = failure.message.as_ref(),
-                "Tug reported an error"
-            );
-            TugError::InvocationFailed(code.to_owned())
-        }
+    let codes = failure_codes();
+    let code = failure.code.as_ref();
+    if code == codes.unsupported_model {
+        TugError::UnsupportedModel
+    } else if code == codes.model_unavailable {
+        TugError::ModelUnavailable
+    } else if code == codes.stopped {
+        TugError::Stopped
+    } else {
+        warn!(
+            code,
+            message = failure.message.as_ref(),
+            "Tug reported an error"
+        );
+        TugError::InvocationFailed(code.to_owned())
     }
 }
 

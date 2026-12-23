@@ -862,7 +862,7 @@ export interface components {
         };
         /** @description What went wrong. Brook and Tug also reply with it when they refuse a call, and Bridge keeps it with an answer that failed. */
         error: {
-            /** @description What failed, for code to act on. */
+            /** @description What failed, for code to act on. The codes that code acts on are under `failureCodes` in settings.json. */
             code: string;
             /** @description What failed, for people to read. */
             message: string;
@@ -904,7 +904,7 @@ export interface components {
             $defs: {
                 /** @description What went wrong. Brook and Tug also reply with it when they refuse a call, and Bridge keeps it with an answer that failed. */
                 error: {
-                    /** @description What failed, for code to act on. */
+                    /** @description What failed, for code to act on. The codes that code acts on are under `failureCodes` in settings.json. */
                     code: string;
                     /** @description What failed, for people to read. */
                     message: string;

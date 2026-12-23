@@ -3,23 +3,16 @@ import {
 	askEquityResearchAgent,
 	asFailure,
 	BrookError,
-	isFailure,
 	stopEquityResearchAnswer,
 	type BrookFailure
 } from '../brook/client.ts';
-import {
-	deleteConversation,
-	getConversation,
-	listConversations,
-	putConversation,
-	type ConversationSummary,
-	type SentConversation
-} from '../brook/conversations.ts';
+import type { SentConversation } from '../brook/conversations.ts';
 import type { SharedAnswer } from '../brook/shared-answers.ts';
 import {
 	answerPatienceMs,
 	equityResearchLimits,
 	equityResearchModels,
+	failureCodes,
 	languageModelLimits
 } from '../protocol/settings.ts';
 import {
@@ -27,30 +20,22 @@ import {
 	forgetStored,
 	loadConversations,
 	storeConversations,
-	storeDeletedIds,
-	storedForAnotherUser,
-	storeOwner
+	storeDeletedIds
 } from './storage.ts';
+import { ConversationSync } from './sync.svelte.ts';
 import { completedTurns, recentTurns } from './turns.ts';
-import { messageIn, messagesIn, notLoaded, toSent } from './wire.ts';
+import { messageIn } from './wire.ts';
 import {
 	branchesOf,
 	endAnswer,
-	mergeMessages,
 	newestEndAfter,
 	newMessage,
 	pathTo,
-	stoppedByUser,
 	unansweredQuestion,
 	withoutPending,
 	type Message
 } from './message-tree.ts';
-import {
-	freshAccessToken,
-	refresh,
-	requireAccessToken,
-	session
-} from '../session/session.svelte.ts';
+import { freshAccessToken, refresh, session } from '../session/session.svelte.ts';
 
 export type Mode = SentConversation['mode'];
 
@@ -63,14 +48,12 @@ export type Conversation = {
 	messages: Message[];
 	shownMessageId: string;
 	updatedAt: number;
-	/** The version that Brook gave this copy. 0 until Brook has it. */
 	version: number;
 	needsLoading: boolean;
 	needsSaving: boolean;
 };
 
 const titleLength = 60;
-const saveAttempts = 3;
 const checkForAnswerEveryMs = 5000;
 
 class Conversations {
@@ -81,21 +64,32 @@ class Conversations {
 	/** For the next new conversation. */
 	newMode = $state<Mode>('equity-research');
 	newEquityResearchModel = $state<string | undefined>(undefined);
-	firstSyncDone = $state(false);
-	syncProblem = $state('');
 	#answering: AbortController | null = null;
 	#idOfQuestionTugAnswers: string | null = null;
 	#waiting: AbortController | null = null;
-	#syncing = new AbortController();
-	#writes = Promise.resolve();
-	#loading = new Set<string>();
-	#tooLong = new Set<string>();
+	#sync = new ConversationSync({
+		all: () => this.all,
+		replaceAll: (conversations) => {
+			this.all = conversations;
+			if (!this.active) this.activeId = null;
+			this.#store();
+		},
+		clear: () => this.#clear(),
+		store: () => this.#store()
+	});
+
+	get firstSyncDone(): boolean {
+		return this.#sync.firstDone;
+	}
+
+	get syncProblem(): string {
+		return this.#sync.problem;
+	}
 
 	get active(): Conversation | null {
 		return this.all.find((conversation) => conversation.id === this.activeId) ?? null;
 	}
 
-	/** Whether the open conversation waits for an answer that Brook will save. */
 	get waiting(): boolean {
 		return this.#waitingForId !== null && this.#waitingForId === this.activeId;
 	}
@@ -132,7 +126,7 @@ class Conversations {
 		if (this.activeId === id) this.activeId = null;
 		storeDeletedIds([...deletedIds(), id]);
 		this.#store();
-		void this.#write((signal) => this.#deleteFromBrook(signal));
+		this.#sync.delete();
 	}
 
 	stop() {
@@ -144,13 +138,13 @@ class Conversations {
 		this.#answering?.abort();
 		if (waitedIn) {
 			this.#stopWaiting();
-			this.#endWithFailure(waitedIn, { code: stoppedByUser, message: 'Stopped' });
+			this.#endWithFailure(waitedIn, { code: failureCodes.stopped, message: 'Stopped' });
 		}
 	}
 
 	async #stopTug(questionId: string) {
 		try {
-			await stopEquityResearchAnswer(questionId, await freshAccessToken(), this.#syncing.signal);
+			await stopEquityResearchAnswer(questionId, await freshAccessToken(), this.#sync.signal);
 		} catch {
 			// Stopped here all the same, and Brook adds no answer to a stopped question.
 		}
@@ -159,12 +153,8 @@ class Conversations {
 	forgetAll() {
 		this.#answering?.abort();
 		this.#stopWaiting();
-		this.#syncing.abort();
-		this.#syncing = new AbortController();
-		this.#writes = Promise.resolve();
+		this.#sync.forget();
 		this.#clear();
-		this.firstSyncDone = false;
-		this.syncProblem = '';
 	}
 
 	/** Reports its failures in the reply, and never rejects. The same goes for edit and retry. */
@@ -189,19 +179,17 @@ class Conversations {
 	receive(shared: SharedAnswer) {
 		if (this.all.some(({ id }) => id === shared.id)) return;
 		const [question, answer] = [shared.question, shared.answer].map(messageIn);
-		this.all.unshift({
-			id: shared.id,
-			title: titleOf(question.text),
-			mode: shared.mode,
-			equityResearchModel: inUse(shared.equityResearchModel),
-			sharedBy: shared.sharedBy,
-			messages: [question, answer],
-			shownMessageId: answer.id,
-			updatedAt: Date.now(),
-			version: 0,
-			needsLoading: false,
-			needsSaving: true
-		});
+		this.all.unshift(
+			newConversation({
+				id: shared.id,
+				title: titleOf(question.text),
+				mode: shared.mode,
+				equityResearchModel: inUse(shared.equityResearchModel),
+				sharedBy: shared.sharedBy,
+				messages: [question, answer],
+				shownMessageId: answer.id
+			})
+		);
 		this.#changed(this.all[0]);
 	}
 
@@ -215,19 +203,8 @@ class Conversations {
 		void this.#waitForAnswer();
 	}
 
-	/** Brings this browser and Brook up to date with each other. */
 	sync(): Promise<void> {
-		return this.#write(async (signal) => {
-			try {
-				this.#keepOnlyThisUsers();
-				await this.#deleteFromBrook(signal);
-				this.#compareWith(await listConversations(await requireAccessToken(signal), signal));
-			} finally {
-				if (!signal.aborted) this.firstSyncDone = true;
-			}
-			void this.#loadActive().then(() => this.#waitForAnswer());
-			await this.#saveToBrook(signal);
-		});
+		return this.#sync.sync(() => void this.#loadActive().then(() => this.#waitForAnswer()));
 	}
 
 	async #ask(conversation: Conversation, parentId: string | null, prompt: string) {
@@ -286,7 +263,7 @@ class Conversations {
 					? ['incomplete', 'silent'].includes(error.failure.code)
 					: replyBegan);
 			reply.failure = controller.signal.aborted
-				? { code: stoppedByUser, message: 'Stopped' }
+				? { code: failureCodes.stopped, message: 'Stopped' }
 				: asFailure(error);
 		} finally {
 			this.#isAnswering = false;
@@ -312,7 +289,7 @@ class Conversations {
 				}
 			}
 		}
-		if (reply.failure?.code === 'unauthorized') await refresh();
+		if (reply.failure?.code === failureCodes.unauthorized) await refresh();
 	}
 
 	async #waitForAnswer() {
@@ -355,124 +332,11 @@ class Conversations {
 	#changed(conversation: Conversation) {
 		conversation.needsSaving = true;
 		this.#store();
-		void this.#write((signal) => this.#saveToBrook(signal));
+		this.#sync.save();
 	}
 
-	/** One at a time, so that a save and a delete reach Brook in the order they were made. */
-	#write(write: (signal: AbortSignal) => Promise<void>): Promise<void> {
-		const { signal } = this.#syncing;
-		this.#writes = this.#writes.then(async () => {
-			if (signal.aborted) return;
-			try {
-				this.syncProblem = '';
-				await write(signal);
-			} catch (error) {
-				this.#report(error, signal);
-			}
-		});
-		return this.#writes;
-	}
-
-	async #deleteFromBrook(signal: AbortSignal) {
-		for (const id of deletedIds()) {
-			await deleteConversation(id, await requireAccessToken(signal), signal);
-			storeDeletedIds(deletedIds().filter((other) => other !== id));
-		}
-	}
-
-	async #saveToBrook(signal: AbortSignal) {
-		for (const conversation of this.all.filter(readyToSave)) {
-			if (this.#tooLong.has(conversation.id)) continue;
-			try {
-				await this.#saveOne(conversation, signal);
-			} catch (error) {
-				conversation.needsSaving = true;
-				this.#report(error, signal, conversation);
-			}
-		}
-		if (!signal.aborted) this.#store();
-	}
-
-	async #saveOne(conversation: Conversation, signal: AbortSignal) {
-		for (let attempt = 1; ; attempt++) {
-			const token = await requireAccessToken(signal);
-			if (!readyToSave(conversation) || !this.all.includes(conversation)) return;
-			const sent = toSent(conversation);
-			conversation.needsSaving = false;
-			try {
-				conversation.version = await putConversation(sent, token, signal);
-				return;
-			} catch (error) {
-				conversation.needsSaving = true;
-				if (attempt === saveAttempts) throw error;
-				if (isFailure(error, 'conversation_outdated')) {
-					await this.#takeNewer(conversation, signal);
-				} else if (isFailure(error, 'conversation_not_found')) {
-					// Deleted elsewhere, but continued here: keep it, as a new one.
-					conversation.version = 0;
-				} else {
-					throw error;
-				}
-			}
-		}
-	}
-
-	async #takeNewer(conversation: Conversation, signal: AbortSignal) {
-		const newer = await getConversation(conversation.id, await requireAccessToken(signal), signal);
-		takeFromBrook(conversation, newer);
-	}
-
-	async #loadActive() {
-		const conversation = this.active;
-		if (!conversation?.needsLoading || this.#loading.has(conversation.id)) return;
-		const { signal } = this.#syncing;
-		this.#loading.add(conversation.id);
-		try {
-			const newer = await getConversation(
-				conversation.id,
-				await requireAccessToken(signal),
-				signal
-			);
-			const savedMeanwhile = newer.version < conversation.version;
-			if (!savedMeanwhile) takeFromBrook(conversation, newer);
-			this.#store();
-		} catch (error) {
-			this.#report(error, signal);
-		} finally {
-			this.#loading.delete(conversation.id);
-		}
-	}
-
-	#compareWith(summaries: ConversationSummary[]) {
-		const deleted = deletedIds();
-		const atBrook = summaries.filter(({ id }) => !deleted.includes(id));
-		const summaryOf = (id: string) => atBrook.find((summary) => summary.id === id);
-		const kept = this.all.filter(
-			(conversation) =>
-				summaryOf(conversation.id) ||
-				conversation.version === 0 ||
-				conversation.needsSaving ||
-				isPending(conversation)
-		);
-		for (const conversation of kept) {
-			const summary = summaryOf(conversation.id);
-			if (!summary || summary.version <= conversation.version) continue;
-			conversation.needsLoading = true;
-			conversation.title = summary.title;
-			conversation.updatedAt = Date.parse(summary.updatedAt);
-			if (!summary.sharedBy) conversation.sharedBy = undefined;
-		}
-		const newHere = atBrook.filter(
-			({ id }) => !kept.some((conversation) => conversation.id === id)
-		);
-		this.all = [...kept, ...newHere.map(notLoaded)];
-		if (!this.active) this.activeId = null;
-		this.#store();
-	}
-
-	#keepOnlyThisUsers() {
-		if (storedForAnotherUser(session.userId)) this.#clear();
-		storeOwner(session.userId);
+	#loadActive(): Promise<void> {
+		return this.#sync.load(this.active);
 	}
 
 	#clear() {
@@ -481,33 +345,21 @@ class Conversations {
 		forgetStored();
 	}
 
-	#report(error: unknown, signal: AbortSignal, conversation?: Conversation) {
-		if (signal.aborted) return;
-		if (conversation && isFailure(error, 'conversation_too_long')) {
-			this.#tooLong.add(conversation.id);
-			this.syncProblem = `“${conversation.title}” is too long to save. Start a new conversation`;
-		} else {
-			this.syncProblem = 'Could not sync your conversations. They are still in this browser';
-		}
-	}
-
 	#store() {
 		storeConversations($state.snapshot(this.all), this.activeId);
 	}
 
 	#create(prompt: string): Conversation {
-		this.all.unshift({
-			id: crypto.randomUUID(),
-			title: titleOf(prompt),
-			mode: this.newMode,
-			equityResearchModel: this.newEquityResearchModel,
-			messages: [],
-			shownMessageId: '',
-			updatedAt: Date.now(),
-			version: 0,
-			needsLoading: false,
-			needsSaving: true
-		});
+		this.all.unshift(
+			newConversation({
+				id: crypto.randomUUID(),
+				title: titleOf(prompt),
+				mode: this.newMode,
+				equityResearchModel: this.newEquityResearchModel,
+				messages: [],
+				shownMessageId: ''
+			})
+		);
 		this.activeId = this.all[0].id;
 		return this.all[0];
 	}
@@ -528,28 +380,12 @@ const inUse = (equityResearchModel: string | undefined) =>
 const unansweredIn = ({ messages, shownMessageId }: Conversation) =>
 	unansweredQuestion(messages, shownMessageId);
 
-const isPending = (conversation: Conversation) =>
-	conversation.messages.some((message) => message.pending);
-
-const readyToSave = (conversation: Conversation) =>
-	conversation.needsSaving && withoutPending(conversation).messages.length > 0;
-
-export function takeFromBrook(conversation: Conversation, newer: SentConversation) {
-	const changedHere = conversation.needsSaving || isPending(conversation);
-	if (changedHere) {
-		conversation.messages = mergeMessages(messagesIn(newer), conversation.messages);
-		const answered = unansweredIn(conversation);
-		if (answered) {
-			conversation.shownMessageId = newestEndAfter(conversation.messages, answered).id;
-		}
-		if (!newer.sharedBy) conversation.sharedBy = undefined;
-	} else {
-		conversation.messages = messagesIn(newer);
-		conversation.shownMessageId = newer.shownMessageId;
-		conversation.equityResearchModel = newer.equityResearchModel;
-		conversation.sharedBy = newer.sharedBy;
-		conversation.updatedAt = Date.parse(newer.updatedAt);
-	}
-	conversation.version = newer.version;
-	conversation.needsLoading = false;
-}
+const newConversation = (
+	started: Omit<Conversation, 'updatedAt' | 'version' | 'needsLoading' | 'needsSaving'>
+): Conversation => ({
+	...started,
+	updatedAt: Date.now(),
+	version: 0,
+	needsLoading: false,
+	needsSaving: true
+});

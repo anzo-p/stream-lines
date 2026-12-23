@@ -1,15 +1,15 @@
 import json
 import re
 from contextlib import closing
+from dataclasses import dataclass
 from logging import Logger
 from time import monotonic, sleep
-from typing import Any
+from typing import Any, TypeAlias
 from urllib.parse import urlparse
 
 from botocore.exceptions import BotoCoreError, ClientError
 
-from ..deadline import RequestStopped, require_time_remaining
-from ..invocation import Invocation
+from ..invocation import Invocation, RequestStopped
 
 QUERY_TIMEOUT = 30
 MAX_RESULT_BYTES = 30_000_000
@@ -25,6 +25,41 @@ class ResultTooLarge(Exception):
     """The full result is more than Python can get."""
 
 
+@dataclass(frozen=True)
+class QueryRows:
+    """The rows of a finished query that the model sees: at most the shown rows."""
+
+    query_id: str
+    columns: list[str]
+    rows: list[list[str | None]]
+    truncated: bool
+
+    def as_tool_output(self) -> dict[str, Any]:
+        return {
+            "columns": self.columns,
+            "rows": self.rows,
+            "truncated": self.truncated,
+            "query_id": self.query_id,
+        }
+
+
+@dataclass(frozen=True)
+class QueryFailure:
+    """A query with no rows to use: the error for the model, the summary for the user and the
+    code for the log."""
+
+    query_id: str
+    error: str
+    summary: str
+    code: str
+
+    def as_tool_output(self) -> dict[str, Any]:
+        return {"error": self.error, "query_id": self.query_id}
+
+
+QueryResult: TypeAlias = QueryRows | QueryFailure
+
+
 class Athena:
     def __init__(self, client: Any, *, s3: Any, workgroup: str, logger: Logger) -> None:
         self.client = client
@@ -35,15 +70,14 @@ class Athena:
     def execute(
         self,
         sql: str,
-        deadline: float,
         invocation: Invocation,
         *,
         database: str,
         catalog: str,
         max_shown_rows: int,
         max_shown_bytes: int,
-    ) -> dict[str, Any]:
-        require_time_remaining(deadline)
+    ) -> QueryResult:
+        invocation.require_to_go_on()
         invocation.submit_sql(sql)
         try:
             execution_id = self.client.start_query_execution(
@@ -57,7 +91,7 @@ class Athena:
             reason = error.response.get("Error", {}).get("Message", MALFORMED_QUERY)
             raise MalformedQuery(f"Athena cannot parse the SQL: {reason[:1000]}") from error
         invocation.record_query(execution_id)
-        poll_deadline = min(deadline, monotonic() + QUERY_TIMEOUT)
+        poll_deadline = min(invocation.deadline, monotonic() + QUERY_TIMEOUT)
         status: dict[str, Any] = {}
         execution: dict[str, Any] = {}
         try:
@@ -72,12 +106,12 @@ class Athena:
                     break
                 sleep(max(0, min(0.5, poll_deadline - monotonic())))
             else:
-                return {
-                    "error": "Athena query timed out.",
-                    "failure_summary": "The Athena query timed out.",
-                    "failure_code": "QUERY_TIMEOUT",
-                    "query_id": execution_id,
-                }
+                return QueryFailure(
+                    execution_id,
+                    error="Athena query timed out.",
+                    summary="The Athena query timed out.",
+                    code="QUERY_TIMEOUT",
+                )
         finally:
             invocation.record_query(
                 execution_id, execution.get("Statistics", {}).get("DataScannedInBytes")
@@ -93,7 +127,7 @@ class Athena:
                         type(error).__name__,
                     )
 
-        require_time_remaining(deadline)
+        invocation.require_to_go_on()
         if status["State"] != "SUCCEEDED":
             state = status["State"]
             reason = status.get("StateChangeReason", state)
@@ -106,21 +140,21 @@ class Athena:
             if "AmazonS3Exception" in reason and "AccessDenied" in reason:
                 summary = "Athena was denied access to the data in S3."
                 code = "S3_ACCESS_DENIED"
-            return {
-                "error": reason[:1000],
-                "failure_summary": summary,
-                "failure_code": code if re.fullmatch(r"[A-Z][A-Z0-9_]{1,63}", code) else state,
-                "query_id": execution_id,
-            }
+            return QueryFailure(
+                execution_id,
+                error=reason[:1000],
+                summary=summary,
+                code=code if re.fullmatch(r"[A-Z][A-Z0-9_]{1,63}", code) else state,
+            )
 
         # Two more than are shown: the column headings, and a row that tells whether there are more.
         results = self.client.get_query_results(
             QueryExecutionId=execution_id, MaxResults=max_shown_rows + 2
         )
-        require_time_remaining(deadline)
+        invocation.require_to_go_on()
         result_set = results["ResultSet"]
         columns = [column["Name"] for column in result_set["ResultSetMetadata"]["ColumnInfo"]]
-        rows = []
+        rows: list[list[str | None]] = []
         bytes_left = max_shown_bytes - len(json.dumps(columns))
         found = result_set["Rows"][1:]  # Athena's first row contains the column headings.
         truncated = len(found) > max_shown_rows
@@ -132,13 +166,13 @@ class Athena:
                 break
             rows.append(values)
         if truncated and not rows:
-            return {
-                "error": "Athena results could not fit in the tool response. Try a narrower query.",
-                "failure_summary": "The Athena result was too large to use.",
-                "failure_code": "RESULT_TOO_LARGE",
-                "query_id": execution_id,
-            }
-        return {"columns": columns, "rows": rows, "truncated": truncated, "query_id": execution_id}
+            return QueryFailure(
+                execution_id,
+                error="Athena results could not fit in the tool response. Try a narrower query.",
+                summary="The Athena result was too large to use.",
+                code="RESULT_TOO_LARGE",
+            )
+        return QueryRows(execution_id, columns, rows, truncated)
 
     def full_result(self, query_id: str, *, max_rows: int) -> str:
         """Every row of a finished query, as the CSV file that Athena wrote to S3."""

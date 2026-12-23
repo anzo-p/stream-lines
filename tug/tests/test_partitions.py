@@ -1,7 +1,6 @@
 import logging
 import unittest
 from datetime import date
-from time import monotonic
 from typing import cast
 from unittest.mock import Mock
 
@@ -15,6 +14,8 @@ from tug.model_context.catalog import load_catalog
 from tug.model_context.partitions import PartitionPeriod, Partitions
 from tug.model_context.sql.guard import read_only_sql
 from tug.model_context.sql.tables import AthenaTables
+from tug.prompt_screen import PromptScreen
+from tug.published_tables import PublishedTables
 from tug.workflow import EquityResearchWorkflow
 
 MONTHLY = Partitions(PartitionPeriod.parse("P1M"), date(2026, 6, 1), date(2026, 12, 1))
@@ -174,20 +175,19 @@ class PartitionTests(unittest.TestCase):
         guardrails.prompt_injection_score.return_value = 0
         workflow = EquityResearchWorkflow(
             athena=athena,
-            glue=glue,
             bedrock=bedrock,
-            guardrails=cast(Guardrails, guardrails),
-            guardrail_threshold=0.6,
+            prompt_screen=PromptScreen(cast(Guardrails, guardrails), 0.6),
+            published_tables=PublishedTables(glue, bars_catalog()),
             tables=AthenaTables(bars_catalog()),
             logger=logger,
         )
         invocation = Invocation()
         prompt = "How many bars were there?"
         outcome, result = workflow.answer(
-            prompt, monotonic() + 10, invocation, model=BedrockModel("fixture", temperature=0)
+            prompt, invocation, model=BedrockModel("fixture", temperature=0)
         )
         self.assertEqual(outcome, "answered")
-        self.assertEqual(result, {"answer": "40 bars", "query_ids": ["fixture-query"]})
+        self.assertEqual(result, "40 bars")
         guardrails.prompt_injection_score.assert_called_once_with(
             prompt, turns=(), beside_prompt=[]
         )

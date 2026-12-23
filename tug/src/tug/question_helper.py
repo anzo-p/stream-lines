@@ -1,19 +1,18 @@
 """Suggests better wordings of a draft question, in the terms of the data Tug has."""
 
 import json
-from collections.abc import Callable, Mapping
 from datetime import date, datetime, timezone
 from typing import Any
 
-from .aws.bedrock import Bedrock, BedrockModel, Conversation
+from .aws.bedrock import Bedrock, BedrockModel
 from .conversation import CONVERSATION, MAX_PROMPT_CHARS
-from .deadline import RequestStopped, require_time_remaining
 from .invocation import Invocation
 from .model_context.catalog import Catalog
 from .model_context.context import describe_measures, describe_tables
 from .model_context.data_description import describe_data
-from .model_context.partitions import Partitions
-from .workflow import THINKING
+from .model_turn import ask_model
+from .prompt_screen import PromptScreen
+from .published_tables import PublishedTables
 
 MAX_SUGGESTIONS: int = CONVERSATION["questionHelper"]["maxSuggestions"]
 BLOCKED = "I can't help with that draft. Write it as a question about the companies and their data."
@@ -60,54 +59,34 @@ class QuestionHelper:
         model: BedrockModel,
         catalog: Catalog,
         companies: list[str],
-        prompt_is_allowed: Callable[[str, float, Invocation], bool],
-        published_tables: Callable[[Invocation], Mapping[str, Partitions]],
+        prompt_screen: PromptScreen,
+        published_tables: PublishedTables,
     ) -> None:
         self.model = model
         self._bedrock = bedrock
         self._catalog = catalog
         self._companies = companies
-        self._prompt_is_allowed = prompt_is_allowed
+        self._prompt_screen = prompt_screen
         self._published_tables = published_tables
 
-    def suggest(
-        self, draft: str, deadline: float, invocation: Invocation
-    ) -> tuple[str, dict[str, Any] | None]:
+    def suggest(self, draft: str, invocation: Invocation) -> tuple[str, dict[str, Any] | None]:
         """The outcome, and the suggestions or None when the model's reply can not be read."""
-        if not self._prompt_is_allowed(draft, deadline, invocation):
+        if not self._prompt_screen.allows(draft, invocation):
             return "prompt_blocked", {"questions": [], "note": BLOCKED}
         instructions = question_helper_context(
-            describe_tables(self._catalog, self._published_tables(invocation)),
+            describe_tables(self._catalog, self._published_tables.partitions(invocation)),
             describe_measures(self._catalog),
             self._companies,
         )
         conversation = self._bedrock.start_conversation(draft, instructions, [], model=self.model)
-        analysis = self._next_turn(conversation, deadline, invocation, WORK_IT_OUT)
+        analysis = ask_model(conversation, invocation, WORK_IT_OUT).text
         conversation.ask_to_revise(analysis, WRITE_QUESTIONS)
-        reply = self._next_turn(conversation, deadline, invocation)
+        reply = ask_model(conversation, invocation).text
         suggestions = read_suggestions(reply)
         if suggestions is None:
             conversation.ask_to_revise(reply, ONLY_THE_JSON)
-            suggestions = read_suggestions(self._next_turn(conversation, deadline, invocation))
+            suggestions = read_suggestions(ask_model(conversation, invocation).text)
         return ("suggested", suggestions) if suggestions else ("unreadable_suggestions", None)
-
-    def _next_turn(
-        self,
-        conversation: Conversation,
-        deadline: float,
-        invocation: Invocation,
-        instruction: str | None = None,
-    ) -> str:
-        if invocation.stopped:
-            raise RequestStopped
-        require_time_remaining(deadline)
-        with invocation.measure("bedrock"):
-            turn = conversation.next_turn(
-                deadline, instruction=instruction, report_progress=invocation.report_progress
-            )
-        invocation.record_stop_reason(turn.stop_reason)
-        invocation.record_token_usage(turn.usage)
-        return THINKING.sub("", turn.text).strip()
 
 
 def question_helper_context(

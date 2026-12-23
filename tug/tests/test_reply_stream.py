@@ -12,11 +12,11 @@ from werkzeug.test import TestResponse
 from tug.aws.bedrock import BedrockModel, ModelUnavailable
 from tug.aws.guardrails import GuardrailUnavailable
 from tug.conversation import MAX_CHARS_WITH_PROMPT, MAX_MESSAGES_WITH_PROMPT, MAX_PROMPT_CHARS, Turn
-from tug.deadline import AnswerWorkers
 from tug.http.api import register_routes
 from tug.http.validation import MAX_BODY_BYTES
 from tug.invocation import Invocation
 from tug.model_context.publication import CatalogMismatch
+from tug.work import AnswerWorkers
 
 REPLY_STREAM = protocol_file("reply-stream.v1.schema.json")
 EQUITY_RESEARCH_AGENT_API = protocol_file("equity-research-agent-api.v1.json")
@@ -59,7 +59,6 @@ def invoke(answer: Callable[..., Any], payload: Any) -> TestResponse:
 
 def answer_like_the_examples(
     prompt: str,
-    deadline: float,
     invocation: Invocation,
     *,
     model: object,
@@ -67,13 +66,12 @@ def answer_like_the_examples(
     actor_id: object,
 ) -> Any:
     invocation.report_progress(PROGRESS[1]["message"])
-    return "answered", {"answer": DELTA[1]["text"], "query_ids": []}
+    return "answered", DELTA[1]["text"]
 
 
 def failing_with(failure: Exception) -> Callable[..., Any]:
     def answer(
         prompt: str,
-        deadline: float,
         invocation: Invocation,
         *,
         model: object,
@@ -121,9 +119,9 @@ class ReplyStreamTests(unittest.TestCase):
     def test_answers_with_the_turns_before_the_prompt_as_the_user(self) -> None:
         received = []
 
-        def answer(prompt: str, deadline: float, invocation: Invocation, **options: Any) -> Any:
+        def answer(prompt: str, invocation: Invocation, **options: Any) -> Any:
             received.append((options["turns"], options["actor_id"]))
-            return answer_like_the_examples(prompt, deadline, invocation, **options)
+            return answer_like_the_examples(prompt, invocation, **options)
 
         with self.assertLogs("tug.invocations", level="INFO") as logs:
             events = [reply_stream_events(post(answer, **asked)) for asked in (FOLLOW_UP, QUESTION)]

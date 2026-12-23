@@ -12,11 +12,11 @@ from flask import Flask
 from werkzeug.test import TestResponse
 
 from tug.aws.bedrock import BedrockModel, ModelBusy, ModelUnavailable
-from tug.deadline import AnswerWorkers, RequestStopped
 from tug.http.api import register_routes
-from tug.invocation import Invocation
+from tug.invocation import Invocation, RequestStopped
+from tug.work import AnswerWorkers
 
-REPLY = {"answer": "40 bars.", "query_ids": ["query-1"]}
+ANSWER = "40 bars."
 ANSWERED = [("delta", {"text": "40 bars."}), ("done", {})]
 TUG_API = "equity-research-agent-api.v1.json"
 (STOP,) = protocol_file(TUG_API)["components"]["schemas"]["AnswerStop"]["examples"]
@@ -40,7 +40,6 @@ class ProgressStreamTests(unittest.TestCase):
 
         def answer(
             prompt: str,
-            deadline: float,
             invocation: Invocation,
             *,
             model: object,
@@ -50,7 +49,7 @@ class ProgressStreamTests(unittest.TestCase):
             invocation.report_progress("Running query 1")
             if not update_received.wait(timeout=5):
                 raise AssertionError("The update was held back until the answer was ready.")
-            return "answered", REPLY
+            return "answered", ANSWER
 
         with self.assertLogs("tug.invocations", level="INFO") as logs:
             response = self.post(answer)
@@ -79,9 +78,7 @@ class ProgressStreamTests(unittest.TestCase):
             return app.test_client().get("/ping").get_json()["status"]
 
         self.assertEqual(status(), "Healthy")
-        running = workers.start(
-            lambda *_: release.wait(timeout=5), "Question", monotonic() + 5, Invocation()
-        )
+        running = workers.start(lambda *_: release.wait(timeout=5), "Question", Invocation())
         self.assertEqual(status(), "HealthyBusy")
         release.set()
         list(running.progress())
@@ -95,7 +92,6 @@ class ProgressStreamTests(unittest.TestCase):
 
             def answer(
                 prompt: str,
-                deadline: float,
                 invocation: Invocation,
                 *,
                 model: object,
@@ -118,7 +114,7 @@ class ProgressStreamTests(unittest.TestCase):
                 self.assertNotIn("secret detail", json.dumps(received))
 
     def test_a_busy_model_is_unavailable_to_the_caller_and_busy_in_the_log(self) -> None:
-        def answer(prompt: str, deadline: float, invocation: Invocation, **_: object) -> Any:
+        def answer(prompt: str, invocation: Invocation, **_: object) -> Any:
             raise ModelBusy("ThrottlingException: Too many tokens")
 
         with (
@@ -137,7 +133,6 @@ class ProgressStreamTests(unittest.TestCase):
 
         def answer(
             prompt: str,
-            deadline: float,
             invocation: Invocation,
             *,
             model: object,
@@ -150,7 +145,7 @@ class ProgressStreamTests(unittest.TestCase):
                 sleep(0.01)
             if invocation.stopped:
                 work_stopped.set()
-            return "answered", REPLY
+            return "answered", ANSWER
 
         with self.assertLogs("tug.invocations", level="INFO") as logs:
             response = self.post(answer)
@@ -161,14 +156,14 @@ class ProgressStreamTests(unittest.TestCase):
         self.assertEqual(json.loads(logs.records[0].getMessage())["outcome"], "client_disconnected")
 
     def test_a_stop_with_the_question_id_ends_its_answer_as_stopped(self) -> None:
-        def answer(prompt: str, deadline: float, invocation: Invocation, **_: object) -> Any:
+        def answer(prompt: str, invocation: Invocation, **_: object) -> Any:
             invocation.report_progress("Running query 1")
             started = monotonic()
             while monotonic() - started < 5 and not invocation.stopped:
                 sleep(0.01)
             if invocation.stopped:
                 raise RequestStopped
-            return "answered", REPLY
+            return "answered", ANSWER
 
         app = Flask("test-tug-stream")
         register_routes(
@@ -213,7 +208,6 @@ class ProgressStreamTests(unittest.TestCase):
 
         def answer(
             prompt: str,
-            deadline: float,
             invocation: Invocation,
             *,
             model: object,
@@ -224,10 +218,10 @@ class ProgressStreamTests(unittest.TestCase):
             release.wait(timeout=5)
             if invocation.stopped:
                 stopped_by_the_deadline.set()
-            return "answered", REPLY
+            return "answered", ANSWER
 
         with (
-            patch("tug.http.api.REQUEST_TIMEOUT", 0.2),
+            patch("tug.invocation.REQUEST_TIMEOUT", 0.2),
             self.assertLogs("tug.invocations", level="INFO") as logs,
         ):
             received = reply_stream_events(self.post(answer))

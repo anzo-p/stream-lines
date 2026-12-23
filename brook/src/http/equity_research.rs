@@ -170,25 +170,26 @@ mod tests {
         http::{HttpConnector, HttpConnectorFuture, SharedHttpConnector, http_client_fn},
         orchestrator::{HttpRequest, HttpResponse},
     };
-    use axum::{
-        body::Body,
-        http::{StatusCode, header},
-    };
+    use axum::http::Method;
     use serde_json::{Value, json};
-    use tower::ServiceExt;
 
     use crate::{
-        api_contract::{self, check_reply, check_tug_request, equity_research_agent_example},
-        auth::tests::{OTHER_USER_TOKEN, REFRESHED_TOKEN, TOKEN, fixed_key},
-        clients::{bedrock::LanguageModel, dynamodb::tests::DynamoDbFixture, tug::TugRuntime},
+        api_contract::{self, check_tug_request, equity_research_agent_example},
+        auth::tests::{OTHER_USER_TOKEN, REFRESHED_TOKEN, TOKEN},
+        clients::{dynamodb::tests::DynamoDbFixture, tug::TugRuntime},
         conversation::tests as conversation,
-        http::{ConversationAccess, router},
+        http::tests::Brook,
         reply_stream::tests::example,
     };
 
     use super::*;
 
-    /// An equity research reply as the protocol's examples show it.
+    const ASK: &str = "/v1/equity-research";
+    const PREFERENCES: &str = "/v1/equity-research/preferences";
+    const SUGGEST: &str = "/v1/equity-research/suggestions";
+    const STOP: &str = "/v1/equity-research/stop";
+    const MEMORY_ID: &str = "equity_research_preferences-a1B2c3D4e5";
+
     fn example_events() -> Vec<Value> {
         vec![
             example("progress", &["message"]),
@@ -207,91 +208,184 @@ mod tests {
             .collect()
     }
 
-    #[derive(Clone, Debug, Default)]
-    struct AgentCoreFixture(Arc<Mutex<Vec<String>>>);
+    #[derive(Clone, Debug)]
+    struct TugCall {
+        uri: String,
+        session: Option<String>,
+        body: Value,
+    }
 
-    impl HttpConnector for AgentCoreFixture {
+    #[derive(Clone, Debug, Default)]
+    struct TugFixture {
+        calls: Arc<Mutex<Vec<TugCall>>>,
+        starting: bool,
+        json_reply: Option<(u16, Value)>,
+        deletes_fail: bool,
+        endless: bool,
+    }
+
+    impl HttpConnector for TugFixture {
         fn call(&self, request: HttpRequest) -> HttpConnectorFuture {
-            let mut sessions = self.0.lock().unwrap();
-            sessions.push(
-                request
-                    .headers()
-                    .get("x-amzn-bedrock-agentcore-runtime-session-id")
-                    .expect("Brook supplies a session ID")
-                    .to_owned(),
-            );
-            let mut content_type = "application/json";
-            let mut response = if sessions.len() == 1 {
-                let mut conflict = HttpResponse::new(
-                    409.try_into().unwrap(),
-                    SdkBody::from(r#"{"message":"Session is starting"}"#),
-                );
-                conflict
-                    .headers_mut()
-                    .insert("x-amzn-errortype", "RetryableConflictException");
-                conflict
-            } else {
-                assert_eq!(
-                    request.headers().get("accept"),
-                    Some("text/event-stream"),
-                    "Brook always asks Tug to stream"
-                );
-                let prompt: Value = serde_json::from_slice(
-                    request.body().bytes().expect("Brook sends a JSON request"),
-                )
-                .unwrap();
-                check_tug_request(&prompt);
-                content_type = "text/event-stream; charset=utf-8";
-                let progress = "event: progress\ndata: {\"message\": \"Asking the model\"}\n\n";
-                let failure = |code: &str| {
-                    format!(
-                        "event: error\ndata: {{\"code\": \"{code}\", \"message\": \"detail\"}}\n\n"
-                    )
-                };
-                let body = match prompt["model"].as_str() {
-                    Some("sonnet") => server_sent(&example_events()),
-                    Some("chart") => {
-                        let mut events = example_events();
-                        events.insert(
-                            1,
-                            serde_json::json!({"event": "chart", "data": {"rows": []}}),
-                        );
-                        server_sent(&events)
-                    }
-                    Some("opus") => progress.to_owned() + &failure("model_unavailable"),
-                    Some("stopped") => progress.to_owned() + &failure("stopped"),
-                    Some("unknown") => failure("unsupported_model"),
-                    Some("broken") => failure("equity_research_failed"),
-                    Some(_) => progress.to_owned(),
-                    None => concat!(
-                        "event: delta\ndata: {\"text\": \"Fixture answer\"}\n\n",
-                        "event: done\ndata: {}\n\n",
-                    )
-                    .to_owned(),
-                };
-                HttpResponse::new(200.try_into().unwrap(), SdkBody::from(body))
+            let uri = request.uri().to_owned();
+            let body: Value =
+                serde_json::from_slice(request.body().bytes().expect("Brook sends JSON")).unwrap();
+            let session = request
+                .headers()
+                .get("x-amzn-bedrock-agentcore-runtime-session-id")
+                .map(str::to_owned);
+            let first = {
+                let mut calls = self.calls.lock().unwrap();
+                calls.push(TugCall {
+                    uri: uri.clone(),
+                    session: session.clone(),
+                    body: body.clone(),
+                });
+                calls.len() == 1
             };
-            response.headers_mut().insert("content-type", content_type);
+            let response = if uri.contains("/runtimes/") {
+                assert!(session.is_some(), "Brook supplies a session ID");
+                check_tug_request(&body);
+                if self.starting && first {
+                    let mut conflict = reply(
+                        409,
+                        "application/json",
+                        r#"{"message":"Session is starting"}"#.into(),
+                    );
+                    conflict
+                        .headers_mut()
+                        .insert("x-amzn-errortype", "RetryableConflictException");
+                    conflict
+                } else if request.headers().get("accept") == Some("application/json") {
+                    let (status, json_reply) =
+                        self.json_reply.clone().expect("Tug has a JSON reply");
+                    let mut response = reply(status, "application/json", json_reply.to_string());
+                    if status != 200 {
+                        response
+                            .headers_mut()
+                            .insert("x-amzn-errortype", "RuntimeClientError");
+                    }
+                    response
+                } else {
+                    assert_eq!(
+                        request.headers().get("accept"),
+                        Some("text/event-stream"),
+                        "Brook asks Tug to stream an answer"
+                    );
+                    reply(200, "text/event-stream; charset=utf-8", answer_to(&body))
+                }
+            } else {
+                assert!(uri.contains(&format!("/memories/{MEMORY_ID}/")), "{uri}");
+                reply(
+                    200,
+                    "application/json",
+                    self.memory_reply(&uri, &body).to_string(),
+                )
+            };
             HttpConnectorFuture::ready(Ok(response))
         }
     }
 
-    const MEMORY_ID: &str = "equity_research_preferences-a1B2c3D4e5";
-    const PREFERENCES: &str = "/v1/equity-research/preferences";
+    impl TugFixture {
+        fn replying(status: u16, json_reply: Value) -> Self {
+            Self {
+                json_reply: Some((status, json_reply)),
+                ..Default::default()
+            }
+        }
 
-    fn brook_with(
-        fixture: &(impl HttpConnector + Clone + 'static),
-        store: Option<ConversationStore>,
-    ) -> Router {
-        brook_serving(fixture, store, Some(MEMORY_ID.into()))
+        fn calls(&self) -> Vec<TugCall> {
+            self.calls.lock().unwrap().clone()
+        }
+
+        fn sent_to(&self, path_end: &str) -> Vec<Value> {
+            let calls = self.calls();
+            let to_path = calls
+                .into_iter()
+                .filter(|call| call.uri.ends_with(path_end));
+            to_path.map(|call| call.body).collect()
+        }
+
+        /// The session of each call to Tug.
+        fn sessions(&self) -> Vec<String> {
+            self.calls()
+                .into_iter()
+                .filter_map(|call| call.session)
+                .collect()
+        }
+
+        fn memory_reply(&self, uri: &str, sent: &Value) -> Value {
+            if uri.ends_with("/memoryRecords/batchDelete") {
+                let status = if self.deletes_fail {
+                    "FAILED"
+                } else {
+                    "SUCCEEDED"
+                };
+                let records: Vec<Value> = sent["records"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|record| json!({"memoryRecordId": record["memoryRecordId"], "status": status}))
+                    .collect();
+                let (succeeded, failed) = if self.deletes_fail {
+                    (json!([]), json!(records))
+                } else {
+                    (json!(records), json!([]))
+                };
+                return json!({"successfulRecords": succeeded, "failedRecords": failed});
+            }
+            let page = if sent.get("nextToken").is_some() {
+                "2"
+            } else {
+                "1"
+            };
+            let mut reply = json!({"memoryRecordSummaries": [{
+                "memoryRecordId": record_id(page),
+                "content": {"text": "Prefers answers as tables"},
+                "memoryStrategyId": "preferences-a1B2c3D4e5",
+                "namespaces": [sent["namespace"]],
+                "createdAt": 1_766_404_800,
+            }]});
+            if page == "1" || self.endless {
+                reply["nextToken"] = json!("page-2");
+            }
+            reply
+        }
     }
 
-    fn brook_serving(
-        fixture: &(impl HttpConnector + Clone + 'static),
-        store: Option<ConversationStore>,
-        preferences_memory_id: Option<String>,
-    ) -> Router {
-        let connector = fixture.clone();
+    fn reply(status: u16, content_type: &'static str, body: String) -> HttpResponse {
+        let mut response = HttpResponse::new(status.try_into().unwrap(), SdkBody::from(body));
+        response.headers_mut().insert("content-type", content_type);
+        response
+    }
+
+    fn record_id(page: &str) -> String {
+        format!("mem-{page}-{}", "a".repeat(34))
+    }
+
+    /// A failure for the models `opus`, `stopped`, `unknown` and `broken`, a progress update alone
+    /// for `cut-off`, and otherwise the protocol's example events.
+    fn answer_to(question: &Value) -> String {
+        let progress = "event: progress\ndata: {\"message\": \"Asking the model\"}\n\n";
+        let failure = |code: &str| {
+            format!("event: error\ndata: {{\"code\": \"{code}\", \"message\": \"detail\"}}\n\n")
+        };
+        match question["model"].as_str() {
+            Some("chart") => {
+                let mut events = example_events();
+                events.insert(1, json!({"event": "chart", "data": {"rows": []}}));
+                server_sent(&events)
+            }
+            Some("opus") => progress.to_owned() + &failure("model_unavailable"),
+            Some("stopped") => progress.to_owned() + &failure("stopped"),
+            Some("unknown") => failure("unsupported_model"),
+            Some("broken") => failure("equity_research_failed"),
+            Some("cut-off") => progress.to_owned(),
+            _ => server_sent(&example_events()),
+        }
+    }
+
+    fn agent(tug: &TugFixture, preferences_memory_id: Option<String>) -> EquityResearchAgent {
+        let connector = tug.clone();
         let client = aws_sdk_bedrockagentcore::Client::from_conf(
             Config::builder()
                 .behavior_version(BehaviorVersion::latest())
@@ -308,7 +402,7 @@ mod tests {
                 }))
                 .build(),
         );
-        let agent = EquityResearchAgent::new(
+        EquityResearchAgent::new(
             client,
             TugRuntime::Fixed(
                 "arn:aws:bedrock-agentcore:eu-north-1:123456789012:runtime/tug_test-a1b2c3d4e5"
@@ -316,126 +410,81 @@ mod tests {
             ),
             hmac::Key::new(hmac::HMAC_SHA256, &[1; 32]),
             preferences_memory_id,
-        );
-        let direct_connector = fixture.clone();
-        let language_model = LanguageModel::new(
-            aws_sdk_bedrockruntime::Client::from_conf(
-                aws_sdk_bedrockruntime::Config::builder()
-                    .behavior_version(BehaviorVersion::latest())
-                    .region(Region::new("eu-north-1"))
-                    .http_client(http_client_fn(move |_, _| {
-                        SharedHttpConnector::new(direct_connector.clone())
-                    }))
-                    .build(),
-            ),
-            "fixture-model".into(),
-        );
-        let access = ConversationAccess {
-            authorizer: fixed_key(),
-            token_header: header::AUTHORIZATION,
-        };
-        router(language_model, Some(agent), store, None, access)
+        )
+    }
+
+    fn brook(tug: &TugFixture, conversations: Option<ConversationStore>) -> Brook {
+        Brook::answering(agent(tug, Some(MEMORY_ID.into())), conversations)
+    }
+
+    async fn ask(brook: &Brook, token: &str, question: Value) -> (u16, String) {
+        brook
+            .call_for_text(token, Method::POST, ASK, question.to_string())
+            .await
+    }
+
+    async fn forget(brook: &Brook, token: &str) -> (u16, Value) {
+        brook.call(token, Method::DELETE, PREFERENCES, "").await
+    }
+
+    fn with_model(model: &str) -> Value {
+        json!({"prompt": "Test question", "model": model})
     }
 
     #[tokio::test]
     async fn reuses_tug_sessions_for_refreshed_tokens_and_isolates_users() {
-        let fixture = AgentCoreFixture::default();
-        let app = brook_with(&fixture, None);
-        let send = |token: Option<&str>, body: &'static str| {
-            let mut request = axum::http::Request::post("/v1/equity-research")
-                .header(header::CONTENT_TYPE, "application/json");
-            if let Some(token) = token {
-                request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
-            }
-            app.clone().oneshot(request.body(Body::from(body)).unwrap())
+        let tug = TugFixture {
+            starting: true,
+            ..Default::default()
         };
-        let prompt = r#"{"prompt":"Test question"}"#;
+        let brook = brook(&tug, None);
+        let question = json!({"prompt": "Test question"});
+        assert_eq!(brook.call_without_token(Method::POST, ASK).await.0, 401);
+        let chosen_session =
+            json!({"prompt": "Test question", "runtimeSessionId": "client-chosen"});
+        assert_eq!(ask(&brook, TOKEN, chosen_session).await.0, 422);
+        assert_eq!(ask(&brook, TOKEN, question.clone()).await.0, 200);
         assert_eq!(
-            send(None, prompt).await.unwrap().status(),
-            StatusCode::UNAUTHORIZED
+            ask(&brook, REFRESHED_TOKEN, with_model("sonnet")).await,
+            (200, server_sent(&example_events()))
         );
-        assert_eq!(
-            send(
-                Some(TOKEN),
-                r#"{"prompt":"Test question","runtimeSessionId":"client-chosen"}"#
-            )
-            .await
-            .unwrap()
-            .status(),
-            StatusCode::UNPROCESSABLE_ENTITY
-        );
-        assert_eq!(
-            send(Some(TOKEN), prompt).await.unwrap().status(),
-            StatusCode::OK
-        );
-        let response = send(
-            Some(REFRESHED_TOKEN),
-            r#"{"prompt":"Test question","model":"sonnet"}"#,
-        )
-        .await
-        .unwrap();
-        assert_eq!(text(response).await, server_sent(&example_events()));
-        assert_eq!(
-            send(Some(OTHER_USER_TOKEN), prompt).await.unwrap().status(),
-            StatusCode::OK
-        );
+        assert_eq!(ask(&brook, OTHER_USER_TOKEN, question).await.0, 200);
 
-        for (request, status, code) in [
-            (
-                r#"{"prompt":"Test question","model":"unknown"}"#,
-                StatusCode::OK,
-                "unsupported_model",
-            ),
-            (
-                r#"{"prompt":"Test question","model":"opus"}"#,
-                StatusCode::OK,
-                "model_unavailable",
-            ),
-            (
-                r#"{"prompt":"Test question","model":"global.openai.gpt-6.2-sol"}"#,
-                StatusCode::BAD_REQUEST,
-                "unsupported_model",
-            ),
+        for (model, status, code) in [
+            ("unknown", 200, "unsupported_model"),
+            ("opus", 200, "model_unavailable"),
+            ("global.openai.gpt-6.2-sol", 400, "unsupported_model"),
         ] {
-            let response = send(Some(TOKEN), request).await.unwrap();
-            assert_eq!(response.status(), status);
-            let reply = text_with_status(response).await;
+            let (replied, reply) = ask(&brook, TOKEN, with_model(model)).await;
+            assert_eq!(replied, status);
             assert!(reply.contains(&format!("\"code\":\"{code}\"")), "{reply}");
         }
 
         let streamed_examples = server_sent(&example_events());
         let asking_the_model = "event: progress\ndata: {\"message\":\"Asking the model\"}\n\n";
-        for (request, events) in [
+        for (model, events) in [
+            ("sonnet", streamed_examples.clone()),
             (
-                r#"{"prompt":"Test question","model":"sonnet"}"#,
-                streamed_examples.clone(),
-            ),
-            (
-                r#"{"prompt":"Test question","model":"opus"}"#,
+                "opus",
                 asking_the_model.to_owned()
                     + "event: error\ndata: {\"code\":\"model_unavailable\",\"message\":\"The selected model is unavailable. Choose another model\"}\n\n",
             ),
             (
-                r#"{"prompt":"Test question","model":"broken"}"#,
+                "broken",
                 "event: error\ndata: {\"code\":\"upstream_error\",\"message\":\"Could not invoke Tug\"}\n\n".to_owned(),
             ),
             (
-                r#"{"prompt":"Test question","model":"cut-off"}"#,
+                "cut-off",
                 asking_the_model.to_owned()
                     + "event: error\ndata: {\"code\":\"upstream_error\",\"message\":\"Tug response was interrupted\"}\n\n",
             ),
-            (
-                // Skips an event it does not know.
-                r#"{"prompt":"Test question","model":"chart"}"#,
-                streamed_examples.clone(),
-            ),
+            // Skips an event it does not know.
+            ("chart", streamed_examples.clone()),
         ] {
-            let response = send(Some(TOKEN), request).await.unwrap();
-            assert_eq!(response.status(), StatusCode::OK);
-            assert_eq!(text(response).await, events);
+            assert_eq!(ask(&brook, TOKEN, with_model(model)).await, (200, events));
         }
 
-        let sessions = fixture.0.lock().unwrap();
+        let sessions = tug.sessions();
         assert_eq!(sessions.len(), 11);
         assert_eq!(sessions[0].len(), 64);
         assert!(sessions[0].bytes().all(|byte| byte.is_ascii_hexdigit()));
@@ -454,51 +503,20 @@ mod tests {
         assert!(question.answer_ids.is_some());
     }
 
-    /// Tug as it answers a question with the example events, keeping what Brook sent it.
-    #[derive(Clone, Debug, Default)]
-    struct AnsweringTug(Arc<Mutex<Vec<Value>>>);
-
-    impl HttpConnector for AnsweringTug {
-        fn call(&self, request: HttpRequest) -> HttpConnectorFuture {
-            let sent: Value =
-                serde_json::from_slice(request.body().bytes().expect("Brook sends JSON")).unwrap();
-            check_tug_request(&sent);
-            self.0.lock().unwrap().push(sent);
-            let mut response = HttpResponse::new(
-                200.try_into().unwrap(),
-                SdkBody::from(server_sent(&example_events())),
-            );
-            response
-                .headers_mut()
-                .insert("content-type", "text/event-stream");
-            HttpConnectorFuture::ready(Ok(response))
-        }
-    }
-
-    impl AnsweringTug {
-        async fn ask(&self, question: Value) -> Response {
-            let request = axum::http::Request::post("/v1/equity-research")
-                .header(header::CONTENT_TYPE, "application/json")
-                .header(header::AUTHORIZATION, format!("Bearer {TOKEN}"))
-                .body(Body::from(question.to_string()))
-                .unwrap();
-            brook_with(self, None).oneshot(request).await.unwrap()
-        }
-    }
-
     #[tokio::test]
     async fn sends_tug_the_turns_before_the_prompt() {
-        let tug = AnsweringTug::default();
+        let tug = TugFixture::default();
+        let brook = brook(&tug, None);
         let follow_up = api_contract::schema("EquityResearchQuestion")["examples"][1].take();
         let first = json!({"prompt": "How did Apple do in November?", "turns": []});
         for question in [follow_up, first] {
             assert_eq!(
-                text(tug.ask(question).await).await,
-                server_sent(&example_events())
+                ask(&brook, TOKEN, question).await,
+                (200, server_sent(&example_events()))
             );
         }
 
-        let mut sent = tug.0.lock().unwrap().clone();
+        let mut sent = tug.sent_to("/invocations");
         let actor_ids: Vec<Value> = sent
             .iter_mut()
             .map(|question| question.as_object_mut().unwrap().remove("actorId").unwrap())
@@ -515,111 +533,14 @@ mod tests {
         );
     }
 
-    /// Tug with AgentCore Memory, which keeps two preferences of each user, one per page, or
-    /// pages without end. It keeps what Brook sent it.
-    #[derive(Clone, Debug, Default)]
-    struct TugWithMemory {
-        sent: Arc<Mutex<Vec<(String, Value)>>>,
-        deletes_fail: bool,
-        endless: bool,
-    }
-
-    impl HttpConnector for TugWithMemory {
-        fn call(&self, request: HttpRequest) -> HttpConnectorFuture {
-            let uri = request.uri().to_owned();
-            assert!(
-                uri.contains("/runtimes/") || uri.contains(&format!("/memories/{MEMORY_ID}/")),
-                "{uri}"
-            );
-            let sent: Value =
-                serde_json::from_slice(request.body().bytes().expect("Brook sends JSON")).unwrap();
-            self.sent.lock().unwrap().push((uri.clone(), sent.clone()));
-            let record_id = |page: &str| format!("mem-{page}-{}", "a".repeat(34));
-            let (content_type, body) = if uri.contains("/runtimes/") {
-                check_tug_request(&sent);
-                ("text/event-stream", server_sent(&example_events()))
-            } else if uri.ends_with("/memoryRecords/batchDelete") {
-                let records: Vec<Value> = sent["records"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|record| {
-                        json!({"memoryRecordId": record["memoryRecordId"], "status": if self.deletes_fail { "FAILED" } else { "SUCCEEDED" }})
-                    })
-                    .collect();
-                let (succeeded, failed) = if self.deletes_fail {
-                    (json!([]), json!(records))
-                } else {
-                    (json!(records), json!([]))
-                };
-                let reply = json!({"successfulRecords": succeeded, "failedRecords": failed});
-                ("application/json", reply.to_string())
-            } else {
-                let page = if sent.get("nextToken").is_some() {
-                    "2"
-                } else {
-                    "1"
-                };
-                let mut reply = json!({"memoryRecordSummaries": [{
-                    "memoryRecordId": record_id(page),
-                    "content": {"text": "Prefers answers as tables"},
-                    "memoryStrategyId": "preferences-a1B2c3D4e5",
-                    "namespaces": [sent["namespace"]],
-                    "createdAt": 1_766_404_800,
-                }]});
-                if page == "1" || self.endless {
-                    reply["nextToken"] = json!("page-2");
-                }
-                ("application/json", reply.to_string())
-            };
-            let mut response = HttpResponse::new(200.try_into().unwrap(), SdkBody::from(body));
-            response.headers_mut().insert("content-type", content_type);
-            HttpConnectorFuture::ready(Ok(response))
-        }
-    }
-
-    impl TugWithMemory {
-        async fn forget(&self, brook: Router, token: &str) -> (StatusCode, String) {
-            let request = axum::http::Request::delete(PREFERENCES)
-                .header(header::AUTHORIZATION, format!("Bearer {token}"))
-                .body(Body::empty())
-                .unwrap();
-            let response = brook.oneshot(request).await.unwrap();
-            let status = response.status();
-            let body = axum::body::to_bytes(response.into_body(), 1 << 20)
-                .await
-                .unwrap();
-            let body = String::from_utf8(body.to_vec()).unwrap();
-            check_reply("DELETE", PREFERENCES, status.as_u16(), &body);
-            (status, body)
-        }
-
-        fn sent_to(&self, path_end: &str) -> Vec<Value> {
-            let sent = self.sent.lock().unwrap();
-            let to_path = sent.iter().filter(|(uri, _)| uri.ends_with(path_end));
-            to_path.map(|(_, body)| body.clone()).collect()
-        }
-    }
-
     #[tokio::test]
     async fn forgets_the_preferences_that_tug_keeps_of_the_user_and_no_others() {
-        let tug = TugWithMemory::default();
-        let brook = brook_with(&tug, None);
-        let ask = axum::http::Request::post("/v1/equity-research")
-            .header(header::CONTENT_TYPE, "application/json")
-            .header(header::AUTHORIZATION, format!("Bearer {TOKEN}"))
-            .body(Body::from(r#"{"prompt":"Test question"}"#))
-            .unwrap();
-        text(brook.clone().oneshot(ask).await.unwrap()).await;
+        let tug = TugFixture::default();
+        let brook = brook(&tug, None);
+        ask(&brook, TOKEN, json!({"prompt": "Test question"})).await;
 
-        assert_eq!(
-            tug.forget(brook.clone(), TOKEN).await,
-            (StatusCode::NO_CONTENT, String::new())
-        );
-        assert_eq!(
-            tug.forget(brook, OTHER_USER_TOKEN).await.0,
-            StatusCode::NO_CONTENT
-        );
+        assert_eq!(forget(&brook, TOKEN).await, (204, Value::Null));
+        assert_eq!(forget(&brook, OTHER_USER_TOKEN).await.0, 204);
 
         let (asked, listed, deleted) = (
             tug.sent_to("/invocations"),
@@ -638,7 +559,8 @@ mod tests {
                 json!({"namespace": namespace, "maxResults": 100, "nextToken": "page-2"}),
             ]
         );
-        let records = |page: &str| json!({"memoryRecordId": format!("mem-{page}-{}", "a".repeat(34)), "namespace": namespace});
+        let records =
+            |page: &str| json!({"memoryRecordId": record_id(page), "namespace": namespace});
         assert_eq!(deleted[0], json!({"records": [records("1"), records("2")]}));
         assert_ne!(
             listed[2]["namespace"],
@@ -650,47 +572,36 @@ mod tests {
 
     #[tokio::test]
     async fn says_when_it_could_not_forget() {
-        let failing = TugWithMemory {
+        let failing = TugFixture {
             deletes_fail: true,
             ..Default::default()
         };
-        let endless = TugWithMemory {
+        let endless = TugFixture {
             endless: true,
             ..Default::default()
         };
-        let without_memory = TugWithMemory::default();
-        for (tug, brook, status, code) in [
+        let without_memory = TugFixture::default();
+        for (brook, status, code) in [
+            (brook(&failing, None), 502, "upstream_error"),
+            (brook(&endless, None), 502, "upstream_error"),
             (
-                &failing,
-                brook_with(&failing, None),
-                StatusCode::BAD_GATEWAY,
-                "upstream_error",
-            ),
-            (
-                &endless,
-                brook_with(&endless, None),
-                StatusCode::BAD_GATEWAY,
-                "upstream_error",
-            ),
-            (
-                &without_memory,
-                brook_serving(&without_memory, None, None),
-                StatusCode::SERVICE_UNAVAILABLE,
+                Brook::answering(agent(&without_memory, None), None),
+                503,
                 "preferences_not_configured",
             ),
         ] {
-            let (replied, body) = tug.forget(brook, TOKEN).await;
-            let failure: Value = serde_json::from_str(&body).unwrap();
+            let (replied, failure) = forget(&brook, TOKEN).await;
             assert_eq!((replied, failure["code"].as_str()), (status, Some(code)));
         }
-        assert!(without_memory.sent.lock().unwrap().is_empty());
+        assert!(without_memory.calls().is_empty());
         let deleted = endless.sent_to("/batchDelete");
         assert!(!deleted.is_empty(), "it deletes what it could list");
     }
 
     #[tokio::test]
     async fn refuses_turns_that_it_can_not_send_tug() {
-        let tug = AnsweringTug::default();
+        let tug = TugFixture::default();
+        let brook = brook(&tug, None);
         let limits = &CONVERSATION_SETTINGS.equity_research_limits;
         let prompt = "Test question";
         let question = json!({"role": "user", "content": "q"});
@@ -739,91 +650,19 @@ mod tests {
                 Some("invalid_request"),
             ),
         ] {
-            let response = tug
-                .ask(json!({"prompt": prompt, "turns": turns.clone()}))
-                .await;
-            assert_eq!(response.status().as_u16(), status, "{turns}");
-            let reply = text_with_status(response).await;
+            let (replied, reply) = ask(
+                &brook,
+                TOKEN,
+                json!({"prompt": prompt, "turns": turns.clone()}),
+            )
+            .await;
+            assert_eq!(replied, status, "{turns}");
             if let Some(code) = code {
                 let failure: Value = serde_json::from_str(&reply).unwrap();
                 assert_eq!(failure["code"], code, "{turns}");
             }
         }
-        assert_eq!(tug.0.lock().unwrap().len(), 2, "only what fits reaches Tug");
-    }
-
-    #[derive(Clone, Debug)]
-    struct TugReplyingJson {
-        status: u16,
-        reply: Value,
-        sent: Arc<Mutex<Vec<Value>>>,
-        sessions: Arc<Mutex<Vec<String>>>,
-    }
-
-    impl HttpConnector for TugReplyingJson {
-        fn call(&self, request: HttpRequest) -> HttpConnectorFuture {
-            assert_eq!(request.headers().get("accept"), Some("application/json"));
-            let sent: Value =
-                serde_json::from_slice(request.body().bytes().expect("Brook sends JSON")).unwrap();
-            check_tug_request(&sent);
-            self.sent.lock().unwrap().push(sent);
-            self.sessions.lock().unwrap().push(
-                request
-                    .headers()
-                    .get("x-amzn-bedrock-agentcore-runtime-session-id")
-                    .expect("Brook supplies a session ID")
-                    .to_owned(),
-            );
-            let mut response = HttpResponse::new(
-                self.status.try_into().unwrap(),
-                SdkBody::from(self.reply.to_string()),
-            );
-            response
-                .headers_mut()
-                .insert("content-type", "application/json");
-            if self.status != 200 {
-                response
-                    .headers_mut()
-                    .insert("x-amzn-errortype", "RuntimeClientError");
-            }
-            HttpConnectorFuture::ready(Ok(response))
-        }
-    }
-
-    impl TugReplyingJson {
-        fn replying(status: u16, reply: Value) -> Self {
-            Self {
-                status,
-                reply,
-                sent: Arc::default(),
-                sessions: Arc::default(),
-            }
-        }
-
-        async fn suggest(&self, draft: Value) -> (StatusCode, Value) {
-            self.post("/v1/equity-research/suggestions", draft).await
-        }
-
-        async fn stop(&self, stop: Value) -> (StatusCode, Value) {
-            self.post("/v1/equity-research/stop", stop).await
-        }
-
-        /// Brook's reply, checked against the conversations API. Null when it has no body.
-        async fn post(&self, path: &str, body: Value) -> (StatusCode, Value) {
-            let request = axum::http::Request::post(path)
-                .header(header::CONTENT_TYPE, "application/json")
-                .header(header::AUTHORIZATION, format!("Bearer {TOKEN}"))
-                .body(Body::from(body.to_string()))
-                .unwrap();
-            let response = brook_with(self, None).oneshot(request).await.unwrap();
-            let status = response.status();
-            let body = axum::body::to_bytes(response.into_body(), 1 << 20)
-                .await
-                .unwrap();
-            let body = String::from_utf8(body.to_vec()).unwrap();
-            check_reply("POST", path, status.as_u16(), &body);
-            (status, serde_json::from_str(&body).unwrap_or(Value::Null))
-        }
+        assert_eq!(tug.calls().len(), 2, "only what fits reaches Tug");
     }
 
     #[tokio::test]
@@ -831,106 +670,93 @@ mod tests {
         let draft = equity_research_agent_example("QuestionDraft", 0);
         for index in [0, 1] {
             let suggestions = equity_research_agent_example("QuestionSuggestions", index);
-            let tug = TugReplyingJson::replying(200, suggestions.clone());
+            let tug = TugFixture::replying(200, suggestions.clone());
             assert_eq!(
-                tug.suggest(draft.clone()).await,
-                (StatusCode::OK, suggestions)
+                brook(&tug, None).post(TOKEN, SUGGEST, &draft).await,
+                (200, suggestions)
             );
-            assert_eq!(*tug.sent.lock().unwrap(), vec![draft.clone()]);
+            assert_eq!(tug.sent_to("/invocations"), vec![draft.clone()]);
         }
     }
 
     #[tokio::test]
     async fn refuses_a_draft_that_it_can_not_send_tug() {
         let suggestions = equity_research_agent_example("QuestionSuggestions", 0);
-        let tug = TugReplyingJson::replying(200, suggestions);
+        let tug = TugFixture::replying(200, suggestions);
+        let brook = brook(&tug, None);
         let too_long = "x".repeat(CONVERSATION_SETTINGS.max_prompt_chars + 1);
         for (draft, status, code) in [
-            (
-                json!({"draft": " "}),
-                StatusCode::BAD_REQUEST,
-                "invalid_prompt",
-            ),
-            (
-                json!({"draft": too_long}),
-                StatusCode::BAD_REQUEST,
-                "invalid_prompt",
-            ),
+            (json!({"draft": " "}), 400, "invalid_prompt"),
+            (json!({"draft": too_long}), 400, "invalid_prompt"),
             (
                 json!({"draft": "Apple?", "model": "nova"}),
-                StatusCode::UNPROCESSABLE_ENTITY,
+                422,
                 "invalid_request",
             ),
         ] {
-            let (replied, failure) = tug.suggest(draft).await;
+            let (replied, failure) = brook.post(TOKEN, SUGGEST, &draft).await;
             assert_eq!((replied, failure["code"].as_str()), (status, Some(code)));
         }
-        assert!(tug.sent.lock().unwrap().is_empty());
+        assert!(tug.calls().is_empty());
     }
 
     #[tokio::test]
     async fn a_failure_of_tug_is_an_upstream_error() {
         let unavailable = json!({"code": "model_unavailable", "message": "detail"});
         for (tug, code) in [
+            (TugFixture::replying(424, unavailable), "upstream_error"),
             (
-                TugReplyingJson::replying(424, unavailable),
-                "upstream_error",
-            ),
-            (
-                TugReplyingJson::replying(200, json!({"questions": "Apple?"})),
+                TugFixture::replying(200, json!({"questions": "Apple?"})),
                 "upstream_invalid",
             ),
         ] {
-            let (replied, failure) = tug.suggest(json!({"draft": "Apple?"})).await;
-            assert_eq!(
-                (replied, failure["code"].as_str()),
-                (StatusCode::BAD_GATEWAY, Some(code))
-            );
+            let draft = json!({"draft": "Apple?"});
+            let (replied, failure) = brook(&tug, None).post(TOKEN, SUGGEST, &draft).await;
+            assert_eq!((replied, failure["code"].as_str()), (502, Some(code)));
         }
     }
 
     #[tokio::test]
     async fn sends_the_stop_to_the_session_where_the_users_answers_run() {
-        let answers = AgentCoreFixture::default();
-        let question = axum::http::Request::post("/v1/equity-research")
-            .header(header::CONTENT_TYPE, "application/json")
-            .header(header::AUTHORIZATION, format!("Bearer {TOKEN}"))
-            .body(Body::from(r#"{"prompt":"Test question"}"#))
-            .unwrap();
-        let answered = brook_with(&answers, None).oneshot(question).await.unwrap();
-        assert_eq!(answered.status(), StatusCode::OK);
-        let tug =
-            TugReplyingJson::replying(200, equity_research_agent_example("AnswerStopResult", 0));
-
-        let replied = tug.stop(api_contract::example("AnswerStop")).await;
-
-        assert_eq!(replied, (StatusCode::NO_CONTENT, Value::Null));
+        let tug = TugFixture::replying(200, equity_research_agent_example("AnswerStopResult", 0));
+        let brook = brook(&tug, None);
         assert_eq!(
-            *tug.sent.lock().unwrap(),
-            vec![equity_research_agent_example("AnswerStop", 0)]
+            ask(&brook, TOKEN, json!({"prompt": "Test question"}))
+                .await
+                .0,
+            200
         );
+
+        let replied = brook
+            .post(TOKEN, STOP, &api_contract::example("AnswerStop"))
+            .await;
+
+        assert_eq!(replied, (204, Value::Null));
         assert_eq!(
-            *tug.sessions.lock().unwrap(),
-            vec![answers.0.lock().unwrap()[0].clone()]
+            tug.sent_to("/invocations")[1..],
+            [equity_research_agent_example("AnswerStop", 0)]
         );
+        let sessions = tug.sessions();
+        assert_eq!(sessions[1], sessions[0]);
     }
 
     #[tokio::test]
     async fn refuses_a_stop_without_a_question_id() {
-        let tug = TugReplyingJson::replying(200, json!({"stopped": true}));
+        let tug = TugFixture::replying(200, json!({"stopped": true}));
+        let brook = brook(&tug, None);
         let question_id = api_contract::example("AnswerStop")["questionId"].clone();
         for stop in [
             json!({}),
             json!({"questionId": "question-1"}),
             json!({"questionId": question_id, "prompt": "Apple?"}),
         ] {
-            let (replied, failure) = tug.stop(stop).await;
+            let (replied, failure) = brook.post(TOKEN, STOP, &stop).await;
             assert_eq!(
                 (replied, failure["code"].as_str()),
-                (StatusCode::UNPROCESSABLE_ENTITY, Some("invalid_request"))
+                (422, Some("invalid_request"))
             );
         }
-        assert!(tug.sent.lock().unwrap().is_empty());
+        assert!(tug.calls().is_empty());
     }
 
     #[tokio::test]
@@ -938,64 +764,14 @@ mod tests {
         let stop = api_contract::example("AnswerStop");
         let refused = json!({"code": "invalid_prompt", "message": "detail"});
         for (tug, code) in [
-            (TugReplyingJson::replying(400, refused), "upstream_error"),
+            (TugFixture::replying(400, refused), "upstream_error"),
             (
-                TugReplyingJson::replying(200, json!({"stopped": "yes"})),
+                TugFixture::replying(200, json!({"stopped": "yes"})),
                 "upstream_invalid",
             ),
         ] {
-            let (replied, failure) = tug.stop(stop.clone()).await;
-            assert_eq!(
-                (replied, failure["code"].as_str()),
-                (StatusCode::BAD_GATEWAY, Some(code))
-            );
-        }
-    }
-
-    struct SavingBrook(Router);
-
-    impl SavingBrook {
-        async fn with_saved_question() -> Self {
-            let store = DynamoDbFixture::default().store();
-            let brook = Self(brook_with(&AgentCoreFixture::default(), Some(store)));
-            let mut conversation = conversation::example();
-            conversation["version"] = json!(0);
-            let messages = conversation["messages"].as_array_mut().unwrap();
-            messages.pop();
-            conversation["shownMessageId"] = messages.last().unwrap()["id"].clone();
-            let saved = brook
-                .call(TOKEN, "PUT", &saved_at(), &conversation)
-                .await
-                .status();
-            assert_eq!(saved, StatusCode::OK);
-            brook
-        }
-
-        async fn call(&self, token: &str, method: &str, path: &str, body: &Value) -> Response {
-            let request = axum::http::Request::builder()
-                .method(method)
-                .uri(path)
-                .header(header::CONTENT_TYPE, "application/json")
-                .header(header::AUTHORIZATION, format!("Bearer {token}"))
-                .body(Body::from(body.to_string()))
-                .unwrap();
-            self.0.clone().oneshot(request).await.unwrap()
-        }
-
-        async fn ask(&self, token: &str, model: &str) -> Response {
-            let body =
-                json!({"prompt": "Test question", "model": model, "answerIds": answer_ids()});
-            let response = self.call(token, "POST", "/v1/equity-research", &body).await;
-            assert_eq!(response.status(), StatusCode::OK);
-            response
-        }
-
-        async fn conversation(&self) -> Value {
-            let response = self.call(TOKEN, "GET", &saved_at(), &Value::Null).await;
-            let body = axum::body::to_bytes(response.into_body(), 1 << 20)
-                .await
-                .unwrap();
-            serde_json::from_slice(&body).unwrap()
+            let (replied, failure) = brook(&tug, None).post(TOKEN, STOP, &stop).await;
+            assert_eq!((replied, failure["code"].as_str()), (502, Some(code)));
         }
     }
 
@@ -1008,30 +784,45 @@ mod tests {
         format!("/v1/conversations/{id}")
     }
 
-    /// The body of a successful answer, checked against the conversations API.
-    async fn text(response: Response) -> String {
-        assert_eq!(response.status(), StatusCode::OK);
-        text_with_status(response).await
+    async fn brook_with_saved_question() -> Brook {
+        let brook = brook(
+            &TugFixture::default(),
+            Some(DynamoDbFixture::default().store()),
+        );
+        let mut conversation = conversation::example();
+        conversation["version"] = json!(0);
+        let messages = conversation["messages"].as_array_mut().unwrap();
+        messages.pop();
+        conversation["shownMessageId"] = messages.last().unwrap()["id"].clone();
+        assert_eq!(brook.put(TOKEN, &conversation).await.0, 200);
+        brook
     }
 
-    async fn text_with_status(response: Response) -> String {
-        let status = response.status().as_u16();
-        let body = axum::body::to_bytes(response.into_body(), 1 << 20)
-            .await
-            .unwrap();
-        let body = String::from_utf8(body.to_vec()).unwrap();
-        check_reply("POST", "/v1/equity-research", status, &body);
-        body
+    fn saving(model: &str) -> String {
+        json!({"prompt": "Test question", "model": model, "answerIds": answer_ids()}).to_string()
+    }
+
+    /// The answer, streamed in full.
+    async fn answer(brook: &Brook, token: &str, model: &str) -> String {
+        let (status, reply) = brook
+            .call_for_text(token, Method::POST, ASK, saving(model))
+            .await;
+        assert_eq!(status, 200);
+        reply
+    }
+
+    async fn saved(brook: &Brook) -> Value {
+        brook.get(TOKEN, &saved_at()).await.1
     }
 
     #[tokio::test]
     async fn saves_the_answer_before_it_says_done() {
-        let brook = SavingBrook::with_saved_question().await;
+        let brook = brook_with_saved_question().await;
 
-        let reply = text(brook.ask(TOKEN, "sonnet").await).await;
+        let reply = answer(&brook, TOKEN, "sonnet").await;
 
         assert!(reply.contains("\"conversationVersion\":2"), "{reply}");
-        let saved = brook.conversation().await;
+        let saved = saved(&brook).await;
         assert_eq!(saved["version"], 2);
         assert_eq!(saved["shownMessageId"], answer_ids()["answerId"]);
         let mut answer = saved["messages"][3].clone();
@@ -1051,12 +842,14 @@ mod tests {
 
     #[tokio::test]
     async fn saves_the_answer_when_the_caller_leaves() {
-        let brook = SavingBrook::with_saved_question().await;
+        let brook = brook_with_saved_question().await;
 
-        drop(brook.ask(TOKEN, "sonnet").await);
+        let response = brook.send(TOKEN, Method::POST, ASK, saving("sonnet")).await;
+        assert_eq!(response.status().as_u16(), 200);
+        drop(response);
 
         tokio::time::timeout(std::time::Duration::from_secs(5), async {
-            while brook.conversation().await["version"] != 2 {
+            while saved(&brook).await["version"] != 2 {
                 tokio::time::sleep(std::time::Duration::from_millis(10)).await;
             }
         })
@@ -1066,39 +859,36 @@ mod tests {
 
     #[tokio::test]
     async fn saves_why_an_answer_failed() {
-        let brook = SavingBrook::with_saved_question().await;
+        let brook = brook_with_saved_question().await;
 
-        text(brook.ask(TOKEN, "opus").await).await;
+        answer(&brook, TOKEN, "opus").await;
 
-        let saved = brook.conversation().await;
+        let saved = saved(&brook).await;
         assert_eq!(saved["messages"][3]["failure"]["code"], "model_unavailable");
     }
 
     #[tokio::test]
     async fn saves_an_answer_that_tug_stopped_as_stopped_by_the_user() {
-        let brook = SavingBrook::with_saved_question().await;
+        let brook = brook_with_saved_question().await;
 
-        let reply = text(brook.ask(TOKEN, "stopped").await).await;
+        let reply = answer(&brook, TOKEN, "stopped").await;
 
         let stopped = json!({"code": "stopped", "message": "Stopped"});
         assert!(
             reply.ends_with(&format!("event: error\ndata: {stopped}\n\n")),
             "{reply}"
         );
-        assert_eq!(
-            brook.conversation().await["messages"][3]["failure"],
-            stopped
-        );
+        assert_eq!(saved(&brook).await["messages"][3]["failure"], stopped);
     }
 
     #[tokio::test]
     async fn never_saves_an_answer_to_another_users_conversation() {
-        let brook = SavingBrook::with_saved_question().await;
+        let brook = brook_with_saved_question().await;
 
-        let reply = text(brook.ask(OTHER_USER_TOKEN, "sonnet").await).await;
+        let reply = answer(&brook, OTHER_USER_TOKEN, "sonnet").await;
 
         assert!(reply.contains("event: done"), "{reply}");
         assert!(!reply.contains("conversationVersion"), "{reply}");
-        assert_eq!(brook.conversation().await["version"], 1);
+        assert_eq!(saved(&brook).await["version"], 1);
     }
 }

@@ -73,6 +73,7 @@ pub(crate) mod tests {
     use axum::{
         body::Body,
         http::{Method, Request, header},
+        response::Response,
     };
     use serde_json::Value;
     use tower::ServiceExt;
@@ -86,7 +87,6 @@ pub(crate) mod tests {
 
     use super::{guards::tests::language_model, shared_answers::tests::sharing, *};
 
-    /// Brook as Bridge calls it. It fails if a reply is not one that the conversations API describes.
     pub(crate) struct Brook(Router);
 
     impl Brook {
@@ -98,26 +98,42 @@ pub(crate) mod tests {
             conversations: Option<ConversationStore>,
             sharing: Option<Sharing>,
         ) -> Self {
+            Self::of(None, conversations, sharing)
+        }
+
+        pub(crate) fn answering(
+            agent: EquityResearchAgent,
+            conversations: Option<ConversationStore>,
+        ) -> Self {
+            Self::of(Some(agent), conversations, None)
+        }
+
+        fn of(
+            agent: Option<EquityResearchAgent>,
+            conversations: Option<ConversationStore>,
+            sharing: Option<Sharing>,
+        ) -> Self {
             let access = ConversationAccess {
                 authorizer: fixed_key(),
                 token_header: header::AUTHORIZATION,
             };
             Self(router(
                 language_model(),
-                None,
+                agent,
                 conversations,
                 sharing,
                 access,
             ))
         }
 
-        pub(crate) async fn call(
+        /// Brook's reply, unread and unchecked.
+        pub(crate) async fn send(
             &self,
             token: &str,
             method: Method,
             path: &str,
             body: impl Into<Body>,
-        ) -> (u16, Value) {
+        ) -> Response {
             let request = Request::builder()
                 .method(&method)
                 .uri(path)
@@ -125,7 +141,31 @@ pub(crate) mod tests {
                 .header(header::CONTENT_TYPE, "application/json")
                 .body(body.into())
                 .unwrap();
-            self.reply(method, path, request).await
+            self.0.clone().oneshot(request).await.unwrap()
+        }
+
+        /// Brook's reply as text, such as a stream of events.
+        pub(crate) async fn call_for_text(
+            &self,
+            token: &str,
+            method: Method,
+            path: &str,
+            body: impl Into<Body>,
+        ) -> (u16, String) {
+            let response = self.send(token, method.clone(), path, body).await;
+            checked(method, path, response).await
+        }
+
+        /// Brook's reply as JSON. Null when it has none.
+        pub(crate) async fn call(
+            &self,
+            token: &str,
+            method: Method,
+            path: &str,
+            body: impl Into<Body>,
+        ) -> (u16, Value) {
+            let (status, body) = self.call_for_text(token, method, path, body).await;
+            (status, serde_json::from_str(&body).unwrap_or(Value::Null))
         }
 
         pub(crate) async fn call_without_token(&self, method: Method, path: &str) -> (u16, Value) {
@@ -134,18 +174,9 @@ pub(crate) mod tests {
                 .uri(path)
                 .body(Body::empty())
                 .unwrap();
-            self.reply(method, path, request).await
-        }
-
-        async fn reply(&self, method: Method, path: &str, request: Request<Body>) -> (u16, Value) {
             let response = self.0.clone().oneshot(request).await.unwrap();
-            let status = response.status().as_u16();
-            let body = axum::body::to_bytes(response.into_body(), 1 << 20)
-                .await
-                .unwrap();
-            let body = std::str::from_utf8(&body).unwrap();
-            check_reply(method.as_str(), path, status, body);
-            (status, serde_json::from_str(body).unwrap_or(Value::Null))
+            let (status, body) = checked(method, path, response).await;
+            (status, serde_json::from_str(&body).unwrap_or(Value::Null))
         }
 
         pub(crate) async fn get(&self, token: &str, path: &str) -> (u16, Value) {
@@ -157,6 +188,21 @@ pub(crate) mod tests {
             self.call(token, Method::PUT, &address(conversation), body)
                 .await
         }
+
+        pub(crate) async fn post(&self, token: &str, path: &str, body: &Value) -> (u16, Value) {
+            self.call(token, Method::POST, path, body.to_string()).await
+        }
+    }
+
+    /// The reply's status and body, checked against the conversations API.
+    async fn checked(method: Method, path: &str, response: Response) -> (u16, String) {
+        let status = response.status().as_u16();
+        let body = axum::body::to_bytes(response.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        let body = String::from_utf8(body.to_vec()).unwrap();
+        check_reply(method.as_str(), path, status, &body);
+        (status, body)
     }
 
     pub(crate) fn address(conversation: &Value) -> String {
