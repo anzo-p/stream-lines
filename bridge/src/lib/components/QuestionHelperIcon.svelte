@@ -11,8 +11,7 @@
 	let { ready, working, pulseEveryMs = 5000, sweepMs = 1400 }: Props = $props();
 
 	const id = $props.id();
-	// Red, green and blue, so that each use can add its own opacity.
-	const gold = '229 184 11';
+	// Red, green and blue, so that each use can add its own opacity. The gold is the theme's --gold.
 	const dollarGreen = '47 154 60';
 	// From where the band rests left of the icon to where it rests right of it, both out of sight.
 	const sweepLength = 50;
@@ -22,12 +21,17 @@
 	let band: SVGRectElement;
 	let shine: Animation[] = [];
 
-	const glow = (strength: number) => ({
-		filter: `drop-shadow(0 0 ${4 * strength}px rgb(${gold} / ${0.9 * strength}))`
-	});
-	const halo = `radial-gradient(circle, rgb(${gold} / calc(0.2 * var(--shine))) 0%, rgb(${dollarGreen} / calc(0.09 * var(--shine))) 45%, transparent 60%)`;
-	/** The theme's --shine, read when an animation starts. */
-	const shineOfTheme = () => Number(getComputedStyle(breathing).getPropertyValue('--shine')) || 1;
+	const halo = `radial-gradient(circle, rgb(var(--gold) / calc(0.2 * var(--shine))) 0%, rgb(${dollarGreen} / calc(0.09 * var(--shine))) 45%, transparent 60%)`;
+
+	/** A glow in the theme's gold, as strong as its --shine. Read when an animation starts. */
+	function themedGlow() {
+		const theme = getComputedStyle(breathing);
+		const gold = theme.getPropertyValue('--gold').trim();
+		const shine = Number(theme.getPropertyValue('--shine')) || 1;
+		return (strength: number) => ({
+			filter: `drop-shadow(0 0 ${4 * strength * shine}px rgb(${gold} / ${0.9 * strength * shine}))`
+		});
+	}
 
 	/** The band's sweep and the glow, at once and then again every pulseEveryMs. */
 	function startShine() {
@@ -41,7 +45,7 @@
 		}
 		for (const animation of shine) animation.cancel();
 		const timing = { duration: pulseEveryMs, iterations: Infinity };
-		const brightest = shineOfTheme();
+		const glow = themedGlow();
 		shine = [
 			band.animate(
 				[
@@ -54,7 +58,7 @@
 			icon.animate(
 				[
 					{ ...glow(0), offset: 0, easing: 'ease-out' },
-					{ ...glow(brightest), offset: share * 0.4, easing: 'ease-in-out' },
+					{ ...glow(1), offset: share * 0.4, easing: 'ease-in-out' },
 					{ ...glow(0), offset: share },
 					{ ...glow(0), offset: 1 }
 				],
@@ -77,7 +81,8 @@
 
 	$effect(() => {
 		if (!working || prefersReducedMotion.current) return;
-		const breath = breathing.animate([glow(0), glow(shineOfTheme()), glow(0)], {
+		const glow = themedGlow();
+		const breath = breathing.animate([glow(0), glow(1), glow(0)], {
 			duration: 1600,
 			easing: 'ease-in-out',
 			iterations: Infinity
@@ -86,10 +91,10 @@
 	});
 </script>
 
-<!-- Shines brighter on the light theme's paper. -->
+<!-- On the light theme's paper, a deeper gold that shines brighter. -->
 <span
 	bind:this={breathing}
-	class="relative grid place-items-center [--shine:1] not-dark:[--shine:1.4]"
+	class="relative grid place-items-center [--gold:229_184_11] [--shine:1] not-dark:[--gold:196_132_0] not-dark:[--shine:1.8]"
 >
 	<!-- The halo: on while Tug works on the suggestions. -->
 	<span
@@ -107,7 +112,7 @@
 	>
 		<defs>
 			<linearGradient id="{id}-colors" x1="4" y1="4" x2="20" y2="20" gradientUnits="userSpaceOnUse">
-				<stop offset="0.15" stop-color="rgb({gold})" />
+				<stop offset="0.15" style:stop-color="rgb(var(--gold))" />
 				<stop offset="0.85" stop-color="rgb({dollarGreen})" />
 			</linearGradient>
 			<linearGradient id="{id}-soft-edges">

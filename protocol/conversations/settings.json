@@ -40,7 +40,7 @@
     }
   },
   "questionHelper": {
-    "model": "nova",
+    "model": "ergo",
     "maxSuggestions": 3,
     "minDraftWords": 4,
     "description": "Tug suggests better wordings of a draft question with this model, one of equityResearchModels in use. Bridge offers it once the draft has minDraftWords."
