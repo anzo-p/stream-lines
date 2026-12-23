@@ -3,6 +3,7 @@ import conversationsApi from '../../../../protocol/conversations/conversations-a
 import {
 	askEquityResearchAgent,
 	askLanguageModel,
+	stopEquityResearchAnswer,
 	type Turn,
 	type ReplyUpdate,
 	type AnswerIds
@@ -30,7 +31,10 @@ vi.mock('../brook/client.ts', async (original) => ({
 	askLanguageModel: vi.fn((turns: Turn[]) => [
 		{ kind: 'text', text: `answer to ${turns.at(-1)?.content}` }
 	]),
-	askEquityResearchAgent: vi.fn((prompt: string) => [{ kind: 'text', text: `answer to ${prompt}` }])
+	askEquityResearchAgent: vi.fn((prompt: string) => [
+		{ kind: 'text', text: `answer to ${prompt}` }
+	]),
+	stopEquityResearchAnswer: vi.fn(() => Promise.resolve())
 }));
 
 const brook = vi.hoisted(() => ({
@@ -196,20 +200,24 @@ function brookAnswers({ conversationId, questionId, answerId }: AnswerIds): numb
 	return ++saved.version;
 }
 
-/** The next answer waits for what the test does with it. */
-function heldAnswer() {
+function heldAnswer(mode: Conversation['mode'] = 'language-model') {
 	let answerIds: AnswerIds | undefined;
 	let go: (then: 'finish' | 'lose connection') => void;
 	const decided = new Promise<'finish' | 'lose connection'>((resolve) => (go = resolve));
-	vi.mocked(askLanguageModel).mockImplementationOnce(
-		async function* (_turns, to): AsyncGenerator<ReplyUpdate> {
-			answerIds = to;
-			yield { kind: 'text', text: 'answer' };
-			if ((await decided) === 'lose connection') throw new TypeError('network error');
-			yield { kind: 'text', text: ' by Brook' };
-			yield { kind: 'saved', conversationVersion: brookAnswers(to) };
-		}
-	);
+	async function* answer(to: AnswerIds): AsyncGenerator<ReplyUpdate> {
+		answerIds = to;
+		yield { kind: 'text', text: 'answer' };
+		if ((await decided) === 'lose connection') throw new TypeError('network error');
+		yield { kind: 'text', text: ' by Brook' };
+		yield { kind: 'saved', conversationVersion: brookAnswers(to) };
+	}
+	if (mode === 'language-model') {
+		vi.mocked(askLanguageModel).mockImplementationOnce((_turns, to) => answer(to));
+	} else {
+		vi.mocked(askEquityResearchAgent).mockImplementationOnce((_prompt, _turns, _model, to) =>
+			answer(to)
+		);
+	}
 	return {
 		asked: () => vi.waitFor(() => expect(kept.get(answerIds!.conversationId)?.version).toBe(1)),
 		answerIds: () => answerIds!,
@@ -321,6 +329,35 @@ describe('answers that Brook saves', () => {
 
 			await vi.waitFor(() => expect(kept.get(id)?.messages.at(-1)?.failure?.code).toBe(code));
 			expect(again.conversations.busy).toBe(false);
+		}
+		expect(stopEquityResearchAnswer).not.toHaveBeenCalled();
+	});
+
+	it('has Tug stop working on the answer that the user stops, also one that Brook was to save', async () => {
+		for (const whileWaiting of [false, true]) {
+			vi.mocked(stopEquityResearchAnswer).mockClear();
+			const a = browser();
+			const first = await a.open();
+			first.conversations.newMode = 'equity-research';
+			const held = heldAnswer('equity-research');
+			void first.conversations.send('How did Apple do in November?');
+			await held.asked();
+
+			if (whileWaiting) {
+				const again = await a.open();
+				await again.sync();
+				again.conversations.open(held.answerIds().conversationId);
+				await vi.waitFor(() => expect(again.conversations.waiting).toBe(true));
+				again.conversations.stop();
+			} else {
+				first.conversations.stop();
+			}
+
+			await vi.waitFor(() =>
+				expect(vi.mocked(stopEquityResearchAnswer).mock.calls.map(([id]) => id)).toEqual([
+					held.answerIds().questionId
+				])
+			);
 		}
 	});
 });

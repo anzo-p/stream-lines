@@ -1,4 +1,5 @@
 import re
+from typing import TypeGuard
 
 from ..conversation import MAX_CHARS_WITH_PROMPT, MAX_MESSAGES_WITH_PROMPT, MAX_PROMPT_CHARS, Turn
 
@@ -18,8 +19,10 @@ INVALID_TURNS = (
     f"{MAX_MESSAGES_WITH_PROMPT} messages and {MAX_CHARS_WITH_PROMPT:,} characters."
 )
 INVALID_ACTOR_ID = "Send the actor ID as 64 lowercase hexadecimal digits, or leave it out."
+INVALID_QUESTION_ID = "Send the question ID as a UUID."
 ROLES_IN_TURN = ("user", "assistant")
 ACTOR_ID = re.compile(r"[0-9a-f]{64}")
+UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
 
 
 def read_text(payload: object, name: str, *, beside: frozenset[str] = frozenset()) -> str | None:
@@ -34,6 +37,10 @@ def read_text(payload: object, name: str, *, beside: frozenset[str] = frozenset(
 
 def is_actor_id(actor_id: object) -> bool:
     return isinstance(actor_id, str) and ACTOR_ID.fullmatch(actor_id) is not None
+
+
+def is_uuid(value: object) -> TypeGuard[str]:
+    return isinstance(value, str) and UUID.fullmatch(value) is not None
 
 
 def read_turns(turns: object, prompt: str) -> list[Turn] | None:

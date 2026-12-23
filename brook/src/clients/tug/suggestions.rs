@@ -1,7 +1,7 @@
 use aws_sdk_bedrockagentcore::primitives::ByteStream;
 use serde::{Deserialize, Serialize};
 
-use super::TugError;
+use super::{TugError, read_json_reply};
 use crate::config::CONVERSATION_SETTINGS;
 
 const MAX_SUGGESTIONS_BYTES: usize = 64 * 1024;
@@ -16,19 +16,13 @@ pub(crate) struct QuestionSuggestions {
 }
 
 impl QuestionSuggestions {
-    pub(super) async fn read(mut body: ByteStream) -> Result<Self, TugError> {
-        let mut reply = Vec::new();
-        while let Some(chunk) = body.next().await {
-            let chunk = chunk.map_err(|_| TugError::Interrupted)?;
-            if chunk.len() > MAX_SUGGESTIONS_BYTES.saturating_sub(reply.len()) {
-                return Err(TugError::ReplyTooLarge);
-            }
-            reply.extend_from_slice(&chunk);
+    pub(super) async fn read(body: ByteStream) -> Result<Self, TugError> {
+        let suggestions: Self = read_json_reply(body, MAX_SUGGESTIONS_BYTES).await?;
+        if suggestions.is_valid() {
+            Ok(suggestions)
+        } else {
+            Err(TugError::InvalidReply)
         }
-        serde_json::from_slice::<Self>(&reply)
-            .ok()
-            .filter(Self::is_valid)
-            .ok_or(TugError::InvalidReply)
     }
 
     fn is_valid(&self) -> bool {

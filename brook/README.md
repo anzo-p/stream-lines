@@ -55,6 +55,7 @@ curl -N http://127.0.0.1:8080/v1/equity-research \
 | `/v1/language-model` | `messages`, each with `role` and `content` | `delta` events, then `done` or `error` |
 | `/v1/equity-research` | `prompt`, optional `model` such as `nova` | `progress` and `delta` events, then `done` or `error` |
 | `/v1/equity-research/suggestions` | `draft` | Not a stream: JSON with up to three better wordings, and a note on what the data can't answer |
+| `/v1/equity-research/stop` | `questionId` | Not a stream: 204. Tug stops its work on the answer at its next step |
 
 The equity research agent notes each user's preferences from their questions, and uses them in later answers. `DELETE /v1/equity-research/preferences` forgets them, when `BROOK_PREFERENCES_MEMORY_ID` names the AgentCore memory that keeps them.
 

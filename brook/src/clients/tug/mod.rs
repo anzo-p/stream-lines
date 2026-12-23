@@ -8,12 +8,15 @@ use std::{sync::Arc, time::Duration};
 
 use aws_lc_rs::hmac;
 use aws_sdk_bedrockagentcore::{
-    Client, error::ProvideErrorMetadata, operation::invoke_agent_runtime::InvokeAgentRuntimeOutput,
-    primitives::Blob,
+    Client,
+    error::ProvideErrorMetadata,
+    operation::invoke_agent_runtime::InvokeAgentRuntimeOutput,
+    primitives::{Blob, ByteStream},
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::time::{Instant, sleep, timeout_at};
 use tracing::{info, warn};
+use uuid::Uuid;
 
 use crate::{auth::AuthenticatedUser, config::CONVERSATION_SETTINGS, conversation::Turn};
 
@@ -26,6 +29,8 @@ use self::user_ids::{actor_id, session_id};
 const EVENT_STREAM: &str = "text/event-stream";
 const JSON: &str = "application/json";
 const SESSION_START_RETRY_DELAYS_MS: [u64; 6] = [100, 200, 400, 800, 1600, 3200];
+const STOP_PATIENCE: Duration = Duration::from_secs(10);
+const MAX_STOP_REPLY_BYTES: usize = 1024;
 
 #[derive(Clone)]
 pub struct EquityResearchAgent {
@@ -57,6 +62,7 @@ impl EquityResearchAgent {
         prompt: &str,
         turns: &[Turn],
         model: Option<&str>,
+        question_id: Option<Uuid>,
     ) -> Result<TugReplyStream, TugError> {
         let started = Instant::now();
         let deadline = started + CONVERSATION_SETTINGS.tug_patience();
@@ -66,6 +72,7 @@ impl EquityResearchAgent {
             model,
             turns,
             actor_id: &actor_id,
+            question_id,
         };
         let output = timeout_at(deadline, self.invoke_runtime(user, &prompt, EVENT_STREAM))
             .await
@@ -100,6 +107,30 @@ impl EquityResearchAgent {
             "Tug suggested questions"
         );
         Ok(suggestions)
+    }
+
+    pub(crate) async fn stop(
+        &self,
+        user: &AuthenticatedUser,
+        question_id: Uuid,
+    ) -> Result<(), TugError> {
+        let started = Instant::now();
+        let result: TugStopResult = timeout_at(started + STOP_PATIENCE, async {
+            let output = self
+                .invoke_runtime(user, &TugStop { stop: question_id }, JSON)
+                .await?;
+            read_json_reply(output.response, MAX_STOP_REPLY_BYTES).await
+        })
+        .await
+        .unwrap_or(Err(TugError::Timeout))
+        .inspect_err(|error| log_failure(&user.subject, started, None, error))?;
+        info!(
+            user = user.subject.as_str(),
+            elapsed_ms = started.elapsed().as_millis(),
+            was_in_progress = result.stopped,
+            "Tug was told to stop an answer"
+        );
+        Ok(())
     }
 
     async fn invoke_runtime(
@@ -159,6 +190,21 @@ impl EquityResearchAgent {
     }
 }
 
+async fn read_json_reply<T: DeserializeOwned>(
+    mut body: ByteStream,
+    max_bytes: usize,
+) -> Result<T, TugError> {
+    let mut reply = Vec::new();
+    while let Some(chunk) = body.next().await {
+        let chunk = chunk.map_err(|_| TugError::Interrupted)?;
+        if chunk.len() > max_bytes.saturating_sub(reply.len()) {
+            return Err(TugError::ReplyTooLarge);
+        }
+        reply.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice(&reply).map_err(|_| TugError::InvalidReply)
+}
+
 fn log_failure(user: &str, started: Instant, response_headers_ms: Option<u128>, error: &TugError) {
     warn!(
         user,
@@ -176,6 +222,7 @@ pub(crate) enum TugError {
     UnsupportedModel,
     ModelUnavailable,
     Throttled,
+    Stopped,
     InvocationFailed(String),
     Interrupted,
     ReplyTooLarge,
@@ -191,6 +238,7 @@ impl TugError {
             Self::UnsupportedModel => "unsupported_model",
             Self::ModelUnavailable => "model_unavailable",
             Self::Throttled => "throttled",
+            Self::Stopped => "stopped",
             Self::InvocationFailed(code) => code,
             Self::Interrupted => "interrupted",
             Self::ReplyTooLarge => "reply_too_large",
@@ -213,6 +261,19 @@ struct TugPrompt<'a> {
     turns: &'a [Turn],
     #[serde(rename = "actorId")]
     actor_id: &'a str,
+    #[serde(rename = "questionId", skip_serializing_if = "Option::is_none")]
+    question_id: Option<Uuid>,
+}
+
+#[derive(Serialize)]
+struct TugStop {
+    stop: Uuid,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TugStopResult {
+    stopped: bool,
 }
 
 #[cfg(test)]
@@ -323,7 +384,7 @@ mod tests {
         );
         let user = user("user-1");
 
-        let Ok(mut stream) = agent.start(&user, "Test question", &[], None).await else {
+        let Ok(mut stream) = agent.start(&user, "Test question", &[], None, None).await else {
             panic!("the new Tug should answer");
         };
         let Ok(ReplyStreamEvent::Delta(delta)) = stream.next_event().await else {

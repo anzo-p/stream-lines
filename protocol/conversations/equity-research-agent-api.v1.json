@@ -8,7 +8,7 @@
   "paths": {
     "/invocations": {
       "post": {
-        "summary": "Ask Tug, the equity research agent, or have it suggest better wordings of a draft",
+        "summary": "Ask Tug, the equity research agent, have it suggest better wordings of a draft, or stop an answer",
         "requestBody": {
           "required": true,
           "content": {
@@ -16,7 +16,8 @@
               "schema": {
                 "oneOf": [
                   { "$ref": "#/components/schemas/Question" },
-                  { "$ref": "#/components/schemas/QuestionDraft" }
+                  { "$ref": "#/components/schemas/QuestionDraft" },
+                  { "$ref": "#/components/schemas/AnswerStop" }
                 ]
               }
             }
@@ -24,14 +25,21 @@
         },
         "responses": {
           "200": {
-            "description": "To a question: the answer, as server-sent events, where a failure after this point is an `error` event. To a draft: the suggestions.",
+            "description": "To a question: the answer, as server-sent events, where a failure after this point is an `error` event. A stopped answer ends with the error `stopped`. To a draft: the suggestions. To a stop: whether the answer was in progress.",
             "content": {
               "text/event-stream": { "schema": { "$ref": "./reply-stream.v1.schema.json" } },
-              "application/json": { "schema": { "$ref": "#/components/schemas/QuestionSuggestions" } }
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    { "$ref": "#/components/schemas/QuestionSuggestions" },
+                    { "$ref": "#/components/schemas/AnswerStopResult" }
+                  ]
+                }
+              }
             }
           },
           "400": {
-            "description": "`invalid_prompt`: Tug could not read the prompt, its turns, its actor ID or the draft, so it did not start.",
+            "description": "`invalid_prompt`: Tug could not read the prompt, its turns, its actor ID, its question ID, the draft or the stop, so it did not start.",
             "content": {
               "application/json": { "schema": { "$ref": "./reply-stream.v1.schema.json#/$defs/error" } }
             }
@@ -70,6 +78,11 @@
             "type": "string",
             "pattern": "^[0-9a-f]{64}$",
             "description": "The user, as an ID that only Brook can make. Tug uses the user's preferences under it, as `preferences` in settings.json tells, and keeps the question and the answer there for AgentCore to note more. Left out, Tug neither uses nor keeps any."
+          },
+          "questionId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The question's ID, so that a stop in the same session can reach the work on its answer. Left out, the answer can not be stopped."
           }
         },
         "required": ["prompt"],
@@ -80,6 +93,7 @@
             "prompt": "And in October?",
             "model": "nova",
             "actorId": "9f2c4e81b7d05a63c1e8f4a29b6d03e7a5c8f1b4e2d79a06c3b5e8f1a4d7c2b9",
+            "questionId": "5e8f3ca2-7b4d-4a16-9c39-e2a0f8b71e55",
             "turns": [
               { "role": "user", "content": "How did Apple do in November?" },
               { "role": "assistant", "content": "Apple (AAPL) closed November at $239.58, up 4.12% from $230.10." }
@@ -100,6 +114,28 @@
         "required": ["draft"],
         "additionalProperties": false,
         "examples": [{ "draft": "how is apple doing lately" }]
+      },
+      "AnswerStop": {
+        "description": "Stops the work on the answer to a question, when it is in progress in the same session. The work ends at its next step.",
+        "type": "object",
+        "properties": {
+          "stop": { "$ref": "#/components/schemas/Question/properties/questionId" }
+        },
+        "required": ["stop"],
+        "additionalProperties": false,
+        "examples": [{ "stop": "3c6f1a80-5b2d-4e94-8a17-d0f9e6b5c333" }]
+      },
+      "AnswerStopResult": {
+        "type": "object",
+        "properties": {
+          "stopped": {
+            "type": "boolean",
+            "description": "Whether an answer to the question was in progress. False when it had ended, or never started in this session."
+          }
+        },
+        "required": ["stopped"],
+        "additionalProperties": false,
+        "examples": [{ "stopped": true }]
       },
       "QuestionSuggestions": {
         "description": "Wordings of a draft that Tug can answer from its data.",

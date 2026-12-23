@@ -1,7 +1,7 @@
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from queue import Empty, SimpleQueue
-from threading import BoundedSemaphore
+from threading import BoundedSemaphore, Lock
 from time import monotonic
 from typing import Any, Generic, TypeVar
 
@@ -52,6 +52,33 @@ class RunningAnswer(Generic[_Result]):
     def result(self) -> _Result:
         require_time_remaining(self._deadline)
         return self._future.result()
+
+
+class StoppableAnswers:
+    """The answers in progress, by the ID of the question that each answers, for a stop to reach."""
+
+    def __init__(self) -> None:
+        self._lock = Lock()
+        self._by_id: dict[str, Invocation] = {}
+
+    def add(self, question_id: str | None, invocation: Invocation) -> None:
+        if question_id is not None:
+            with self._lock:
+                self._by_id[question_id] = invocation
+
+    def discard(self, question_id: str | None, invocation: Invocation) -> None:
+        with self._lock:
+            if question_id is not None and self._by_id.get(question_id) is invocation:
+                del self._by_id[question_id]
+
+    def stop(self, question_id: str) -> bool:
+        """Whether an answer to the question was in progress. Its work stops at its next step."""
+        with self._lock:
+            invocation = self._by_id.get(question_id)
+        if invocation is None:
+            return False
+        invocation.stop()
+        return True
 
 
 class AnswerWorkers:

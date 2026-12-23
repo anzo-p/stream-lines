@@ -36,7 +36,6 @@ impl TugReplyStream {
         }
     }
 
-    /// Stop after done or an error: either one ends the reply.
     pub(crate) async fn next_event(&mut self) -> Result<ReplyStreamEvent, TugError> {
         let result = timeout_at(self.deadline, self.read_event())
             .await
@@ -49,6 +48,11 @@ impl TugReplyStream {
                 "Tug invocation completed"
             ),
             Ok(_) => {}
+            Err(TugError::Stopped) => info!(
+                user = self.user.as_str(),
+                elapsed_ms = self.started.elapsed().as_millis(),
+                "Tug stopped the answer"
+            ),
             Err(error) => log_failure(
                 &self.user,
                 self.started,
@@ -109,6 +113,7 @@ fn reported(failure: Failure) -> TugError {
     match failure.code.as_ref() {
         "unsupported_model" => TugError::UnsupportedModel,
         "model_unavailable" => TugError::ModelUnavailable,
+        "stopped" => TugError::Stopped,
         code => {
             warn!(
                 code,

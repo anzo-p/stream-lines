@@ -72,6 +72,26 @@
         }
       }
     },
+    "/v1/equity-research/stop": {
+      "post": {
+        "summary": "Stop the equity research agent's work on the answer to a question",
+        "description": "The agent stops at its next step, and Brook saves the answer with the failure `stopped`. An answer that has ended is left as it is.",
+        "parameters": [{ "$ref": "#/components/parameters/BodyHash" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/AnswerStop" }
+            }
+          }
+        },
+        "responses": {
+          "204": { "description": "Told to stop, or there was nothing to stop." },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "default": { "$ref": "#/components/responses/Refused" }
+        }
+      }
+    },
     "/v1/equity-research/preferences": {
       "delete": {
         "summary": "Forget my preferences",
@@ -575,6 +595,15 @@
             }
           }
         ]
+      },
+      "AnswerStop": {
+        "type": "object",
+        "properties": {
+          "questionId": { "$ref": "#/components/schemas/AnswerIds/properties/questionId" }
+        },
+        "required": ["questionId"],
+        "additionalProperties": false,
+        "examples": [{ "questionId": "3c6f1a80-5b2d-4e94-8a17-d0f9e6b5c333" }]
       },
       "AnswerIds": {
         "description": "Identifies the answer to a question, before there is one. When a question carries these IDs, Brook saves the answer under them once it has all of it, even if Bridge has left. Bridge saves the question itself. Brook adds nothing to a question that already has an answer, or one with the failure `stopped`.",
