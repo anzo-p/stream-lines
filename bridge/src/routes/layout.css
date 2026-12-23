@@ -65,10 +65,10 @@
 	--color-zinc-400: #ab9170;
 	--color-zinc-500: #87694c;
 	--color-zinc-600: #6d523a;
-	--color-zinc-700: #58402c;
-	--color-zinc-800: #473120;
-	--color-zinc-900: #3b2618;
-	--color-zinc-950: #2b1a10;
+	--color-zinc-700: #634b36;
+	--color-zinc-800: #523b2a;
+	--color-zinc-900: #463022;
+	--color-zinc-950: #352419;
 
 	/* The typography styles carry fixed grays of their own. These are prose-zinc's shades. */
 	& .prose {
