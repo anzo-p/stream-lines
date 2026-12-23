@@ -4,7 +4,6 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from random import uniform
-from time import sleep
 from typing import Any
 
 from botocore.exceptions import ClientError
@@ -186,7 +185,7 @@ class Conversation:
                 if wait >= invocation.seconds_left():
                     raise
                 invocation.report_progress(f"The model is busy. Trying again in {wait:.0f} s")
-                sleep(wait)
+                invocation.pause(wait)
 
     def _wait_for_turn(self, invocation: Invocation) -> None:
         wait = self._pacer.reserve() if self._pacer else 0
@@ -195,7 +194,7 @@ class Conversation:
         if wait >= 1:
             invocation.report_progress(f"Pausing {wait:.0f} s before asking the model")
         if wait:
-            sleep(wait)
+            invocation.pause(wait)
 
     def ask_to_revise(self, answer: str, instruction: str) -> None:
         """Replies to the answer of the last turn, so that the next turn revises it."""
