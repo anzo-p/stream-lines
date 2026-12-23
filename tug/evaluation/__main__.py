@@ -20,7 +20,13 @@ from tug.aws.live_settings import LiveSettings
 from tug.model_context.catalog import DescriptionStyle, load_catalog
 from tug.models import bedrock_models
 
-from .deployed import Summaries, ask_tug, use_deployed_settings
+from .deployed import (
+    ReplyWithSummary,
+    Summaries,
+    ask_again_while_busy,
+    ask_tug,
+    use_deployed_settings,
+)
 from .grading import problems
 from .questions import QUESTIONS, Question
 from .reference import known_answers
@@ -72,8 +78,11 @@ def main() -> None:
     athena = boto3.client("athena")
 
     def ask(app: Flask, model: str, question: Question) -> dict[str, Any]:
-        reply = ask_tug(app.test_client(), {"model": model, "prompt": question.prompt})
-        summary = summaries.by_request[reply.request_id]
+        def ask_once() -> ReplyWithSummary:
+            reply = ask_tug(app.test_client(), {"model": model, "prompt": question.prompt})
+            return reply, summaries.by_request[reply.request_id]
+
+        reply, summary = ask_again_while_busy(ask_once, f"{model} {question.id}")
         answer = reply.text
         wrong = (
             problems(answer, expected[question.id]) if answer is not None else [str(reply.failure)]

@@ -99,6 +99,8 @@ python -m evaluation --models nova ergo --repeat 3
 
 `--descriptions human formal` compares the two description styles.
 
+Should the model be throttling due to its reasons, evaluation has a retry with backoff and jitter.
+
 ## Conversation starters
 
 Bridge's starters are filled by an LLM: see [starters](starters/readme.md).
