@@ -201,6 +201,7 @@ class QuestionHelperTests(unittest.TestCase):
         for request in (work_out, write):
             self.assertEqual(request["modelId"], model.model_id)
             self.assertNotIn("toolConfig", request)
+            self.assertNotIn("additionalModelRequestFields", request)
             system = request["system"][0]["text"]
             self.assertTrue(system.startswith(RULES))
             self.assertIn("AAPL Apple", system)
@@ -242,6 +243,15 @@ class QuestionHelperTests(unittest.TestCase):
         self.assertEqual(response.get_json(), {"questions": [], "note": BLOCKED})
         self.aws.model.converse.assert_not_called()
         self.assertEqual(log["outcome"], "prompt_blocked")
+
+    def test_the_helper_model_reasons_only_in_answers(self) -> None:
+        reasoning = {"reasoningConfig": {"type": "enabled", "maxReasoningEffort": "medium"}}
+        models = {"nova": BedrockModel("nova", reasoning_request_fields=reasoning)}
+
+        helper_model = question_helper_model(models, {"model": "nova"})
+
+        self.assertEqual(helper_model, BedrockModel("nova"))
+        self.assertEqual(models["nova"].reasoning_request_fields, reasoning)
 
     def test_the_helper_model_must_be_in_use(self) -> None:
         with self.assertRaisesRegex(ValueError, "question helper's model gpt"):

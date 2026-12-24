@@ -40,16 +40,17 @@
     }
   },
   "questionHelper": {
-    "model": "ergo",
+    "model": "nova",
     "maxSuggestions": 3,
     "minDraftWords": 4,
-    "description": "Tug suggests better wordings of a draft question with this model, one of equityResearchModels in use. Bridge offers it once the draft has minDraftWords."
+    "description": "Tug suggests better wordings of a draft question with this model, one of equityResearchModels in use, but without its reasoningRequestFields, so that the suggestions come quickly. Bridge offers it once the draft has minDraftWords."
   },
   "preferences": {
     "namespace": "/preferences/{actorId}",
     "description": "Where AgentCore Memory keeps the preferences that it notes from each user's equity research questions and their answers. Tug uses them in later answers, and Brook forgets them when the user asks."
   },
   "equityResearchModels": {
+    "description": "A model's reasoningRequestFields are Bedrock's additionalModelRequestFields that turn on its reasoning, which differ by provider. Tug sends them with each answer.",
     "statuses": {
       "inUse": "Tug answers with it, and Bridge offers it.",
       "pending": "Waiting for access to it in Bedrock.",
@@ -69,9 +70,10 @@
       "nova": {
         "status": "inUse",
         "modelId": "eu.amazon.nova-2-lite-v1:0",
-        "maxTokens": 4096,
+        "maxTokens": 16384,
         "temperature": 0,
-        "cachePrompt": true
+        "cachePrompt": true,
+        "reasoningRequestFields": { "reasoningConfig": { "type": "enabled", "maxReasoningEffort": "medium" } }
       },
       "opus": { "status": "pending", "modelId": "eu.anthropic.claude-opus-5-5", "maxTokens": 8192, "cachePrompt": true },
       "sonnet": {
