@@ -33,6 +33,9 @@ class FakeStoredReplies:
         is_stored = function is AlphaVantageFunction.INCOME_STATEMENT
         return {"VZ": datetime(2026, 12, 13, tzinfo=UTC)} if is_stored else {}
 
+    def read(self, function: AlphaVantageFunction, ticker: str) -> dict[str, Any]:
+        return {}
+
 
 @pytest.fixture
 def runs(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, int]]:

@@ -23,7 +23,7 @@ beacons --ticker VZ      # fetch all statements of one company
 beacons --publish-only   # only rebuild glue tables
 ```
 
-First fetches what is missing, then what was fetched longest ago. Free tier gives 25 API calls per day. Enough to fill the 200 companies in about a month, which is more frequent than the quarterly reports.
+First fetches what is missing, then statements whose newest report lacked its currency a week ago or longer, since Alpha Vantage fills in new reports over days, then what was fetched longest ago. Free tier gives 25 API calls per day. Enough to fill the 200 companies in about a month, which is more frequent than the quarterly reports.
 
 ## The schema decides
 

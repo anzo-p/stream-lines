@@ -10,7 +10,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from beacons.alphavantage import REPORTS_BY_PERIOD_TYPE, AlphaVantageFunction
+from beacons.alphavantage import REPORTS_BY_PERIOD_TYPE, AlphaVantageFunction, has_value
 from beacons.companies import Company
 from beacons.datasets import (
     DATASETS_DIRECTORY,
@@ -194,9 +194,9 @@ def _describe(period_type: str, report: Mapping[str, Any]) -> str:
 
 
 def _parse_value(column: Column, raw: Any) -> Value:
-    text = "" if raw is None else str(raw).strip()
-    if text in ("", "None"):
+    if not has_value(raw):
         return None
+    text = str(raw).strip()
 
     match column.arrow_type:
         case ArrowType.TEXT:

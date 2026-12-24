@@ -96,6 +96,31 @@ class AlphaVantageClient:
                 raise error_type(f"{request} failed: {message}")
 
 
+def has_value(raw: Any) -> bool:
+    """Whether Alpha Vantage gave a value. It writes a missing one as the text None."""
+
+    return raw is not None and str(raw).strip() not in ("", "None")
+
+
+def newest_report_lacks_currency(payload: Any) -> bool:
+    """Whether the newest annual or quarterly report has no reportedCurrency, as in a new report
+    that Alpha Vantage has yet to fill in."""
+
+    if not isinstance(payload, Mapping):
+        return False
+    for reports_field in REPORTS_BY_PERIOD_TYPE.values():
+        reports = payload.get(reports_field)
+        if not isinstance(reports, list):
+            continue
+        dated = [report for report in reports if isinstance(report, Mapping)]
+        if not dated:
+            continue
+        newest = max(dated, key=lambda report: str(report.get("fiscalDateEnding")))
+        if not has_value(newest.get("reportedCurrency")):
+            return True
+    return False
+
+
 def _has_data(function: AlphaVantageFunction, payload: Mapping[str, Any]) -> bool:
     if function is AlphaVantageFunction.SHARES_OUTSTANDING:
         return bool(payload)
