@@ -11,6 +11,7 @@
 	type Props = {
 		message: Message;
 		questionBranches?: { shownBranchIndex: number; branchCount: number } | null;
+		answered?: boolean;
 		busy?: boolean;
 		onedit?: (prompt: string) => void;
 		onretry?: () => void;
@@ -21,6 +22,7 @@
 	let {
 		message,
 		questionBranches = null,
+		answered = false,
 		busy = false,
 		onedit,
 		onretry,
@@ -131,7 +133,10 @@
 					draft = message.text;
 					editing = true;
 				}}
-				class="{iconButton} md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100"
+				class={[
+					iconButton,
+					!answered && 'md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100'
+				]}
 			>
 				<Icon name="edit" />
 			</button>
