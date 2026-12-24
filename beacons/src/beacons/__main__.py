@@ -84,7 +84,8 @@ def _argument_parser() -> argparse.ArgumentParser:
         "--calls",
         type=_positive_int,
         metavar="COUNT",
-        help="Fetch this many statements: those never fetched first, then the oldest. "
+        help="Fetch this many statements: those never fetched first, then those with an "
+        "incomplete newest report, then the oldest. "
         f"Default: {FREE_CALLS_A_DAY}, all that the free plan allows in a day.",
     )
     companies.add_argument(

@@ -7,7 +7,7 @@ import random
 import time
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from itertools import product
 from typing import NamedTuple
 
@@ -16,6 +16,7 @@ from beacons.alphavantage import (
     AlphaVantageError,
     AlphaVantageFunction,
     AlphaVantageRefusedError,
+    newest_report_lacks_currency,
 )
 from beacons.companies import Company
 from beacons.storage import RawReplies
@@ -26,6 +27,10 @@ REQUEST_DELAY_SECONDS = 15.0
 
 # Sorts a statement that was never fetched before all others.
 NEVER = datetime.min.replace(tzinfo=UTC)
+
+# Alpha Vantage fills in a new report over days, so a statement with an incomplete one is fetched
+# again sooner than the rest, but not every day.
+INCOMPLETE_FETCHED_AGAIN_AFTER = timedelta(days=7)
 
 
 class StatementRequest(NamedTuple):
@@ -60,8 +65,10 @@ def request_most_needed(
     functions: Sequence[AlphaVantageFunction],
     replies: RawReplies,
     count: int,
+    now: datetime | None = None,
 ) -> list[StatementRequest]:
-    """Request the statements that were never fetched, then those fetched longest ago.
+    """Request the statements that were never fetched, then those whose newest report lacked its
+    currency a week ago or longer, then those fetched longest ago.
 
     The companies that miss statements come in random order, so that none always waits for others.
     """
@@ -71,10 +78,27 @@ def request_most_needed(
     def last_fetched(request: StatementRequest) -> datetime:
         return stored_at[request.function].get(request.company.ticker, NEVER)
 
+    fetched_before = (now or datetime.now(UTC)) - INCOMPLETE_FETCHED_AGAIN_AFTER
+    incomplete = {
+        request
+        for request in request_all(companies, functions)
+        if NEVER < last_fetched(request) <= fetched_before
+        and newest_report_lacks_currency(replies.read(request.function, request.company.ticker))
+    }
+
+    def order(request: StatementRequest) -> tuple[bool, bool, datetime]:
+        fetched = last_fetched(request)
+        return fetched != NEVER, request not in incomplete, fetched
+
     shuffled = random.sample(companies, k=len(companies))
-    requests = sorted(request_all(shuffled, functions), key=last_fetched)
+    requests = sorted(request_all(shuffled, functions), key=order)
     missing_count = sum(last_fetched(request) == NEVER for request in requests)
     logger.info("%d of %d statements were never fetched.", missing_count, len(requests))
+    logger.info(
+        "%d statements had a newest report without currency %d days ago or longer.",
+        len(incomplete),
+        INCOMPLETE_FETCHED_AGAIN_AFTER.days,
+    )
     return requests[:count]
 
 

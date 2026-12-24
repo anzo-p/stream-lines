@@ -9,6 +9,7 @@ from beacons.alphavantage import (
     AlphaVantageError,
     AlphaVantageFunction,
     AlphaVantageRefusedError,
+    newest_report_lacks_currency,
 )
 
 
@@ -127,3 +128,21 @@ def test_bad_symbol_fails_only_its_own_request() -> None:
         client.fetch(AlphaVantageFunction.INCOME_STATEMENT, "NOPE")
 
     assert not isinstance(caught.value, AlphaVantageRefusedError)
+
+
+def report(fiscal_date_ending: str, currency: str) -> dict[str, str]:
+    return {"fiscalDateEnding": fiscal_date_ending, "reportedCurrency": currency}
+
+
+def test_tells_when_the_newest_report_lacks_its_currency() -> None:
+    complete = report("2026-09-30", "USD")
+    older = report("2026-06-30", "None")
+    newest_without = report("2026-12-31", "None")
+
+    assert not newest_report_lacks_currency({"quarterlyReports": [older, complete]})
+    assert newest_report_lacks_currency({"quarterlyReports": [complete, newest_without]})
+    assert newest_report_lacks_currency(
+        {"annualReports": [{"fiscalDateEnding": "2026-12-31"}], "quarterlyReports": [complete]}
+    )
+    assert not newest_report_lacks_currency({"annualReports": [], "quarterlyReports": "None"})
+    assert not newest_report_lacks_currency(None)

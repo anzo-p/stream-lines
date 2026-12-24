@@ -177,12 +177,15 @@ BALANCE_SHEET = AlphaVantageFunction.BALANCE_SHEET
 FUNCTIONS = (INCOME_STATEMENT, BALANCE_SHEET)
 
 
-def replies_from(days: Mapping[tuple[AlphaVantageFunction, str], int]) -> FakeReplies:
-    """Replies that were stored on the given days of December."""
+def replies_from(
+    days: Mapping[tuple[AlphaVantageFunction, str], int],
+    payloads: Mapping[tuple[AlphaVantageFunction, str], Mapping[str, Any]] | None = None,
+) -> FakeReplies:
+    """Replies that were stored on the given days of December, empty unless given."""
 
     replies = FakeReplies()
     for (function, ticker), day in days.items():
-        replies.write(function, ticker, {})
+        replies.write(function, ticker, (payloads or {}).get((function, ticker), {}))
         replies.written[function, ticker] = datetime(2026, 12, day, tzinfo=UTC)
     return replies
 
@@ -230,3 +233,34 @@ def test_refused_statements_are_still_needed_in_the_next_run() -> None:
         StatementRequest(BERKSHIRE, INCOME_STATEMENT),
         StatementRequest(BERKSHIRE, BALANCE_SHEET),
     ]
+
+
+def test_a_newest_report_without_currency_is_fetched_again_after_a_week(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO")
+    incomplete = {
+        "annualReports": [{"fiscalDateEnding": "2025-12-31", "reportedCurrency": "USD"}],
+        "quarterlyReports": [
+            {"fiscalDateEnding": "2026-09-30", "reportedCurrency": "None"},
+            {"fiscalDateEnding": "2026-06-30", "reportedCurrency": "USD"},
+        ],
+    }
+    replies = replies_from(
+        {(INCOME_STATEMENT, "IBM"): 3, (BALANCE_SHEET, "IBM"): 17, (INCOME_STATEMENT, "BRK.B"): 18},
+        {(BALANCE_SHEET, "IBM"): incomplete, (INCOME_STATEMENT, "BRK.B"): incomplete},
+    )
+
+    requests = request_most_needed(
+        [IBM, BERKSHIRE], FUNCTIONS, replies, 4, now=datetime(2026, 12, 24, tzinfo=UTC)
+    )
+
+    assert requests == [
+        StatementRequest(BERKSHIRE, BALANCE_SHEET),
+        StatementRequest(IBM, BALANCE_SHEET),
+        StatementRequest(IBM, INCOME_STATEMENT),
+        StatementRequest(BERKSHIRE, INCOME_STATEMENT),
+    ]
+    assert "1 statements had a newest report without currency 7 days ago or longer." in (
+        caplog.messages
+    )
