@@ -53,8 +53,9 @@
 				onedit={(prompt: string) => void conversations.edit(question, prompt)}
 				onretry={() => void conversations.retry(message)}
 				onbranch={(branchIndex: number) => conversations.showBranch(question, branchIndex)}
-				shareFrom={message.role === 'assistant' && conversation.mode === 'equity-research'
-					? { conversationId: conversation.id, question: question.text }
+				shareFromConversationId={message.role === 'assistant' &&
+				conversation.mode === 'equity-research'
+					? conversation.id
 					: null}
 			/>
 		{/each}

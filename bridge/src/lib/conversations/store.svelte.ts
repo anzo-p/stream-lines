@@ -24,7 +24,7 @@ import {
 } from './storage.ts';
 import { ConversationSync } from './sync.svelte.ts';
 import { completedTurns, recentTurns } from './turns.ts';
-import { messageIn } from './wire.ts';
+import { sharedMessagesIn } from './wire.ts';
 import {
 	branchesOf,
 	endAnswer,
@@ -178,16 +178,16 @@ class Conversations {
 	/** Keeps a copy of an answer that someone shared, as this user's own conversation. */
 	receive(shared: SharedAnswer) {
 		if (this.all.some(({ id }) => id === shared.id)) return;
-		const [question, answer] = [shared.question, shared.answer].map(messageIn);
+		const messages = sharedMessagesIn(shared);
 		this.all.unshift(
 			newConversation({
 				id: shared.id,
-				title: titleOf(question.text),
+				title: titleOf(messages[0].text),
 				mode: shared.mode,
 				equityResearchModel: inUse(shared.equityResearchModel),
 				sharedBy: shared.sharedBy,
-				messages: [question, answer],
-				shownMessageId: answer.id
+				messages,
+				shownMessageId: shared.answer.id
 			})
 		);
 		this.#changed(this.all[0]);

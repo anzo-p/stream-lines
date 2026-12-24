@@ -1,4 +1,5 @@
 import type { ConversationSummary, SentConversation } from '../brook/conversations.ts';
+import type { SharedAnswer } from '../brook/shared-answers.ts';
 import type { Conversation } from './store.svelte.ts';
 import { withoutPending, type Message } from './message-tree.ts';
 
@@ -28,6 +29,10 @@ export function toSent(conversation: Conversation): SentConversation {
 
 export function messagesIn(sent: SentConversation): Message[] {
 	return sent.messages.map(messageIn);
+}
+
+export function sharedMessagesIn(shared: SharedAnswer): Message[] {
+	return [...(shared.earlierMessages ?? []), shared.question, shared.answer].map(messageIn);
 }
 
 export function messageIn(message: SentConversation['messages'][number]): Message {

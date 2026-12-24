@@ -7,7 +7,6 @@
 	import Icon from './Icon.svelte';
 	import SharePanel from './SharePanel.svelte';
 
-	/** Without the actions, the message is only shown. */
 	type Props = {
 		message: Message;
 		questionBranches?: { shownBranchIndex: number; branchCount: number } | null;
@@ -16,7 +15,7 @@
 		onedit?: (prompt: string) => void;
 		onretry?: () => void;
 		onbranch?: (branchIndex: number) => void;
-		shareFrom?: { conversationId: string; question: string } | null;
+		shareFromConversationId?: string | null;
 	};
 
 	let {
@@ -27,10 +26,10 @@
 		onedit,
 		onretry,
 		onbranch,
-		shareFrom = null
+		shareFromConversationId = null
 	}: Props = $props();
 	const lastStep = $derived(message.progress.at(-1));
-	const shareableFrom = $derived(message.failure || !message.text ? null : shareFrom);
+	const shareableFrom = $derived(message.failure || !message.text ? null : shareFromConversationId);
 	let editing = $state(false);
 	let draft = $state('');
 	let sharing = $state(false);
@@ -250,9 +249,8 @@
 			</div>
 			{#if sharing && shareableFrom}
 				<SharePanel
-					conversationId={shareableFrom.conversationId}
+					conversationId={shareableFrom}
 					answerId={message.id}
-					question={shareableFrom.question}
 					onclose={() => (sharing = false)}
 				/>
 			{/if}
