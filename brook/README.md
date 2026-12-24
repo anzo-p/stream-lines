@@ -70,7 +70,7 @@ Users' conversations are saved in DynamoDB, when `BROOK_CONVERSATIONS_TABLE` nam
 
 With `answerIds` in the body of a question, Brook adds the answer to a saved conversation before it sends `done`, even if the caller has left.
 
-A user can share a finished answer of equity research, with its question, when `BROOK_SHARED_ANSWERS_TABLE` names a second table and `BROOK_USER_POOL_ID` the Cognito user pool, where Brook looks up the sharer's email. Any signed-in user with the ID can read it, until the sharer stops sharing it, or 90 days after the last share.
+A user can share a finished answer of equity research, with its question and the questions and answers before this one on the same branch, when `BROOK_SHARED_ANSWERS_TABLE` names a second table and `BROOK_USER_POOL_ID` the Cognito user pool, where Brook looks up the sharer's email. Any signed-in user with the ID can read it, until the sharer stops sharing it, or 90 days after the last share.
 
 | Call | Does |
 |---|---|

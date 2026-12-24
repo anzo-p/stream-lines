@@ -728,7 +728,7 @@ export interface components {
             answerId: components["schemas"]["Message"]["id"];
         };
         /**
-         * @description A question and its answer, copied from a saved conversation of the user who shared them. Any signed-in user with its ID can read it, until the user who shared it stops sharing it, or 90 days after the last share.
+         * @description A question and its answer, with the questions and answers before them on their branch, copied from a saved conversation of the user who shared them. Later questions and other branches stay out. Any signed-in user with its ID can read it, until the user who shared it stops sharing it, or 90 days after the last share.
          * @example {
          *       "id": "5e8f3ca2-7b4d-8c16-9d39-e2f0a7b61e55",
          *       "sharedBy": "friend@example.com",
@@ -752,6 +752,41 @@ export interface components {
          *         "answeredAt": "2026-12-20T12:30:00Z"
          *       }
          *     }
+         * @example {
+         *       "id": "8b2c3d4e-5f60-8a71-9b82-d3e4f5a6b7c8",
+         *       "sharedBy": "friend@example.com",
+         *       "sharedByYou": false,
+         *       "mode": "equity-research",
+         *       "equityResearchModel": "ergo",
+         *       "earlierMessages": [
+         *         {
+         *           "id": "7a1b2c3d-4e5f-4a60-8b71-c2d3e4f5a601",
+         *           "parentId": null,
+         *           "role": "user",
+         *           "text": "How did Apple do in October?"
+         *         },
+         *         {
+         *           "id": "7a1b2c3d-4e5f-4a60-8b71-c2d3e4f5a602",
+         *           "parentId": "7a1b2c3d-4e5f-4a60-8b71-c2d3e4f5a601",
+         *           "role": "assistant",
+         *           "text": "Apple's shares fell **1.3%** in October 2026.",
+         *           "answeredAt": "2026-12-20T12:21:04Z"
+         *         }
+         *       ],
+         *       "question": {
+         *         "id": "7a1b2c3d-4e5f-4a60-8b71-c2d3e4f5a603",
+         *         "parentId": "7a1b2c3d-4e5f-4a60-8b71-c2d3e4f5a602",
+         *         "role": "user",
+         *         "text": "And in November?"
+         *       },
+         *       "answer": {
+         *         "id": "7a1b2c3d-4e5f-4a60-8b71-c2d3e4f5a604",
+         *         "parentId": "7a1b2c3d-4e5f-4a60-8b71-c2d3e4f5a603",
+         *         "role": "assistant",
+         *         "text": "Apple's shares rose **4.2%** in November 2026.",
+         *         "answeredAt": "2026-12-20T12:30:00Z"
+         *       }
+         *     }
          */
         SharedAnswer: {
             /**
@@ -767,7 +802,9 @@ export interface components {
             sharedByYou: boolean;
             mode: components["schemas"]["Conversation"]["mode"];
             equityResearchModel?: components["schemas"]["model"];
-            /** @description A first question, without a parent. */
+            /** @description The questions and answers before the question, from the first question on. Left out when the question is a first one. */
+            earlierMessages?: components["schemas"]["Message"][];
+            /** @description Its parent is the last of earlierMessages, or null without them. */
             question: components["schemas"]["Message"];
             /** @description A finished answer to the question. */
             answer: components["schemas"]["Message"];
