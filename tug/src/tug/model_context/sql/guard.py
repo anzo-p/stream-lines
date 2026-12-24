@@ -63,6 +63,7 @@ def read_only_sql(
                     table.partition_date_column,
                     table.partition_key,
                     published[table.name],
+                    bounds_required=table.partition_date_type == "timestamp",
                 )
                 for table in catalog.tables
             }

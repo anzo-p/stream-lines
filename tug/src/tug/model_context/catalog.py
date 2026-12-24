@@ -61,6 +61,10 @@ class Table:
     regular_hours_semantics: str | None = None
     derived_from: tuple[Derivation, ...] = ()
 
+    @property
+    def partition_date_type(self) -> str:
+        return next(c.glue_type for c in self.columns if c.name == self.partition_date_column)
+
 
 @dataclass(frozen=True)
 class Measure:

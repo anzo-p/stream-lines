@@ -248,26 +248,45 @@ class EquityResearchWorkflow:
     ) -> tuple[dict[str, Any], bool]:
         """Returns (result, attempted). attempted is False for a validation miss, so a
         malformed call doesn't spend one of the model's few Python sessions on nothing."""
+        code = arguments.get("code")
         query_ids = arguments.get("query_ids")
         with_rows = list(evidence)
+        if query_ids is None and isinstance(code, str) and with_rows:
+            named = [query_id for query_id in with_rows if query_id in code]
+            query_ids = named or with_rows[-1:]
+            self.logger.warning(
+                "Python call without query_ids gets %s, %s (request_id=%s)",
+                query_ids,
+                "named in its code" if named else "the latest result",
+                invocation.request_id,
+            )
         if (
             not isinstance(query_ids, list)
             or not 1 <= len(query_ids) <= 2
             or any(query_id not in with_rows for query_id in query_ids)
         ):
             self.logger.warning(
-                "Rejected Python query IDs (request_id=%s, query_ids=%.200r, available=%s)",
+                "Rejected Python query IDs (request_id=%s, query_ids=%.200r, available=%s, "
+                "input_keys=%s)",
                 invocation.request_id,
                 query_ids,
                 with_rows,
+                sorted(arguments),
             )
             invocation.report_progress("The Python call was rejected")
-            choices = ", ".join(with_rows) or f"none yet, so run {QUERY_ATHENA_TOOL} first"
-            error = {
-                "error": f"Pass query_ids with one or two {QUERY_ATHENA_TOOL} IDs that have rows: "
-                f"{choices}."
-            }
-            return error, False
+            if not arguments:
+                error = (
+                    f"The {RUN_PYTHON_TOOL} input arrived empty, perhaps because it wasn't valid "
+                    "JSON. Send code and query_ids again, with any backslashes, quotes and line "
+                    "breaks inside code escaped."
+                )
+            else:
+                choices = ", ".join(with_rows) or f"none yet, so run {QUERY_ATHENA_TOOL} first"
+                error = (
+                    f"Pass query_ids with one or two {QUERY_ATHENA_TOOL} IDs that have rows: "
+                    f"{choices}."
+                )
+            return {"error": error}, False
         invocation.report_progress("Running Python")
         try:
             with invocation.measure("athena"):
@@ -282,7 +301,7 @@ class EquityResearchWorkflow:
         with invocation.measure("code_interpreter"):
             # The dispatcher checks that the interpreter is enabled.
             result = self.interpreter.run(  # type: ignore[union-attr]
-                arguments.get("code"), results, invocation
+                code, results, invocation
             )
         invocation.report_progress("Python failed" if "error" in result else "Python finished")
         return result, True

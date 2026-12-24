@@ -25,10 +25,10 @@ class LiveSettings:
 
     max_model_turns: int = field(default=20, metadata={"env": "TUG_MAX_MODEL_TURNS", "minimum": 2})
     max_python_sessions: int = field(
-        default=6, metadata={"env": "TUG_MAX_PYTHON_SESSIONS", "minimum": 1}
+        default=5, metadata={"env": "TUG_MAX_PYTHON_SESSIONS", "minimum": 1}
     )
     max_query_attempts: int = field(
-        default=12, metadata={"env": "TUG_MAX_QUERY_ATTEMPTS", "minimum": 1}
+        default=10, metadata={"env": "TUG_MAX_QUERY_ATTEMPTS", "minimum": 1}
     )
 
     def __post_init__(self) -> None:

@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from evaluation.deployed import Summaries, ask_tug, use_deployed_settings
 from tug.app import create_app
+from tug.aws.live_settings import live_settings_from_env
 
 from .pool import Check, measured_level
 
@@ -16,8 +17,8 @@ def tug_check() -> Check:
         raise SystemExit(
             "Tug is not deployed, so set TUG_ATHENA_WORKGROUP, such as athenaWorkGroup"
         )
-    max_sql = int(os.environ.get("TUG_MAX_QUERY_ATTEMPTS", "12"))
-    max_turns = int(os.environ.get("TUG_MAX_MODEL_TURNS", "20"))
+    settings = live_settings_from_env()
+    max_sql, max_turns = settings.max_query_attempts, settings.max_model_turns
     summaries = Summaries()
     logging.getLogger("tug.invocations").addHandler(summaries)  # Also keeps Tug from printing them.
     app = create_app()

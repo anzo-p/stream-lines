@@ -670,26 +670,71 @@ class QueryLimitsTests(unittest.TestCase):
 
         self.assertIn("Use one SELECT query.", " ".join(logs.output))
 
-    def test_a_python_call_without_query_ids_is_told_which_to_pass(self) -> None:
-        self.tables.query.return_value = query_result("query-1")
+    def python_after_two_queries(self, arguments: dict[str, Any]) -> tuple[Mock, list[str]]:
+        """Runs one Python call after two queries with rows, query-1 and query-2. Returns the
+        interpreter and the logged warnings."""
+        interpreter = Mock()
+        interpreter.run.return_value = {"output": "40", "truncated": False}
+        self.tables.query.side_effect = [query_result("query-1"), query_result("query-2")]
         self.client.converse.side_effect = [
-            tool_turn("select count(*)"),
-            tools_turn(("python", RUN_PYTHON_TOOL, {"code": "print(1)"})),
+            tool_turn("first", "second"),
+            tools_turn(("python", RUN_PYTHON_TOOL, arguments)),
             {"stopReason": "end_turn", "output": {"message": {"content": [{"text": "40 bars."}]}}},
         ]
-
-        with self.assertLogs("test-tug-query-limits", level="WARNING"):
+        with self.assertLogs("test-tug-query-limits", level="WARNING") as logs:
             self.answer(
-                max_query_attempts=2,
-                max_model_turns=3,
-                interpreter=cast(CodeInterpreter, Mock()),
+                max_query_attempts=4,
+                max_model_turns=4,
+                interpreter=cast(CodeInterpreter, interpreter),
             )
+        return interpreter, logs.output
 
+    def python_result(self) -> dict[str, Any]:
         sent = self.client.converse.call_args.kwargs["messages"][-1]["content"][0]
+        return cast(dict[str, Any], sent["toolResult"]["content"][0]["json"])
+
+    def test_a_python_call_without_query_ids_gets_the_results_its_code_names(self) -> None:
+        code = "print(athena_results['query-1'].describe())"
+
+        interpreter, logs = self.python_after_two_queries({"code": code})
+
         self.assertEqual(
-            sent["toolResult"]["content"][0]["json"]["error"],
-            f"Pass query_ids with one or two {QUERY_ATHENA_TOOL} IDs that have rows: query-1.",
+            [call.args[0] for call in self.athena.full_result.call_args_list], ["query-1"]
         )
+        self.assertEqual(interpreter.run.call_args.args[0], code)
+        self.assertEqual(self.python_result()["output"], "40")
+        self.assertIn("named in its code", " ".join(logs))
+
+    def test_a_python_call_without_query_ids_gets_the_latest_result_if_its_code_names_none(
+        self,
+    ) -> None:
+        interpreter, logs = self.python_after_two_queries({"code": "print(len(athena_results))"})
+
+        self.assertEqual(
+            [call.args[0] for call in self.athena.full_result.call_args_list], ["query-2"]
+        )
+        interpreter.run.assert_called_once()
+        self.assertIn("the latest result", " ".join(logs))
+
+    def test_an_empty_python_call_may_not_have_been_valid_json(self) -> None:
+        interpreter, logs = self.python_after_two_queries({})
+
+        interpreter.run.assert_not_called()
+        self.assertIn("arrived empty", self.python_result()["error"])
+        self.assertIn("input_keys=[]", " ".join(logs))
+
+    def test_a_python_call_with_unknown_query_ids_is_told_which_to_pass(self) -> None:
+        interpreter, logs = self.python_after_two_queries(
+            {"code": "print(1)", "query_ids": ["query-9"]}
+        )
+
+        interpreter.run.assert_not_called()
+        self.assertEqual(
+            self.python_result()["error"],
+            f"Pass query_ids with one or two {QUERY_ATHENA_TOOL} IDs that have rows: "
+            "query-1, query-2.",
+        )
+        self.assertIn("input_keys=['code', 'query_ids']", " ".join(logs))
 
     def test_a_result_too_large_for_python_goes_back_to_the_model(self) -> None:
         interpreter = Mock()

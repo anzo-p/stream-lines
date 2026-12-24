@@ -283,6 +283,22 @@ class CatalogTablesTests(unittest.TestCase):
                 "WHERE d.market_timestamp >= DATE '2026-11-01'"
             )
 
+    def test_a_dated_query_can_read_the_latest_statements_without_bounds(self) -> None:
+        income = self.catalog.dataset("company-income-statements").name
+        sql = self.sql(
+            "WITH latest_close AS ("
+            f"  SELECT company, MAX_BY(closing_price, market_timestamp) AS close FROM {self.prices}"
+            "  WHERE ticker = 'MSFT' AND market_timestamp >= DATE '2026-11-02' GROUP BY company"
+            "), quarters AS ("
+            "  SELECT company, net_income, ROW_NUMBER() OVER ("
+            "    PARTITION BY company ORDER BY fiscal_date_ending DESC) AS newest_first"
+            f"  FROM {income} WHERE fiscal_period_type = 'quarterly'"
+            ") SELECT c.close, SUM(q.net_income) FROM latest_close c JOIN quarters q "
+            "ON q.company = c.company AND q.newest_first <= 4 GROUP BY c.close"
+        )
+        self.assertIn(f"{self.prices}.partition_start >= '2026-11-01'", sql)
+        self.assertEqual(sql.count("partition_start"), 1)
+
     def test_only_catalog_tables_can_be_queried(self) -> None:
         allowed = ", ".join(
             sorted(f"{self.catalog.database}.{t.name}" for t in self.catalog.tables)
