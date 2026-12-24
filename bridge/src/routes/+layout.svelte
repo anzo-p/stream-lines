@@ -93,7 +93,8 @@
 		>
 			<Sidebar onpick={() => (sidebarOpen = false)}>
 				{#snippet account()}
-					<div class="flex flex-wrap items-center gap-2 px-3 py-1 text-sm">
+					<!-- relative: the reset preferences box floats above this whole row. -->
+					<div class="relative flex flex-wrap items-center gap-2 px-3 py-1 text-sm">
 						<span class="min-w-0 flex-1 truncate text-zinc-500" title={session.email}>
 							{session.email || 'Signed in'}
 						</span>

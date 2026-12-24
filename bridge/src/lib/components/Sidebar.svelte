@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { conversations, type Conversation } from '#lib/conversations/store.svelte.ts';
+	import ConfirmButton from './ConfirmButton.svelte';
 	import Icon from './Icon.svelte';
 	import { resolve } from '$app/paths';
 
@@ -23,14 +24,18 @@
 				<span class="block truncate text-xs text-zinc-500">from {conversation.sharedBy}</span>
 			{/if}
 		</a>
-		<button
-			type="button"
-			onclick={() => conversations.remove(conversation.id)}
-			aria-label="Delete {conversation.title}"
-			class="absolute top-1/2 right-1 hidden -translate-y-1/2 rounded p-1 text-zinc-500 group-hover:block hover:text-red-600 focus:block"
-		>
-			<Icon name="close" />
-		</button>
+		<div class="absolute inset-y-0 right-1 flex items-center">
+			<ConfirmButton
+				label="Delete {conversation.title}"
+				message="This conversation will be removed permanently."
+				confirmCaption="Delete"
+				placement="below"
+				onconfirm={() => conversations.remove(conversation.id)}
+				class="hidden rounded p-1 text-zinc-500 group-hover:block hover:text-attention focus:block aria-expanded:block aria-expanded:text-attention"
+			>
+				<Icon name="close" />
+			</ConfirmButton>
+		</div>
 	</li>
 {/snippet}
 

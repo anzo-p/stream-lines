@@ -10,6 +10,8 @@
 	--color-greenback: #85a86f;
 	/* A deeper greenback, under a white arrow on either theme. */
 	--color-send: #4f6b45;
+	/* A brick red for what deletes or clears for good, as on the dark theme. The light theme has its own. */
+	--color-attention: oklch(58% 0.17 29);
 	--container-sidebar: 17.5rem;
 	/* Room for tables of five or more columns on wide screens. Narrower screens never reach it. */
 	--container-thread: 52rem;
@@ -57,6 +59,7 @@
 	/* The dark theme's gold, same hue and strength, a little darker for the paper. */
 	--color-gold: oklch(70% 0.139 91);
 	--color-greenback: #4f6b45;
+	--color-attention: oklch(52% 0.16 32);
 	--color-white: #f4ecd8;
 	--color-zinc-50: #eee4cc;
 	--color-zinc-100: #e7dabd;
