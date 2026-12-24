@@ -230,24 +230,21 @@ impl Conversation {
         self.equity_research_model.as_deref()
     }
 
-    /// The answer and its question, if the answer has text and did not fail. The question comes
-    /// without its parent, as a first question.
-    pub(crate) fn finished_answer(&self, answer_id: Uuid) -> Option<(Message, Message)> {
-        let answer = self.messages.iter().find(|message| {
-            message.id == answer_id
-                && message.role == Role::Assistant
-                && message.failure.is_none()
-                && !message.text.is_empty()
-        })?;
-        let question = self
+    pub(crate) fn branch_to_finished_answer(&self, answer_id: Uuid) -> Option<Vec<Message>> {
+        let by_id: HashMap<Uuid, &Message> = self
             .messages
             .iter()
-            .find(|message| Some(message.id) == answer.parent_id)?;
-        let first_question = Message {
-            parent_id: None,
-            ..question.clone()
-        };
-        Some((first_question, answer.clone()))
+            .map(|message| (message.id, message))
+            .collect();
+        let answer = by_id.get(&answer_id).filter(|answer| {
+            answer.role == Role::Assistant && answer.failure.is_none() && !answer.text.is_empty()
+        })?;
+        let mut branch = vec![(*answer).clone()];
+        while let Some(parent_id) = branch.last()?.parent_id {
+            branch.push((*by_id.get(&parent_id)?).clone());
+        }
+        branch.reverse();
+        Some(branch)
     }
 }
 
@@ -345,20 +342,37 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn picks_out_a_finished_answer_with_its_question_as_a_first_one() {
-        let shared = api_contract::example("SharedAnswer");
-        let mut conversation = example();
-        conversation["messages"][2]["parentId"] = conversation["messages"][1]["id"].clone();
-        let conversation: Conversation = serde_json::from_value(conversation).unwrap();
+    fn picks_out_only_the_branch_of_a_finished_answer() {
         let id = |message: &Value| message["id"].as_str().unwrap().parse().unwrap();
+        let branch = |conversation: Value, answer: &Value| {
+            let conversation: Conversation = serde_json::from_value(conversation).unwrap();
+            assert_eq!(conversation.validate(), Ok(()));
+            let branch = conversation.branch_to_finished_answer(id(answer));
+            branch.map(|messages| serde_json::to_value(messages).unwrap())
+        };
+        let messages = example()["messages"].as_array().unwrap().clone();
+        let answer = &messages[3];
 
-        let (question, answer) = conversation.finished_answer(id(&shared["answer"])).unwrap();
-        assert_eq!(serde_json::to_value(question).unwrap(), shared["question"]);
-        assert_eq!(serde_json::to_value(answer).unwrap(), shared["answer"]);
-        let failed = &example()["messages"][1];
-        let question = &example()["messages"][0];
-        for not_finished in [failed, question] {
-            assert!(conversation.finished_answer(id(not_finished)).is_none());
+        // Its question is a first one, beside another first question and its failed answer.
+        assert_eq!(branch(example(), answer), Some(json!(&messages[2..])));
+
+        let mut follow_up = example();
+        follow_up["messages"][2]["parentId"] = messages[1]["id"].clone();
+        let whole_branch = follow_up["messages"].clone();
+        let later_question = json!({
+            "id": "9f9f9f9f-0000-4000-8000-000000000000",
+            "parentId": answer["id"],
+            "role": "user",
+            "text": "And in December?"
+        });
+        follow_up["messages"]
+            .as_array_mut()
+            .unwrap()
+            .push(later_question);
+        assert_eq!(branch(follow_up, answer), Some(whole_branch));
+
+        for not_finished in [&example()["messages"][1], &example()["messages"][0]] {
+            assert_eq!(branch(example(), not_finished), None);
         }
     }
 

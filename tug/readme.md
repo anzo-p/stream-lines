@@ -86,13 +86,9 @@ Tug reads these from an SSM parameter once a minute, so they change without a de
 ruff check . && ruff format --check . && mypy && python -m unittest discover -s tests
 ```
 
-This asks the real models questions with known answers, and costs money. It runs this checkout of Tug on your computer, with the models in `conversations/settings.json`. If Tug is deployed, it also uses its limits and its Python sandbox. If not, set `TUG_ATHENA_WORKGROUP=athenaWorkGroup`, and Python is off.
+## Model evaluation
 
-```bash
-python -m evaluation --models nova ergo --repeat 3
-```
-
-Should the model be throttling due to its reasons, evaluation has a retry with backoff and jitter.
+See [evaluation](evaluation/readme.md) for feeding Tug questions with known answers to grade the real models. This operation costs money.
 
 ## Conversation starters
 
