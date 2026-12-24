@@ -48,6 +48,7 @@
 			<MessageView
 				{message}
 				questionBranches={message.role === 'assistant' ? branchesAt(question) : null}
+				answered={message.role === 'user' && shownMessages[i + 1]?.pending === false}
 				busy={conversations.busy}
 				onedit={(prompt: string) => void conversations.edit(question, prompt)}
 				onretry={() => void conversations.retry(message)}
