@@ -1,15 +1,23 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { asFailure } from '#lib/brook/client.ts';
+	import type { SharedAnswer } from '#lib/brook/shared-answers.ts';
 	import { copied, linkTo, stopSharing } from '#lib/sharing.ts';
 
-	let {
-		id,
-		question,
-		justShared = false
-	}: { id: string; question: string; justShared?: boolean } = $props();
+	let { shared, justShared = false }: { shared: SharedAnswer; justShared?: boolean } = $props();
 
-	const link = $derived(linkTo(id));
+	const link = $derived(linkTo(shared.id));
+	const firstQuestion = $derived((shared.earlierMessages?.[0] ?? shared.question).text);
+	const earlierQuestions = $derived(
+		shared.earlierMessages?.filter(({ role }) => role === 'user').length ?? 0
+	);
+	const whatOthersSee = $derived(
+		earlierQuestions === 0
+			? 'this answer'
+			: earlierQuestions === 1
+				? 'this answer, the question and answer before it,'
+				: `this answer, the ${earlierQuestions} questions and answers before it,`
+	);
 	const hasShareMenu = 'share' in navigator;
 	const controller = new AbortController();
 	let stopped = $state(false);
@@ -28,7 +36,7 @@
 
 	async function openShareMenu() {
 		try {
-			await navigator.share({ text: question, url: link });
+			await navigator.share({ text: firstQuestion, url: link });
 		} catch {
 			// Closed without sharing, or the browser waits for a tap of its own: Share… stays.
 		}
@@ -40,7 +48,7 @@
 
 	async function stop() {
 		try {
-			await stopSharing(id, controller.signal);
+			await stopSharing(shared.id, controller.signal);
 			stopped = true;
 		} catch (error) {
 			if (!controller.signal.aborted) note = asFailure(error).message;
@@ -61,7 +69,7 @@
 		<button type="button" onclick={() => void stop()} class={textButton}>Stop sharing</button>
 		<p class="px-2 text-zinc-500" role="status">{note}</p>
 		<p class="basis-full px-3 text-xs text-zinc-500">
-			Anyone signed in to Bridge with the link sees this answer and your email.
+			Anyone signed in to Bridge with the link sees {whatOthersSee} and your email.
 		</p>
 	</div>
 {/if}

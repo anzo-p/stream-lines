@@ -546,6 +546,25 @@ describe('answers that others share', () => {
 		]);
 	});
 
+	it('keeps the branch of a shared follow-up, so questions in it go on from there', async () => {
+		const followUp = schemas.SharedAnswer.examples[1] as SharedAnswer;
+		const branch = [...followUp.earlierMessages!, followUp.question, followUp.answer];
+		const { conversations } = await browser().open();
+
+		conversations.receive(followUp);
+
+		const copy = conversations.all[0];
+		expect(copy.title).toBe(branch[0].text);
+		expect(shown(copy)).toEqual(branch.map(({ text }) => text));
+
+		conversations.open(followUp.id);
+		await conversations.send('And in December?');
+
+		const [prompt, turns] = vi.mocked(askEquityResearchAgent).mock.calls.at(-1)!;
+		expect(prompt).toBe('And in December?');
+		expect(turns.map(({ content }) => content)).toEqual(branch.map(({ text }) => text));
+	});
+
 	it('drops a model that Bridge does not offer', async () => {
 		const { conversations } = await browser().open();
 

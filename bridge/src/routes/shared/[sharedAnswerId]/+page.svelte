@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { isFailure } from '#lib/brook/client.ts';
+	import type { SharedAnswer } from '#lib/brook/shared-answers.ts';
 	import MessageView from '#lib/components/MessageView.svelte';
 	import SharedLink from '#lib/components/SharedLink.svelte';
 	import SignIn from '#lib/components/SignIn.svelte';
-	import type { Message } from '#lib/conversations/message-tree.ts';
 	import { conversations } from '#lib/conversations/store.svelte.ts';
-	import { messageIn } from '#lib/conversations/wire.ts';
+	import { sharedMessagesIn } from '#lib/conversations/wire.ts';
 	import { session } from '#lib/session/session.svelte.ts';
 	import { failureCodes } from '#lib/protocol/settings.ts';
 	import { openShared } from '#lib/sharing.ts';
@@ -16,7 +16,7 @@
 
 	type View =
 		| { kind: 'opening' }
-		| { kind: 'yours'; id: string; messages: Message[] }
+		| { kind: 'yours'; shared: SharedAnswer }
 		| { kind: 'gone' }
 		| { kind: 'failed' };
 
@@ -38,7 +38,7 @@
 		try {
 			const shared = await openShared(id, signal);
 			if (shared.sharedByYou) {
-				view = { kind: 'yours', id, messages: [shared.question, shared.answer].map(messageIn) };
+				view = { kind: 'yours', shared };
 				return;
 			}
 			conversations.receive(shared);
@@ -59,7 +59,7 @@
 		<SignIn label="Sign in to see it" />
 	</div>
 {:else if view.kind === 'yours'}
-	{@const { id, messages } = view}
+	{@const messages = sharedMessagesIn(view.shared)}
 	<div class="flex-1 overflow-y-auto">
 		<div class="thread-column space-y-8 px-4 py-8">
 			<p class="text-center text-sm text-zinc-500">
@@ -69,7 +69,7 @@
 				<MessageView {message} />
 			{/each}
 			<div class="text-sm">
-				<SharedLink {id} question={messages[0].text} />
+				<SharedLink shared={view.shared} />
 			</div>
 		</div>
 	</div>

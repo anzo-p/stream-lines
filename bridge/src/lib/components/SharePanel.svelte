@@ -1,16 +1,19 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { asFailure } from '#lib/brook/client.ts';
+	import type { SharedAnswer } from '#lib/brook/shared-answers.ts';
 	import { share } from '#lib/sharing.ts';
 	import Icon from './Icon.svelte';
 	import SharedLink from './SharedLink.svelte';
 
-	type Props = { conversationId: string; answerId: string; question: string; onclose: () => void };
+	type Props = { conversationId: string; answerId: string; onclose: () => void };
 
-	let { conversationId, answerId, question, onclose }: Props = $props();
+	let { conversationId, answerId, onclose }: Props = $props();
 
 	type Step =
-		{ kind: 'sharing' } | { kind: 'shared'; id: string } | { kind: 'failed'; message: string };
+		| { kind: 'sharing' }
+		| { kind: 'shared'; shared: SharedAnswer }
+		| { kind: 'failed'; message: string };
 
 	let step = $state<Step>({ kind: 'sharing' });
 	let panel: HTMLDivElement;
@@ -30,8 +33,7 @@
 	async function start() {
 		step = { kind: 'sharing' };
 		try {
-			const { id } = await share(conversationId, answerId, controller.signal);
-			step = { kind: 'shared', id };
+			step = { kind: 'shared', shared: await share(conversationId, answerId, controller.signal) };
 		} catch (error) {
 			if (!controller.signal.aborted) step = { kind: 'failed', message: asFailure(error).message };
 		}
@@ -46,7 +48,7 @@
 		{#if step.kind === 'sharing'}
 			<p class="px-3 py-1 text-zinc-500" role="status">Making a link…</p>
 		{:else if step.kind === 'shared'}
-			<SharedLink id={step.id} {question} justShared />
+			<SharedLink shared={step.shared} justShared />
 		{:else}
 			<div class="flex flex-wrap items-center gap-x-1">
 				<p class="px-3 py-1 text-red-700 dark:text-red-300" role="alert">{step.message}</p>
