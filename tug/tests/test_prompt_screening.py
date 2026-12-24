@@ -233,6 +233,9 @@ class PromptScreeningTests(unittest.TestCase):
                 self.assertEqual(request["modelId"], expected_model)
                 self.assertEqual(request["inferenceConfig"], options)
                 self.assertEqual(
+                    request.get("additionalModelRequestFields"), model.reasoning_request_fields
+                )
+                self.assertEqual(
                     json.loads(logs.records[0].getMessage())["model_id"], expected_model
                 )
 

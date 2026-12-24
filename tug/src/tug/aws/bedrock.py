@@ -27,6 +27,7 @@ class BedrockModel:
     temperature: float | None = None
     calls_per_minute: float | None = None
     cache_prompt: bool = False
+    reasoning_request_fields: Mapping[str, Any] | None = None
 
     @property
     def name(self) -> str:
@@ -120,6 +121,7 @@ class Conversation:
             # Covers the tool definitions too, which Bedrock reads before the instructions.
             self._system.append({"cachePoint": {"type": "default"}})
         self._tool_config = tool_config(tools) if tools else None
+        self._reasoning_request_fields = model.reasoning_request_fields
         self._messages = messages
 
     def next_turn(self, invocation: Invocation, *, instruction: str | None = None) -> ModelTurn:
@@ -174,6 +176,8 @@ class Conversation:
                 }
                 if self._tool_config:
                     request["toolConfig"] = self._tool_config
+                if self._reasoning_request_fields:
+                    request["additionalModelRequestFields"] = self._reasoning_request_fields
                 response: dict[str, Any] = self._client.converse(**request)
                 return response
             except ClientError as error:

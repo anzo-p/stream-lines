@@ -33,8 +33,16 @@ class ModelsTests(unittest.TestCase):
             "temperature": 0,
             "callsPerMinute": 9,
             "cachePrompt": True,
+            "reasoningRequestFields": {"reasoningConfig": {"type": "enabled"}},
         }
-        model = BedrockModel("fixture-model", 10, 0, 9, cache_prompt=True)
+        model = BedrockModel(
+            "fixture-model",
+            10,
+            0,
+            9,
+            cache_prompt=True,
+            reasoning_request_fields={"reasoningConfig": {"type": "enabled"}},
+        )
 
         self.assertEqual(
             bedrock_models(listing("fixture", fixture=settings)),

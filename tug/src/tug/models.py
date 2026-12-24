@@ -1,6 +1,7 @@
 """The models Tug answers with, from the shared protocol/conversations/settings.json."""
 
 from collections.abc import Mapping
+from dataclasses import replace
 from typing import Any
 
 from .aws.bedrock import BedrockModel
@@ -13,6 +14,7 @@ _SETTINGS = {
     "temperature": "temperature",
     "callsPerMinute": "calls_per_minute",
     "cachePrompt": "cache_prompt",
+    "reasoningRequestFields": "reasoning_request_fields",
 }
 
 
@@ -47,9 +49,10 @@ def question_helper_model(
     models: Mapping[str, BedrockModel],
     question_helper: Mapping[str, Any] = CONVERSATION["questionHelper"],
 ) -> BedrockModel:
+    """The question helper's model, without its reasoning, so that suggestions come quickly."""
     alias = question_helper["model"]
     if alias not in models:
         raise ValueError(
             f"The question helper's model {alias} is not one of the models in use, {sorted(models)}."
         )
-    return models[alias]
+    return replace(models[alias], reasoning_request_fields=None)
