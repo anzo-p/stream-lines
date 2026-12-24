@@ -43,7 +43,7 @@ class LiveSettingsTests(unittest.TestCase):
     def test_are_the_defaults_without_a_parameter_name(self) -> None:
         client = Mock()
         self.assertEqual(LiveSettingsParameter(client, None).current(), LiveSettings())
-        self.assertEqual(LiveSettingsParameter().current().max_query_attempts, 12)
+        self.assertEqual(LiveSettingsParameter().current().max_query_attempts, 10)
         client.get_parameter.assert_not_called()
 
     def test_reads_the_parameter_again_once_a_minute(self) -> None:

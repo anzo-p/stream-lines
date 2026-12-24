@@ -18,13 +18,14 @@ class Layout:
     partition_date_column: str
     partition_key: str
     partitions: Partitions
+    bounds_required: bool
 
 
 def enforce_partition_filters(
     scopes: list[tuple[Scope, dict[str, exp.Table]]], layouts: dict[str, Layout]
 ) -> None:
-    """Adds partition filters to every scan with date bounds. Rejects a dated query with a scan
-    that has none, so no scan of a dated query reads every partition."""
+    """Adds partition filters to every scan with date bounds. Rejects a dated query in which a scan
+    of a table that requires bounds has none, so no such scan reads every partition."""
     # Recognize simple aliases of each date column in outer WHERE clauses as well.
     date_columns = {layout.partition_date_column for layout in layouts.values()}
     for scope, _ in scopes:
@@ -59,7 +60,7 @@ def enforce_partition_filters(
                     if where is not None
                     else None
                 )
-                if explicit is None or not any(explicit):
+                if layout.bounds_required and (explicit is None or not any(explicit)):
                     unpruned = unpruned or layout
     if dated_query and unpruned is not None:
         raise ValueError(
