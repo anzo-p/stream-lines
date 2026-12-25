@@ -55,6 +55,13 @@ export INFLUX_TOKEN="$(aws ssm get-parameter --region eu-north-1 --with-decrypti
   --name /prod/influxdb/admin-token/init --query Parameter.Value --output text)"
 ```
 
+In the browser, http://localhost:8086 opens the Data Explorer and the [dashboards](dashboards), for queries such as the [examples](queries/example_queries.flux). On AWS, log in with this password, which also gives admin rights. Locally, it is `DOCKER_INFLUXDB_INIT_PASSWORD` in `.env`.
+
+```bash
+aws ssm get-parameter --region eu-north-1 --with-decryption \
+  --name /prod/influxdb/password --query Parameter.Value --output text | pbcopy   # to the clipboard
+```
+
 **Both use port 8086, so run only one at a time,** and check which one it is before you delete anything.
 
 ## Commands
