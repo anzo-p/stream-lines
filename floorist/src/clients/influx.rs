@@ -1,6 +1,6 @@
 use std::{env, ops::Range, time::Duration};
 
-use anyhow::{Context, Result, anyhow, bail, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use chrono::{DateTime, Utc};
 use csv::{ReaderBuilder, StringRecord};
 use reqwest::{Client, Url, header, redirect};
@@ -11,7 +11,6 @@ use crate::{
 };
 
 const MAX_RESPONSE_BYTES: usize = 64 * 1024 * 1024;
-const SECRET_TOKEN_FIELD: &str = "influxdb.token";
 
 pub struct Influx {
     client: Client,
@@ -31,7 +30,7 @@ impl Influx {
         let org = env::var("INFLUXDB_ORG").context("set INFLUXDB_ORG")?;
         let bucket = env::var("INFLUXDB_BUCKET_MARKET_DATA_HISTORICAL")
             .context("set INFLUXDB_BUCKET_MARKET_DATA_HISTORICAL")?;
-        let token = token_from_env().await?;
+        let token = token_from_env_or_parameter_store().await?;
         ensure!(
             !org.is_empty() && !bucket.is_empty() && !token.is_empty(),
             "InfluxDB organization, bucket, and token must be nonempty"
@@ -261,56 +260,30 @@ fn decode(
     })
 }
 
-/// INFLUXDB_TOKEN, or else the token in the Secrets Manager secret named in INFLUXDB_TOKEN_SECRET.
-async fn token_from_env() -> Result<String> {
+async fn token_from_env_or_parameter_store() -> Result<String> {
     if let Ok(token) = env::var("INFLUXDB_TOKEN") {
         return Ok(token);
     }
-    let name =
-        env::var("INFLUXDB_TOKEN_SECRET").context("set INFLUXDB_TOKEN or INFLUXDB_TOKEN_SECRET")?;
+    let name = env::var("INFLUXDB_TOKEN_PARAMETER")
+        .context("set INFLUXDB_TOKEN or INFLUXDB_TOKEN_PARAMETER")?;
     let aws = load_aws_config().await?;
-    let secret = aws_sdk_secretsmanager::Client::new(&aws)
-        .get_secret_value()
-        .secret_id(&name)
+    let output = aws_sdk_ssm::Client::new(&aws)
+        .get_parameter()
+        .name(&name)
+        .with_decryption(true)
         .send()
         .await
-        .with_context(|| format!("read the secret {name}"))?;
-    token_in_secret(secret.secret_string().unwrap_or_default())
-        .with_context(|| format!("read {SECRET_TOKEN_FIELD} from the secret {name}"))
-}
-
-/// Errors never contain the secret.
-fn token_in_secret(secret: &str) -> Result<String> {
-    let fields: serde_json::Map<String, serde_json::Value> =
-        serde_json::from_str(secret).map_err(|_| anyhow!("the secret is not a JSON object"))?;
-    match fields.get(SECRET_TOKEN_FIELD) {
-        Some(serde_json::Value::String(token)) => Ok(token.clone()),
-        _ => bail!("the secret has no {SECRET_TOKEN_FIELD} text"),
-    }
+        .with_context(|| format!("read the parameter {name}"))?;
+    output
+        .parameter()
+        .and_then(|parameter| parameter.value())
+        .map(str::to_owned)
+        .with_context(|| format!("the parameter {name} has no value"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn token_in_secret_reads_the_token_field() {
-        let secret = r#"{"influxdb.token":"abc","other":"x"}"#;
-        assert_eq!(token_in_secret(secret).unwrap(), "abc");
-    }
-
-    #[test]
-    fn token_in_secret_errors_never_contain_the_secret() {
-        for secret in [
-            r#"{"other":"hidden-value"}"#,
-            r#"{"influxdb.token":["hidden-value"]}"#,
-            r#"{"influxdb.token":"hidden-value""#,
-            "hidden-value",
-        ] {
-            let error = format!("{:#}", token_in_secret(secret).unwrap_err());
-            assert!(!error.contains("hidden-value"), "{error}");
-        }
-    }
 
     fn dataset() -> Dataset {
         crate::datasets::semi_hourly_prices()

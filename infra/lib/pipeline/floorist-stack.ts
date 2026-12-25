@@ -18,7 +18,7 @@ export type FlooristStackProps = cdk.NestedStackProps & {
   securityGroup: ec2.ISecurityGroup;
 };
 
-const influxTokenSecretName = 'prod/influxdb/market-data-historical/read';
+const influxTokenParameterName = '/prod/influxdb/market-data-historical/read';
 
 // A sync stays two hours behind the clock and exports again what may have changed since the last one.
 const syncSchedule = scheduler.ScheduleExpression.cron({
@@ -42,11 +42,11 @@ export class FlooristStack extends cdk.NestedStack {
         FLOORIST_OUTPUT: appBucket.s3UrlForObject(lake.parquetPrefix),
         INFLUXDB_BUCKET_MARKET_DATA_HISTORICAL: influxBucketMarketDataHistorical,
         INFLUXDB_ORG: influxOrg,
-        INFLUXDB_TOKEN_SECRET: influxTokenSecretName,
+        INFLUXDB_TOKEN_PARAMETER: influxTokenParameterName,
         INFLUXDB_URL: influxUrl
       },
       memoryLimitMiB: 1024,
-      readableSecrets: [{ id: 'InfluxHistoricalRead', name: influxTokenSecretName }],
+      readableParameters: [{ id: 'InfluxHistoricalRead', name: influxTokenParameterName }],
       serviceName: 'Floorist'
     });
 
