@@ -242,11 +242,12 @@ To create the key pair, and keep its private key to yourself:
 
 and to Parameter Store, as `SecureString` with the token as the value:
 
-| Parameter                                    |
-|----------------------------------------------|
-| `/prod/influxdb/market-data-historical/read` |
-| `/prod/influxdb/market-data-realtime/read`   |
-| `/prod/influxdb/training-data/read-write`    |
+| Parameter                                          |
+|----------------------------------------------------|
+| `/prod/influxdb/market-data-historical/read`       |
+| `/prod/influxdb/market-data-historical/read-write` |
+| `/prod/influxdb/market-data-realtime/read`         |
+| `/prod/influxdb/training-data/read-write`          |
 
 The tokens come in step 5.
 

@@ -1,9 +1,8 @@
 package net.anzop.config
 
 import net.anzop.helpers.Extensions.EnvOps
-import net.anzop.serdes.LocalJsonSerializer
-import software.amazon.awssdk.services.secretsmanager.SecretsManagerClient
-import software.amazon.awssdk.services.secretsmanager.model.GetSecretValueRequest
+import software.amazon.awssdk.services.ssm.SsmClient
+import software.amazon.awssdk.services.ssm.model.GetParameterRequest
 
 import java.net.URL
 
@@ -16,21 +15,20 @@ case class InfluxConfig(
     consumedMeasure: String
   ) extends Serializable
 
-object InfluxConfig extends LocalJsonSerializer {
+object InfluxConfig {
 
-  private def getSecret(secretName: String, key: String): String = {
-    val request = GetSecretValueRequest
+  private def getParameter(name: String): String = {
+    val request = GetParameterRequest
       .builder()
-      .secretId(secretName)
+      .name(name)
+      .withDecryption(true)
       .build()
 
-    val json = SecretsManagerClient
+    SsmClient
       .create()
-      .getSecretValue(request)
-      .secretString()
-
-    jsonValue(json, "influxdb.token")
-      .getOrElse(throw new RuntimeException(s"Key '$key' not found in secret '$secretName'"))
+      .getParameter(request)
+      .parameter()
+      .value()
   }
 
   val values: InfluxConfig = {
@@ -44,7 +42,7 @@ object InfluxConfig extends LocalJsonSerializer {
       readWriteToken = sys
         .env
         .getNonEmpty("INFLUXDB_TOKEN")
-        .getOrElse(getSecret("prod/influxdb/market-data-historical/read-write", "influxdb.token")),
+        .getOrElse(getParameter("/prod/influxdb/market-data-historical/read-write")),
       bucket = sys
         .env
         .getOrThrow("INFLUXDB_BUCKET_MARKET_DATA_HISTORICAL", "INFLUXDB_BUCKET_MARKET_DATA_HISTORICAL is not set"),

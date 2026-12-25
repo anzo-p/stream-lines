@@ -49,7 +49,9 @@ export class CurrentsStack extends cdk.NestedStack {
         ].join(' ')
       },
       memoryLimitMiB: 1024,
-      readableSecrets: [{ id: 'InfluxHistoricalReadWrite', name: 'prod/influxdb/market-data-historical/read-write' }],
+      readableParameters: [
+        { id: 'InfluxHistoricalReadWrite', name: '/prod/influxdb/market-data-historical/read-write' }
+      ],
       serviceName: 'Currents'
     });
 
