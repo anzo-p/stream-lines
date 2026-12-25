@@ -44,12 +44,16 @@ AWS, after [opening the tunnel](../infra/readme.md#open-influxdb):
 
 ```bash
 export INFLUX_HOST=http://localhost:8086 INFLUX_ORG=stream-lines
-export INFLUX_TOKEN="$(aws secretsmanager get-secret-value --region eu-north-1 \
-  --secret-id prod/influxdb/market-data-historical/read-write \
-  --query SecretString --output text | jq -er '."influxdb.token"')"
+export INFLUX_TOKEN="$(aws ssm get-parameter --region eu-north-1 --with-decryption \
+  --name /prod/influxdb/market-data-historical/read-write --query Parameter.Value --output text)"
 ```
 
-This token only covers the historical bucket. The [infra readme](../infra/readme.md#set-up-a-new-account) lists the others. To manage buckets and tokens, use `prod/influxdb/admin-token/init`, which is plain text, so leave out the `| jq` part.
+This token only covers the historical bucket. The [infra readme](../infra/readme.md#set-up-a-new-account) lists the others. To manage buckets and tokens, use the admin token:
+
+```bash
+export INFLUX_TOKEN="$(aws secretsmanager get-secret-value --region eu-north-1 \
+  --secret-id prod/influxdb/admin-token/init --query SecretString --output text)"
+```
 
 **Both use port 8086, so run only one at a time,** and check which one it is before you delete anything.
 
