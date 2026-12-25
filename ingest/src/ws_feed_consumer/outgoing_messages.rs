@@ -1,22 +1,23 @@
+use crate::config::parameter_store::read_parameter;
 use crate::errors::ProcessError;
-use aws_config::BehaviorVersion;
-use aws_sdk_secretsmanager as sm;
 use serde::{Deserialize, Serialize};
 use tokio::sync::OnceCell;
 
 static CREDS: OnceCell<AlpacaCreds> = OnceCell::const_new();
 
-#[derive(Debug, Clone, Deserialize)]
 struct AlpacaCreds {
-    #[serde(rename = "alpaca.authentication.api-key")]
     key: String,
-    #[serde(rename = "alpaca.authentication.api-secret")]
     secret: String,
 }
 
 async fn get_creds() -> Result<&'static AlpacaCreds, ProcessError> {
     CREDS
-        .get_or_try_init(|| async { load_alpaca_creds("prod/alpaca/api").await })
+        .get_or_try_init(|| async {
+            Ok(AlpacaCreds {
+                key: read_parameter("/prod/alpaca/api-key").await?,
+                secret: read_parameter("/prod/alpaca/api-secret").await?,
+            })
+        })
         .await
 }
 
@@ -53,23 +54,4 @@ impl SubMessage {
             quotes: trades.clone(),
         })
     }
-}
-
-async fn load_alpaca_creds(secret_id: &str) -> Result<AlpacaCreds, ProcessError> {
-    let config = aws_config::load_defaults(BehaviorVersion::latest()).await;
-    let client = sm::Client::new(&config);
-
-    let out = client
-        .get_secret_value()
-        .secret_id(secret_id)
-        .send()
-        .await
-        .map_err(|e| ProcessError::AwsSdkError(format!("get_secret_value failed for {secret_id}: {e:?}")))?;
-
-    let s = out
-        .secret_string()
-        .ok_or_else(|| ProcessError::AwsSdkError(format!("secret {secret_id} was binary or empty")))?;
-
-    serde_json::from_str::<AlpacaCreds>(s)
-        .map_err(|_| ProcessError::AwsSdkError(format!("secret JSON parse failed for {secret_id}")))
 }

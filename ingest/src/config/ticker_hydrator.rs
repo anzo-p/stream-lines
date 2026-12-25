@@ -1,4 +1,4 @@
-use crate::config::secrets_manager::get_internal_shared_secret;
+use crate::config::parameter_store::get_internal_shared_secret;
 use crate::config::{AppConfig, FeedType};
 use crate::errors::ProcessError;
 use log::warn;
