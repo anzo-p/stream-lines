@@ -235,7 +235,6 @@ To create the key pair, and keep its private key to yourself:
 | `prod/internal/shared-secret`               | `internal.shared-secret`                                            |
 | `prod/influxdb/admin-token/init`            | Plain text, a long random token of your own                         |
 | `prod/influxdb/admin-password/init`         | Plain text, the password of the first InfluxDB user                 |
-| `prod/influxdb/market-data-historical/read` | `influxdb.token`                                                    |
 | `prod/influxdb/market-data-realtime/write`  | `influxdb.token`                                                    |
 
 and to Parameter Store, as `SecureString`:

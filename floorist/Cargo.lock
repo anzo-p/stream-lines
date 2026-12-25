@@ -360,10 +360,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "aws-sdk-secretsmanager"
-version = "1.130.0"
+name = "aws-sdk-ssm"
+version = "1.140.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8c853bdc5488c19fbb6ee9de8c22d203b9deb9fdd6f36b6759c3e79aae151a43"
+checksum = "b21055c95b64ad48792307e579637329ba1217bc392255118c9444b2b8846e47"
 dependencies = [
  "arc-swap",
  "aws-credential-types",
@@ -1142,7 +1142,7 @@ dependencies = [
  "aws-config",
  "aws-sdk-glue",
  "aws-sdk-s3",
- "aws-sdk-secretsmanager",
+ "aws-sdk-ssm",
  "chrono",
  "clap",
  "csv",
