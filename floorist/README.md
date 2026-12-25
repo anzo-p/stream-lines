@@ -8,7 +8,7 @@ Floorist lays **parquets** with the loving care and nimble hands of a **florist*
 
 This service exports price data from InfluxDB to Parquet files on S3 and publishes them as Athena tables, for [Tug](../tug/readme.md).
 
-## Run
+## Run locally
 
 Use Rust 1.100 or later. Set these in `.env`, log in to AWS, and have InfluxDB running.
 
@@ -19,8 +19,6 @@ INFLUXDB_BUCKET_MARKET_DATA_HISTORICAL=
 INFLUXDB_TOKEN=
 FLOORIST_OUTPUT=s3://your-bucket/parquet
 ```
-
-In AWS, `INFLUXDB_TOKEN_PARAMETER` names the Parameter Store parameter that holds the token.
 
 ```bash
 set -a; source .env; set +a
@@ -45,6 +43,29 @@ cargo run --locked -- --dataset $DATASET --output sample.parquet \
 `--from` is included, `--to` is not. Add `--help` to any command for the rest. If InfluxDB times out, lower `--batch-days`.
 
 Sync is safe to run at any time. It stays two hours behind the clock. Each run exports the unfinished Parquet file again, and a finished one for two more days, to pick up late changes. Older changes need a rebuild.
+
+## Run as an ECS Task
+
+On AWS, `INFLUXDB_TOKEN_PARAMETER` names the Parameter Store parameter that holds the token. To sync now, as the schedule does:
+
+```bash
+export AWS_DEFAULT_REGION=eu-north-1
+CLUSTER="$(aws ecs list-clusters --query "clusterArns[?contains(@, 'StreamLines')] | [0]" --output text)"
+SUBNET="$(aws ec2 describe-subnets --filters Name=tag:aws-cdk:subnet-name,Values=private \
+  --query 'Subnets[0].SubnetId' --output text)"
+GROUP="$(aws ec2 describe-security-groups --filters Name=group-name,Values='*Floorist*' \
+  --query 'SecurityGroups[0].GroupId' --output text)"
+DATASET=securities-semi-hourly-prices
+
+aws ecs run-task \
+  --cluster "$CLUSTER" \
+  --task-definition FlooristTaskDefinition \
+  --launch-type FARGATE \
+  --network-configuration "awsvpcConfiguration={subnets=[$SUBNET],securityGroups=[$GROUP],assignPublicIp=DISABLED}" \
+  --overrides '{"containerOverrides":[{"name":"FlooristContainer","command":["sync","--dataset","'"$DATASET"'"]}]}'
+```
+
+`command` takes any command above, without `cargo run --locked --`.
 
 ## The schema decides
 

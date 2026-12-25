@@ -51,8 +51,8 @@ export INFLUX_TOKEN="$(aws ssm get-parameter --region eu-north-1 --with-decrypti
 This token only covers the historical bucket. The [infra readme](../infra/readme.md#set-up-a-new-account) lists the others. To manage buckets and tokens, use the admin token:
 
 ```bash
-export INFLUX_TOKEN="$(aws secretsmanager get-secret-value --region eu-north-1 \
-  --secret-id prod/influxdb/admin-token/init --query SecretString --output text)"
+export INFLUX_TOKEN="$(aws ssm get-parameter --region eu-north-1 --with-decryption \
+  --name /prod/influxdb/admin-token/init --query Parameter.Value --output text)"
 ```
 
 **Both use port 8086, so run only one at a time,** and check which one it is before you delete anything.

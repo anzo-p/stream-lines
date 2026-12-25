@@ -27,7 +27,7 @@ export class InterfaceEndpointsStack extends cdk.NestedStack {
     [
       { id: 'EcrApiEndpoint', service: ec2.InterfaceVpcEndpointAwsService.ECR },
       { id: 'EcrDockerEndpoint', service: ec2.InterfaceVpcEndpointAwsService.ECR_DOCKER },
-      { id: 'SecretsManagerEndpoint', service: ec2.InterfaceVpcEndpointAwsService.SECRETS_MANAGER }
+      { id: 'SsmEndpoint', service: ec2.InterfaceVpcEndpointAwsService.SSM }
     ].forEach(({ id, service }) => {
       const endpoint = new ec2.InterfaceVpcEndpoint(this, id, {
         privateDnsEnabled: true,
