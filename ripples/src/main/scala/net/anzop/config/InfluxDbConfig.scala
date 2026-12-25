@@ -2,11 +2,10 @@ package net.anzop.config
 
 import net.anzop.helpers.MapExtensions.EnvOps
 import net.anzop.helpers.StreamHelpers.logger
-import net.anzop.serdes.LocalJsonSerializer
 import org.apache.http.client.methods.HttpGet
 import org.apache.http.impl.client.HttpClients
-import software.amazon.awssdk.services.secretsmanager.SecretsManagerClient
-import software.amazon.awssdk.services.secretsmanager.model.GetSecretValueRequest
+import software.amazon.awssdk.services.ssm.SsmClient
+import software.amazon.awssdk.services.ssm.model.GetParameterRequest
 
 import java.net.URL
 import scala.concurrent.duration.DurationInt
@@ -15,7 +14,7 @@ import scala.util.{Failure, Success, Try}
 
 case class InfluxDbConfig(uri: URL, bucket: String, token: String)
 
-object InfluxDbConfig extends LocalJsonSerializer {
+object InfluxDbConfig {
 
   private def checkInfluxDB(): Unit = {
     implicit val ec = scala.concurrent.ExecutionContext.global
@@ -43,19 +42,18 @@ object InfluxDbConfig extends LocalJsonSerializer {
     }
   }
 
-  private def getSecret(secretName: String, key: String): String = {
-    val request = GetSecretValueRequest
+  private def getParameter(name: String): String = {
+    val request = GetParameterRequest
       .builder()
-      .secretId(secretName)
+      .name(name)
+      .withDecryption(true)
       .build()
 
-    val json = SecretsManagerClient
+    SsmClient
       .create()
-      .getSecretValue(request)
-      .secretString()
-
-    jsonValue(json, "influxdb.token")
-      .getOrElse(throw new RuntimeException(s"Key '$key' not found in secret '$secretName'"))
+      .getParameter(request)
+      .parameter()
+      .value()
   }
 
   def make(): InfluxDbConfig = {
@@ -67,7 +65,7 @@ object InfluxDbConfig extends LocalJsonSerializer {
     val token = sys
       .env
       .getNonEmpty("INFLUXDB_TOKEN")
-      .getOrElse(getSecret("prod/influxdb/market-data-realtime/write", "influxdb.token"))
+      .getOrElse(getParameter("/prod/influxdb/market-data-realtime/write"))
     val uriPrefix = s"$baseUrl/api/v2/write?org=$org"
 
     InfluxDbConfig(new URL(uriPrefix), bucket, token)

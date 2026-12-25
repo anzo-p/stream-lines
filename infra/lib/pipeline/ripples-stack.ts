@@ -50,7 +50,7 @@ export class RipplesStack extends cdk.NestedStack {
         ].join(' ')
       },
       memoryLimitMiB: 1024,
-      readableSecrets: [{ id: 'InfluxRealtimeWrite', name: 'prod/influxdb/market-data-realtime/write' }],
+      readableParameters: [{ id: 'InfluxRealtimeWrite', name: '/prod/influxdb/market-data-realtime/write' }],
       serviceName: 'Ripples'
     });
 

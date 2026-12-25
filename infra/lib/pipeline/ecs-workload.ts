@@ -6,12 +6,11 @@ import * as iam from 'aws-cdk-lib/aws-iam';
 import * as logs from 'aws-cdk-lib/aws-logs';
 import * as scheduler from 'aws-cdk-lib/aws-scheduler';
 import * as schedulerTargets from 'aws-cdk-lib/aws-scheduler-targets';
-import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
 import * as servicediscovery from 'aws-cdk-lib/aws-servicediscovery';
 import * as ssm from 'aws-cdk-lib/aws-ssm';
 import { Construct } from 'constructs';
 
-export type ReadableSecret = { id: string; name: string };
+export type ReadableParameter = { id: string; name: string };
 
 export type EcsWorkloadProps = {
   cpu: number;
@@ -21,8 +20,7 @@ export type EcsWorkloadProps = {
   memoryLimitMiB: number;
   port?: number;
   readableParameterPaths?: string[];
-  readableParameters?: ReadableSecret[];
-  readableSecrets?: ReadableSecret[];
+  readableParameters?: ReadableParameter[];
   serviceName: string;
 };
 
@@ -42,7 +40,6 @@ export function defineEcsWorkload(scope: Construct, props: EcsWorkloadProps): Ec
     port,
     readableParameterPaths = [],
     readableParameters = [],
-    readableSecrets = [],
     serviceName
   } = props;
   const constructIdPrefix = props.constructIdPrefix ?? serviceName;
@@ -71,9 +68,6 @@ export function defineEcsWorkload(scope: Construct, props: EcsWorkloadProps): Ec
     ssm.StringParameter.fromSecureStringParameterAttributes(scope, constructIdPrefix + id, {
       parameterName: name
     }).grantRead(taskRole);
-  }
-  for (const { id, name } of readableSecrets) {
-    secretsmanager.Secret.fromSecretNameV2(scope, constructIdPrefix + id, name).grantRead(taskRole);
   }
 
   const taskDefinition = new ecs.FargateTaskDefinition(scope, `${constructIdPrefix}TaskDefinition`, {

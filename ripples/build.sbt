@@ -11,26 +11,26 @@ lazy val root = (project in file("."))
   .enablePlugins(JavaAppPackaging)
 //.enablePlugins(DockerPlugin)
 
-val apacheFlinkVersion    = "1.17.2"
-val awsKinesisVersion     = "4.2.0-1.17"
-val logbackVersion        = "1.4.12"
-val secretsManagerVersion = "2.40.16"
-val slf4jVersion          = "2.0.5"
-val typesafeVersion       = "1.4.2"
+val apacheFlinkVersion = "1.17.2"
+val awsKinesisVersion  = "4.2.0-1.17"
+val awsSdkVersion      = "2.40.16"
+val logbackVersion     = "1.4.12"
+val slf4jVersion       = "2.0.5"
+val typesafeVersion    = "1.4.2"
 
 libraryDependencies ++= Seq(
-  "software.amazon.awssdk"         % "secretsmanager"                      % secretsManagerVersion,
-  "org.apache.flink"               % "flink-clients"                       % apacheFlinkVersion,
-  "org.apache.flink"               % "flink-connector-kinesis"             % awsKinesisVersion,
-  "org.apache.flink"               % "flink-statebackend-rocksdb"          % apacheFlinkVersion,
-  "org.apache.flink"               % "flink-s3-fs-hadoop"                  % apacheFlinkVersion,
-  "org.apache.flink"               %% "flink-streaming-scala"              % apacheFlinkVersion,
-  "org.apache.flink"               %% "flink-scala"                        % apacheFlinkVersion % Provided,
-  "org.apache.flink"               % "flink-streaming-java"                % apacheFlinkVersion % Provided,
-  "org.slf4j"                      % "slf4j-api"                           % slf4jVersion,
-  "ch.qos.logback"                 % "logback-classic"                     % logbackVersion,
-  "com.typesafe"                   % "config"                              % typesafeVersion,
-  "com.thesamet.scalapb"           %% "scalapb-runtime"                    % scalapb.compiler.Version.scalapbVersion % "protobuf"
+  "software.amazon.awssdk" % "ssm"                        % awsSdkVersion,
+  "org.apache.flink"       % "flink-clients"              % apacheFlinkVersion,
+  "org.apache.flink"       % "flink-connector-kinesis"    % awsKinesisVersion,
+  "org.apache.flink"       % "flink-statebackend-rocksdb" % apacheFlinkVersion,
+  "org.apache.flink"       % "flink-s3-fs-hadoop"         % apacheFlinkVersion,
+  "org.apache.flink"       %% "flink-streaming-scala"     % apacheFlinkVersion,
+  "org.apache.flink"       %% "flink-scala"               % apacheFlinkVersion % Provided,
+  "org.apache.flink"       % "flink-streaming-java"       % apacheFlinkVersion % Provided,
+  "org.slf4j"              % "slf4j-api"                  % slf4jVersion,
+  "ch.qos.logback"         % "logback-classic"            % logbackVersion,
+  "com.typesafe"           % "config"                     % typesafeVersion,
+  "com.thesamet.scalapb"   %% "scalapb-runtime"           % scalapb.compiler.Version.scalapbVersion % "protobuf"
 )
 
 libraryDependencies ++= Seq(
