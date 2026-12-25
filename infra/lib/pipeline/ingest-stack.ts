@@ -44,9 +44,10 @@ export class IngestStack extends cdk.NestedStack {
         TOP_TICKERS_API: topTickersApi
       },
       memoryLimitMiB: 512,
-      readableSecrets: [
-        { id: 'AlpacaSecret', name: 'prod/alpaca/api' },
-        { id: 'GatherSharedSecret', name: 'prod/internal/shared-secret' }
+      readableParameters: [
+        { id: 'AlpacaApiKey', name: '/prod/alpaca/api-key' },
+        { id: 'AlpacaApiSecret', name: '/prod/alpaca/api-secret' },
+        { id: 'GatherSharedSecret', name: '/prod/internal/shared-secret' }
       ],
       serviceName: 'Ingest'
     });
