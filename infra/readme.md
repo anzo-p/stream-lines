@@ -227,13 +227,7 @@ To create the key pair, and keep its private key to yourself:
 (umask 077; aws ec2 create-key-pair --key-name <name> --query KeyMaterial --output text > ~/.ssh/<name>.pem)
 ```
 
-**2. Add the secrets** to AWS Secrets Manager
-
-| Secret                                      | Key                                                                 |
-|---------------------------------------------|---------------------------------------------------------------------|
-| `prod/influxdb/market-data-realtime/write`  | `influxdb.token`                                                    |
-
-and to Parameter Store, as `SecureString`:
+**2. Add the secrets** to Parameter Store, as `SecureString`:
 
 | Parameter                                                      | Value                                   |
 |----------------------------------------------------------------|-----------------------------------------|
@@ -244,7 +238,7 @@ and to Parameter Store, as `SecureString`:
 | `/prod/influxdb/admin-token/init`                              | A long random token of your own         |
 | `/prod/influxdb/admin-password/init`                           | The password of the first InfluxDB user |
 | `/prod/influxdb/market-data-historical/read` and `/read-write` | A token                                 |
-| `/prod/influxdb/market-data-realtime/read`                     | A token                                 |
+| `/prod/influxdb/market-data-realtime/read` and `/write`        | A token                                 |
 | `/prod/influxdb/training-data/read-write`                      | A token                                 |
 
 The tokens come in step 5.
