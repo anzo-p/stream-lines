@@ -22,10 +22,9 @@ import org.junit.jupiter.params.provider.MethodSource
 import org.springframework.boot.context.properties.bind.Binder
 import org.springframework.boot.context.properties.source.ConfigurationPropertySources
 import org.springframework.boot.env.YamlPropertySourceLoader
-import org.springframework.boot.json.JsonParserFactory
 import org.springframework.core.env.MapPropertySource
 import org.springframework.core.io.ClassPathResource
-import software.amazon.awssdk.services.secretsmanager.SecretsManagerClient
+import software.amazon.awssdk.services.ssm.SsmClient
 
 /** Asks Alpaca itself, so it can run before the bars are fetched again. Run with ./gradlew alpacaPriceTest. */
 @Tag("alpaca")
@@ -37,7 +36,7 @@ internal class AlpacaPriceTest {
         .priceCorrections
 
     private val alpacaProps by lazy {
-        binderOf("application.yml", alpacaSecret()).bindOrCreate("alpaca", AlpacaProps::class.java)
+        binderOf("application.yml", alpacaKeys()).bindOrCreate("alpaca", AlpacaProps::class.java)
     }
 
     private val alpacaWebClient by lazy { AlpacaConfig(alpacaProps, WebClientFactory()).alpacaWebClient() }
@@ -75,10 +74,12 @@ internal class AlpacaPriceTest {
             .associate { it.marketTimestamp.toLocalDate(nyseTradingHours.zoneId) to it.closingPrice }
     }
 
-    private fun alpacaSecret(): Map<String, Any> =
-        SecretsManagerClient.create().use { client ->
-            JsonParserFactory.getJsonParser()
-                .parseMap(client.getSecretValue { it.secretId("prod/alpaca/api") }.secretString())
+    private fun alpacaKeys(): Map<String, Any> =
+        SsmClient.create().use { client ->
+            listOf("api-key", "api-secret").associate { name ->
+                "alpaca.authentication.$name" to
+                    client.getParameter { it.name("/prod/alpaca/$name").withDecryption(true) }.parameter().value()
+            }
         }
 
     private fun binderOf(yaml: String, secret: Map<String, Any> = emptyMap()): Binder =

@@ -20,6 +20,7 @@ export type EcsWorkloadProps = {
   constructIdPrefix?: string;
   memoryLimitMiB: number;
   port?: number;
+  readableParameterPaths?: string[];
   readableParameters?: ReadableSecret[];
   readableSecrets?: ReadableSecret[];
   serviceName: string;
@@ -39,6 +40,7 @@ export function defineEcsWorkload(scope: Construct, props: EcsWorkloadProps): Ec
     environment,
     memoryLimitMiB,
     port,
+    readableParameterPaths = [],
     readableParameters = [],
     readableSecrets = [],
     serviceName
@@ -50,6 +52,21 @@ export function defineEcsWorkload(scope: Construct, props: EcsWorkloadProps): Ec
     assumedBy: new iam.ServicePrincipal('ecs-tasks.amazonaws.com')
   });
 
+  if (readableParameterPaths.length > 0) {
+    taskRole.addToPolicy(
+      new iam.PolicyStatement({
+        actions: ['ssm:GetParametersByPath'],
+        resources: readableParameterPaths.flatMap((path) => {
+          const pathArn = cdk.Stack.of(scope).formatArn({
+            resource: 'parameter',
+            resourceName: path.replace(/^\/|\/$/g, ''),
+            service: 'ssm'
+          });
+          return [pathArn, `${pathArn}/*`];
+        })
+      })
+    );
+  }
   for (const { id, name } of readableParameters) {
     ssm.StringParameter.fromSecureStringParameterAttributes(scope, constructIdPrefix + id, {
       parameterName: name

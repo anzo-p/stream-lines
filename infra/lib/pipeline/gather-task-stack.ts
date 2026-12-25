@@ -51,11 +51,11 @@ export class GatherTaskStack extends cdk.NestedStack {
       },
       constructIdPrefix: 'GatherTask',
       memoryLimitMiB: 4096,
-      readableSecrets: [
-        { id: 'AlpacaSecret', name: 'prod/alpaca/api' },
-        { id: 'FredSecret', name: 'prod/fred/api' },
-        { id: 'GatherSharedSecret', name: 'prod/internal/shared-secret' },
-        { id: 'InfluxHistoricalReadWrite', name: 'prod/influxdb/market-data-historical/read-write' }
+      readableParameterPaths: [
+        '/prod/alpaca/',
+        '/prod/fred/',
+        '/prod/influxdb/market-data-historical/',
+        '/prod/internal/'
       ],
       serviceName: 'Gather'
     });

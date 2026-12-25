@@ -229,25 +229,26 @@ To create the key pair, and keep its private key to yourself:
 
 **2. Add the secrets** to AWS Secrets Manager
 
-| Secret                                                        | Key                                                                 |
-|---------------------------------------------------------------|---------------------------------------------------------------------|
-| `prod/alpaca/api`                                             | `alpaca.authentication.api-key`, `alpaca.authentication.api-secret` |
-| `prod/fred/api`                                               | `fred.authentication.api-key`                                       |
-| `prod/alphaVantage/api`                                       | `alpha-vantage.authentication.api-key`                              |
-| `prod/internal/shared-secret`                                 | `internal.shared-secret`                                            |
-| `prod/influxdb/admin-token/init`                              | Plain text, a long random token of your own                         |
-| `prod/influxdb/admin-password/init`                           | Plain text, the password of the first InfluxDB user                 |
-| `prod/influxdb/market-data-historical/read` and `/read-write` | `influxdb.token`                                                    |
-| `prod/influxdb/market-data-realtime/write`                    | `influxdb.token`                                                    |
+| Secret                                      | Key                                                                 |
+|---------------------------------------------|---------------------------------------------------------------------|
+| `prod/alpaca/api`                           | `alpaca.authentication.api-key`, `alpaca.authentication.api-secret` |
+| `prod/alphaVantage/api`                     | `alpha-vantage.authentication.api-key`                              |
+| `prod/internal/shared-secret`               | `internal.shared-secret`                                            |
+| `prod/influxdb/admin-token/init`            | Plain text, a long random token of your own                         |
+| `prod/influxdb/admin-password/init`         | Plain text, the password of the first InfluxDB user                 |
+| `prod/influxdb/market-data-historical/read` | `influxdb.token`                                                    |
+| `prod/influxdb/market-data-realtime/write`  | `influxdb.token`                                                    |
 
-and to Parameter Store, as `SecureString` with the token as the value:
+and to Parameter Store, as `SecureString`:
 
-| Parameter                                          |
-|----------------------------------------------------|
-| `/prod/influxdb/market-data-historical/read`       |
-| `/prod/influxdb/market-data-historical/read-write` |
-| `/prod/influxdb/market-data-realtime/read`         |
-| `/prod/influxdb/training-data/read-write`          |
+| Parameter                                                      | Value                                  |
+|----------------------------------------------------------------|----------------------------------------|
+| `/prod/alpaca/api-key` and `/api-secret`                       | The Alpaca API key and secret          |
+| `/prod/fred/api-key`                                           | The FRED API key                       |
+| `/prod/internal/shared-secret`                                 | The same as `internal.shared-secret`   |
+| `/prod/influxdb/market-data-historical/read` and `/read-write` | A token                                |
+| `/prod/influxdb/market-data-realtime/read`                     | A token                                |
+| `/prod/influxdb/training-data/read-write`                      | A token                                |
 
 The tokens come in step 5.
 

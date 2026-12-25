@@ -19,6 +19,7 @@ fred:
 influxdb:
   bucket: ${INFLUXDB_BUCKET_MARKET_DATA_HISTORICAL}
   organization: ${INFLUXDB_ORG}
+  token: ${market-data-historical.read-write}
   url: ${INFLUXDB_URL}
 
 spring:
@@ -27,10 +28,10 @@ spring:
     # noinspection SpringBootApplicationYaml
     import:
       - "classpath:protocol/companies.yaml"
-      - aws-secretsmanager:prod/alpaca/api
-      - aws-secretsmanager:prod/fred/api
-      - aws-secretsmanager:prod/internal/shared-secret
-      - aws-secretsmanager:prod/influxdb/market-data-historical/read-write
+      - aws-parameterstore:/prod/alpaca/?prefix=alpaca.authentication.
+      - aws-parameterstore:/prod/fred/?prefix=fred.authentication.
+      - aws-parameterstore:/prod/internal/?prefix=internal.
+      - aws-parameterstore:/prod/influxdb/market-data-historical/?prefix=market-data-historical.
   web:
     resources:
       add-mappings: false
