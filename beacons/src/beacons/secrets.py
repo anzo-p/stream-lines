@@ -1,35 +1,15 @@
-"""AWS Secrets Manager integration."""
+"""AWS Parameter Store integration."""
 
 from __future__ import annotations
 
-import json
-
 from boto3.session import Session
 
-ALPHAVANTAGE_SECRET = "prod/alphaVantage/api"
-ALPHAVANTAGE_API_KEY_FIELD = "alpha-vantage.authentication.api-key"
-
-
-class SecretError(RuntimeError):
-    """Raised when a secret cannot be resolved into an API key."""
+ALPHAVANTAGE_API_KEY_PARAMETER = "/prod/alpha-vantage/api-key"
 
 
 def get_alphavantage_api_key(session: Session) -> str:
-    """Fetch the Alpha Vantage API key from AWS Secrets Manager."""
+    """Fetch the Alpha Vantage API key from AWS Parameter Store."""
 
-    client = session.client("secretsmanager")
-    return parse_api_key(client.get_secret_value(SecretId=ALPHAVANTAGE_SECRET)["SecretString"])
-
-
-def parse_api_key(secret: str) -> str:
-    """Extract the API key from the JSON of the secret. Errors never contain the secret."""
-
-    try:
-        fields = json.loads(secret)
-    except json.JSONDecodeError:
-        raise SecretError(f"{ALPHAVANTAGE_SECRET} is not JSON.") from None
-
-    api_key = fields.get(ALPHAVANTAGE_API_KEY_FIELD) if isinstance(fields, dict) else None
-    if not isinstance(api_key, str) or not api_key.strip():
-        raise SecretError(f"{ALPHAVANTAGE_SECRET} has no text in {ALPHAVANTAGE_API_KEY_FIELD}.")
-    return api_key.strip()
+    client = session.client("ssm")
+    response = client.get_parameter(Name=ALPHAVANTAGE_API_KEY_PARAMETER, WithDecryption=True)
+    return response["Parameter"]["Value"].strip()
