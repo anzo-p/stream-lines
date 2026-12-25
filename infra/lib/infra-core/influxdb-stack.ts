@@ -3,7 +3,7 @@ import * as cloudmap from 'aws-cdk-lib/aws-servicediscovery';
 import * as ecr from 'aws-cdk-lib/aws-ecr';
 import * as ecs from 'aws-cdk-lib/aws-ecs';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
-import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
+import * as ssm from 'aws-cdk-lib/aws-ssm';
 import { Construct } from 'constructs';
 
 export type InfluxDbStackProps = cdk.NestedStackProps & {
@@ -21,8 +21,8 @@ export type InfluxDbStackProps = cdk.NestedStackProps & {
   vpc: ec2.IVpc;
 };
 
-const initAdminTokenSecretName = 'prod/influxdb/admin-token/init';
-const initPasswordSecretName = 'prod/influxdb/admin-password/init';
+const initAdminTokenParameterName = '/prod/influxdb/admin-token/init';
+const initPasswordParameterName = '/prod/influxdb/admin-password/init';
 const unhealthyMinutesBeforeRestart = 5;
 
 export class InfluxDbStack extends cdk.NestedStack {
@@ -45,8 +45,13 @@ export class InfluxDbStack extends cdk.NestedStack {
     });
 
     imageRepository.grantPull(influxDbInstance.role);
-    [initAdminTokenSecretName, initPasswordSecretName].forEach((name) => {
-      secretsmanager.Secret.fromSecretNameV2(this, name, name).grantRead(influxDbInstance.role);
+    [
+      { id: 'InitAdminTokenParameter', name: initAdminTokenParameterName },
+      { id: 'InitPasswordParameter', name: initPasswordParameterName }
+    ].forEach(({ id, name }) => {
+      ssm.StringParameter.fromSecureStringParameterAttributes(this, id, { parameterName: name }).grantRead(
+        influxDbInstance.role
+      );
     });
 
     influxDbInstance.addUserData(
@@ -83,8 +88,8 @@ type StartScriptArgs = InfluxDbStackProps & { image: string; region: string; reg
 
 function startScript(args: StartScriptArgs): string {
   const { image, initBucket, initMode, initOrg, initRetention, initUsername, port, region, registry } = args;
-  const readSecret = (name: string) =>
-    `aws secretsmanager get-secret-value --region ${region} --secret-id ${name} --query SecretString --output text`;
+  const readParameter = (name: string) =>
+    `aws ssm get-parameter --region ${region} --name ${name} --with-decryption --query Parameter.Value --output text`;
 
   return `
 set -euo pipefail
@@ -115,8 +120,8 @@ aws ecr get-login-password --region ${region} | docker login --username AWS --pa
 docker pull ${image}
 
 echo "Starting InfluxDB"
-INIT_ADMIN_TOKEN="$(${readSecret(initAdminTokenSecretName)})"
-INIT_PASSWORD="$(${readSecret(initPasswordSecretName)})"
+INIT_ADMIN_TOKEN="$(${readParameter(initAdminTokenParameterName)})"
+INIT_PASSWORD="$(${readParameter(initPasswordParameterName)})"
 docker run -d --restart=always --name influxdb \\
   -p ${port}:8086 \\
   -v "$MOUNT_POINT":/var/lib/influxdb2 \\
