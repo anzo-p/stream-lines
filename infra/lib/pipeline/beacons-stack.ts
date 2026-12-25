@@ -35,7 +35,7 @@ export class BeaconsStack extends cdk.NestedStack {
       cpu: 256,
       environment: { S3_DATA_BUCKET: appBucket.bucketName },
       memoryLimitMiB: 512,
-      readableSecrets: [{ id: 'AlphaVantageSecret', name: 'prod/alphaVantage/api' }],
+      readableParameters: [{ id: 'AlphaVantageApiKey', name: '/prod/alpha-vantage/api-key' }],
       serviceName: 'Beacons'
     });
 

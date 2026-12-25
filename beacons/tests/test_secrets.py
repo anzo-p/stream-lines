@@ -1,29 +1,15 @@
-import json
-import traceback
+from unittest.mock import Mock
 
-import pytest
-
-from beacons.secrets import SecretError, parse_api_key
+from beacons.secrets import ALPHAVANTAGE_API_KEY_PARAMETER, get_alphavantage_api_key
 
 
-def test_api_key_is_read_from_its_field() -> None:
-    secret = json.dumps({"alpha-vantage.authentication.api-key": " abc123 ", "other": "x"})
+def test_api_key_is_read_decrypted_from_its_parameter() -> None:
+    session = Mock()
+    parameters = session.client.return_value
+    parameters.get_parameter.return_value = {"Parameter": {"Value": " abc123 "}}
 
-    assert parse_api_key(secret) == "abc123"
-
-
-@pytest.mark.parametrize(
-    "secret",
-    [
-        "TOPSECRET",
-        '"TOPSECRET"',
-        '{"api_key": "TOPSECRET"}',
-        '{"alpha-vantage.authentication.api-key": "", "other": "TOPSECRET"}',
-        '{"alpha-vantage.authentication.api-key": ["TOPSECRET"]}',
-    ],
-)
-def test_unusable_secret_is_rejected_without_exposing_it(secret: str) -> None:
-    with pytest.raises(SecretError) as caught:
-        parse_api_key(secret)
-
-    assert "TOPSECRET" not in "".join(traceback.format_exception(caught.value))
+    assert get_alphavantage_api_key(session) == "abc123"
+    session.client.assert_called_once_with("ssm")
+    parameters.get_parameter.assert_called_once_with(
+        Name=ALPHAVANTAGE_API_KEY_PARAMETER, WithDecryption=True
+    )

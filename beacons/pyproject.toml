@@ -16,7 +16,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
-  "boto3-stubs[glue,s3,secretsmanager]",
+  "boto3-stubs[glue,s3,ssm]",
   "jsonschema",
   "mypy",
   "pytest",

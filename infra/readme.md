@@ -232,7 +232,6 @@ To create the key pair, and keep its private key to yourself:
 | Secret                                      | Key                                                                 |
 |---------------------------------------------|---------------------------------------------------------------------|
 | `prod/alpaca/api`                           | `alpaca.authentication.api-key`, `alpaca.authentication.api-secret` |
-| `prod/alphaVantage/api`                     | `alpha-vantage.authentication.api-key`                              |
 | `prod/internal/shared-secret`               | `internal.shared-secret`                                            |
 | `prod/influxdb/admin-token/init`            | Plain text, a long random token of your own                         |
 | `prod/influxdb/admin-password/init`         | Plain text, the password of the first InfluxDB user                 |
@@ -244,6 +243,7 @@ and to Parameter Store, as `SecureString`:
 | Parameter                                                      | Value                                  |
 |----------------------------------------------------------------|----------------------------------------|
 | `/prod/alpaca/api-key` and `/api-secret`                       | The Alpaca API key and secret          |
+| `/prod/alpha-vantage/api-key`                                  | The Alpha Vantage API key              |
 | `/prod/fred/api-key`                                           | The FRED API key                       |
 | `/prod/internal/shared-secret`                                 | The same as `internal.shared-secret`   |
 | `/prod/influxdb/market-data-historical/read` and `/read-write` | A token                                |
