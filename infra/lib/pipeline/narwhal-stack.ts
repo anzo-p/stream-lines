@@ -67,10 +67,10 @@ export class NarwhalStack extends cdk.NestedStack {
         S3_TRAINING_KEY: drawdownTrainingDataDirname
       },
       memoryLimitMiB: 512,
-      readableSecrets: [
-        { id: 'InfluxHistoricalRead', name: 'prod/influxdb/market-data-historical/read' },
-        { id: 'InfluxRealtimeRead', name: 'prod/influxdb/market-data-realtime/read' },
-        { id: 'InfluxTrainingWrite', name: 'prod/influxdb/training-data/read-write' }
+      readableParameters: [
+        { id: 'InfluxHistoricalRead', name: '/prod/influxdb/market-data-historical/read' },
+        { id: 'InfluxRealtimeRead', name: '/prod/influxdb/market-data-realtime/read' },
+        { id: 'InfluxTrainingWrite', name: '/prod/influxdb/training-data/read-write' }
       ],
       serviceName: 'Narwhal'
     });

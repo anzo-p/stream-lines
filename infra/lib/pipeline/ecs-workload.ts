@@ -8,6 +8,7 @@ import * as scheduler from 'aws-cdk-lib/aws-scheduler';
 import * as schedulerTargets from 'aws-cdk-lib/aws-scheduler-targets';
 import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
 import * as servicediscovery from 'aws-cdk-lib/aws-servicediscovery';
+import * as ssm from 'aws-cdk-lib/aws-ssm';
 import { Construct } from 'constructs';
 
 export type ReadableSecret = { id: string; name: string };
@@ -19,7 +20,8 @@ export type EcsWorkloadProps = {
   constructIdPrefix?: string;
   memoryLimitMiB: number;
   port?: number;
-  readableSecrets: ReadableSecret[];
+  readableParameters?: ReadableSecret[];
+  readableSecrets?: ReadableSecret[];
   serviceName: string;
 };
 
@@ -37,7 +39,8 @@ export function defineEcsWorkload(scope: Construct, props: EcsWorkloadProps): Ec
     environment,
     memoryLimitMiB,
     port,
-    readableSecrets,
+    readableParameters = [],
+    readableSecrets = [],
     serviceName
   } = props;
   const constructIdPrefix = props.constructIdPrefix ?? serviceName;
@@ -47,6 +50,11 @@ export function defineEcsWorkload(scope: Construct, props: EcsWorkloadProps): Ec
     assumedBy: new iam.ServicePrincipal('ecs-tasks.amazonaws.com')
   });
 
+  for (const { id, name } of readableParameters) {
+    ssm.StringParameter.fromSecureStringParameterAttributes(scope, constructIdPrefix + id, {
+      parameterName: name
+    }).grantRead(taskRole);
+  }
   for (const { id, name } of readableSecrets) {
     secretsmanager.Secret.fromSecretNameV2(scope, constructIdPrefix + id, name).grantRead(taskRole);
   }

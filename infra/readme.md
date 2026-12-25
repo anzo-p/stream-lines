@@ -238,10 +238,17 @@ To create the key pair, and keep its private key to yourself:
 | `prod/influxdb/admin-token/init`                              | Plain text, a long random token of your own                         |
 | `prod/influxdb/admin-password/init`                           | Plain text, the password of the first InfluxDB user                 |
 | `prod/influxdb/market-data-historical/read` and `/read-write` | `influxdb.token`                                                    |
-| `prod/influxdb/market-data-realtime/read` and `/write`        | `influxdb.token`                                                    |
-| `prod/influxdb/training-data/read-write`                      | `influxdb.token`                                                    |
+| `prod/influxdb/market-data-realtime/write`                    | `influxdb.token`                                                    |
 
-The `influxdb.token` values come in step 5.
+and to Parameter Store, as `SecureString` with the token as the value:
+
+| Parameter                                    |
+|----------------------------------------------|
+| `/prod/influxdb/market-data-historical/read` |
+| `/prod/influxdb/market-data-realtime/read`   |
+| `/prod/influxdb/training-data/read-write`    |
+
+The tokens come in step 5.
 
 **3. Fill in `infra/.env`.** [lib/settings.ts](lib/settings.ts) lists the names. Any `cdk` command tells which ones are missing.
 
@@ -266,7 +273,7 @@ npx cdk deploy StreamLines-Infra
 
 Later on, always run `npx cdk diff StreamLines-Infra` first. If it wants to replace the InfluxDB machine, [replace it by hand](#replace-the-machine) instead.
 
-**5. Create the InfluxDB buckets and tokens.** [Open InfluxDB](#open-it), and log in with `INFLUXDB_INIT_USERNAME` and the password above. Create the buckets named in `.env`, and one token for each secret above.
+**5. Create the InfluxDB buckets and tokens.** [Open InfluxDB](#open-it), and log in with `INFLUXDB_INIT_USERNAME` and the password above. Create the buckets named in `.env`, and one token for each secret and parameter above.
 
 **6. Let GitHub in, and upload the images.** Deploy the role, and save its address as a variable on GitHub:
 
