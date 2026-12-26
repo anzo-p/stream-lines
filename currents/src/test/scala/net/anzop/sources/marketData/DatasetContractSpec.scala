@@ -30,7 +30,7 @@ class DatasetContractSpec extends AnyFlatSpec with Matchers {
 
   // the deployed value; INFLUXDB_CONSUME_MEASURE, e.g. from currents/.env, overrides it
   private val consumedMeasure =
-    sys.env.getOrElse("INFLUXDB_CONSUME_MEASURE", "index-daily-change-regular-hours")
+    sys.env.getOrElse("INFLUXDB_CONSUME_MEASURE", "index-daily-change-regular-hours-cap-weight")
 
   private val fieldEquals = """r(?:\._field|\["_field"\])\s*==\s*"([^"]+)"""".r
   private val fieldInSet  = """contains\(value:\s*r(?:\._field|\["_field"\]),\s*set:\s*\[([^\]]*)\]""".r
