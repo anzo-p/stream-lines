@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 type AthenaSection = { database: string; owner?: string; table: string };
-type DatasetRegistry = { datasets: Record<string, { athena?: AthenaSection }> };
+type FileSection = { owner: string; storage: { key: string } };
+type DatasetRegistry = { datasets: Record<string, { athena?: AthenaSection; file?: FileSection }> };
 
 export type ProtocolGlueTable = { datasetId: string; name: string; owner: string };
 export type ProtocolGlueDatabase = { name: string; tables: ProtocolGlueTable[] };
@@ -10,8 +11,18 @@ export type ProtocolGlueDatabase = { name: string; tables: ProtocolGlueTable[] }
 const datasetsJson = join(__dirname, '../../../protocol/datasets/datasets.json');
 const glueName = /^[a-z0-9_]+$/;
 
+export function protocolFileKey(datasetId: string): string {
+  const key = readRegistry().datasets[datasetId]?.file?.storage.key;
+  if (!key) {
+    throw new Error(`datasets.json has no dataset ${datasetId} kept as a file`);
+  }
+  return key;
+}
+
+export const companyShareCountsKey = protocolFileKey('company-share-counts');
+
 export function protocolGlueDatabase(): ProtocolGlueDatabase {
-  const { datasets } = JSON.parse(readFileSync(datasetsJson, 'utf8')) as DatasetRegistry;
+  const { datasets } = readRegistry();
   const athenaSections = Object.entries(datasets).flatMap(([datasetId, { athena }]) =>
     athena ? [{ athena, datasetId }] : []
   );
@@ -27,6 +38,10 @@ export function protocolGlueDatabase(): ProtocolGlueDatabase {
     throw new Error(`athena.database ${name} must use lowercase letters, digits and underscores`);
   }
   return { name, tables: athenaSections.map(({ athena, datasetId }) => glueTableOf(datasetId, athena)) };
+}
+
+function readRegistry(): DatasetRegistry {
+  return JSON.parse(readFileSync(datasetsJson, 'utf8')) as DatasetRegistry;
 }
 
 function glueTableOf(datasetId: string, { owner, table }: AthenaSection): ProtocolGlueTable {

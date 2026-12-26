@@ -6,6 +6,7 @@ import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as scheduler from 'aws-cdk-lib/aws-scheduler';
 import { Construct } from 'constructs';
 import { LakeStack } from '../lake/main-stack';
+import { companyShareCountsKey } from '../lake/schema-lookups';
 import { defineEcsWorkload, runOnSchedules } from './ecs-workload';
 
 export type BeaconsStackProps = cdk.NestedStackProps & {
@@ -44,6 +45,7 @@ export class BeaconsStack extends cdk.NestedStack {
       appBucket.grantRead(beacons.taskRole, `${path}/*`);
       appBucket.grantPut(beacons.taskRole, `${path}/*`);
     }
+    appBucket.grantPut(beacons.taskRole, companyShareCountsKey);
     beacons.taskRole.addToPolicy(
       new iam.PolicyStatement({
         actions: ['glue:GetTable', 'glue:CreateTable', 'glue:UpdateTable'],
