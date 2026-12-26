@@ -229,8 +229,8 @@
             "nullable": false
           },
           {
-            "property": "prevPriceChangeAvg",
-            "name": "prev_price_change_avg",
+            "property": "prevPriceChangeClose",
+            "name": "prev_price_change_close",
             "arrowType": "float64",
             "glueType": "double",
             "nullable": false
@@ -238,6 +238,20 @@
           {
             "property": "totalTradingValue",
             "name": "total_trading_value",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": false
+          },
+          {
+            "property": "weightInEqualIndex",
+            "name": "weight_in_equal_index",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": false
+          },
+          {
+            "property": "weightInCapIndex",
+            "name": "weight_in_cap_index",
             "arrowType": "float64",
             "glueType": "double",
             "nullable": false
@@ -282,10 +296,10 @@
         "mapping": "price-change-v1"
       }
     },
-    "index-daily-change-regular-hours": {
+    "index-daily-change-regular-hours-equal-weight": {
       "schema": "price-change.v1.schema.json",
       "aggregationPeriod": "P1D",
-      "grain": "One row per day for this project's own index of the securities in these datasets. It is equally weighted and rebalanced daily: each day it moves by the mean change of its members. It follows the broad market only loosely, and is not the S&P 500 or a copy of it. Its purpose is to trace its development back to the companies behind it. Ticker and company are INDEX.",
+      "grain": "One row per day for this project's equal-weight index of the securities in these datasets. It is rebalanced daily: each day it moves by the mean close-to-close change of its members, so every member weighs the same. It shows the average member, not the market, and is not the S&P 500 or a copy of it. Ticker and company are INDEX.",
       "timestampSemantics": "UTC midnight at the start of the index date.",
       "regularTradingHoursSemantics": "Regular trading hours only.",
       "key": [
@@ -299,18 +313,43 @@
           "on": [
             "marketTimestamp"
           ],
-          "description": "Each price field is the previous index value times the mean over the same date's member rows of that field / prevPriceChangeAvg, so every member weighs the same. A member counts from its second day; on its first, priceChangeAvg equals prevPriceChangeAvg. A member's contribution to the index's move of a day, in index points, is the index's prevPriceChangeAvg * (priceChangeAvg / prevPriceChangeAvg - 1) / the number of members that count. The contributions add up to the index's priceChangeAvg - prevPriceChangeAvg, and those of several days can be summed. totalTradingValue is the sum over all member rows."
+          "description": "Each price field is the previous index close times the sum over the same date's member rows of weightInEqualIndex * that field / prevPriceChangeClose. A member counts from its second day: on its first, its weightInEqualIndex is 0. A member's contribution to the index's move of a day, in index points, is the index's prevPriceChangeClose * weightInEqualIndex * (priceChangeClose / prevPriceChangeClose - 1). The contributions add up to the index's priceChangeClose - prevPriceChangeClose, and those of several days can be summed. totalTradingValue is the sum over all member rows."
         }
       },
       "influx": {
-        "measurement": "index-daily-change-regular-hours",
+        "measurement": "index-daily-change-regular-hours-equal-weight",
+        "mapping": "price-change-v1"
+      }
+    },
+    "index-daily-change-regular-hours-cap-weight": {
+      "schema": "price-change.v1.schema.json",
+      "aggregationPeriod": "P1D",
+      "grain": "One row per day for this project's cap-weight index of the securities in these datasets. Each day it moves by its members' close-to-close changes, each weighted by its market cap at the previous close. It follows the S&P 500's daily, weekly and monthly moves closely, but it is not the S&P 500 or a copy of it: it has fewer members, and its long-run growth differs. Its purpose is to trace the market's moves back to the companies behind them. Ticker and company are INDEX.",
+      "timestampSemantics": "UTC midnight at the start of the index date.",
+      "regularTradingHoursSemantics": "Regular trading hours only.",
+      "key": [
+        "marketTimestamp",
+        "ticker"
+      ],
+      "sessionSemantics": "The index date is the New York session date. Its row covers the regular session, 09:30 to 16:00 New York time, or to 13:00 on early-close days. The closing auction is not included.",
+      "coverageSemantics": "One row per session date on which any member traded in regular hours. Weekends and market holidays have no rows.",
+      "derivedFrom": {
+        "securities-daily-change-regular-hours": {
+          "on": [
+            "marketTimestamp"
+          ],
+          "description": "Each price field is the previous index close times the sum over the same date's member rows of weightInCapIndex * that field / prevPriceChangeClose. A member counts from its second day, and only with a share count: otherwise its weightInCapIndex is 0. A member's contribution to the index's move of a day, in index points, is the index's prevPriceChangeClose * weightInCapIndex * (priceChangeClose / prevPriceChangeClose - 1). The contributions add up to the index's priceChangeClose - prevPriceChangeClose, and those of several days can be summed. totalTradingValue is the sum over all member rows."
+        }
+      },
+      "influx": {
+        "measurement": "index-daily-change-regular-hours-cap-weight",
         "mapping": "price-change-v1"
       },
       "athena": {
         "catalog": "AwsDataCatalog",
         "catalogService": "AWS Glue",
         "database": "stream_lines_equity_research",
-        "table": "index_daily_change_regular_hours",
+        "table": "index_daily_change_regular_hours_cap_weight",
         "owner": "floorist",
         "partitionPeriod": "P1Y",
         "description": "Athena reads the snapshot selected by the Glue table. For a partitioned snapshot, Glue resolves each partition to an S3 manifest listing the Parquet files.",
@@ -385,8 +424,8 @@
             "nullable": false
           },
           {
-            "property": "prevPriceChangeAvg",
-            "name": "prev_price_change_avg",
+            "property": "prevPriceChangeClose",
+            "name": "prev_price_change_close",
             "arrowType": "float64",
             "glueType": "double",
             "nullable": false
@@ -394,6 +433,20 @@
           {
             "property": "totalTradingValue",
             "name": "total_trading_value",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": false
+          },
+          {
+            "property": "weightInEqualIndex",
+            "name": "weight_in_equal_index",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": false
+          },
+          {
+            "property": "weightInCapIndex",
+            "name": "weight_in_cap_index",
             "arrowType": "float64",
             "glueType": "double",
             "nullable": false
@@ -410,10 +463,10 @@
         ]
       }
     },
-    "index-daily-change-extended-hours": {
+    "index-daily-change-extended-hours-equal-weight": {
       "schema": "price-change.v1.schema.json",
       "aggregationPeriod": "P1D",
-      "grain": "One row per day for this project's own index of the securities in these datasets. It is equally weighted and rebalanced daily: each day it moves by the mean change of its members. It follows the broad market only loosely, and is not the S&P 500 or a copy of it. Its purpose is to trace its development back to the companies behind it. Ticker and company are INDEX.",
+      "grain": "One row per day for this project's equal-weight index of the securities in these datasets. It is rebalanced daily: each day it moves by the mean close-to-close change of its members, so every member weighs the same. It shows the average member, not the market, and is not the S&P 500 or a copy of it. Ticker and company are INDEX.",
       "timestampSemantics": "UTC midnight at the start of the index date.",
       "regularTradingHoursSemantics": "Includes extended trading hours.",
       "key": [
@@ -427,11 +480,36 @@
           "on": [
             "marketTimestamp"
           ],
-          "description": "Each price field is the previous index value times the mean over the same date's member rows of that field / prevPriceChangeAvg, so every member weighs the same. A member counts from its second day; on its first, priceChangeAvg equals prevPriceChangeAvg. A member's contribution to the index's move of a day, in index points, is the index's prevPriceChangeAvg * (priceChangeAvg / prevPriceChangeAvg - 1) / the number of members that count. The contributions add up to the index's priceChangeAvg - prevPriceChangeAvg, and those of several days can be summed. totalTradingValue is the sum over all member rows."
+          "description": "Each price field is the previous index close times the sum over the same date's member rows of weightInEqualIndex * that field / prevPriceChangeClose. A member counts from its second day: on its first, its weightInEqualIndex is 0. A member's contribution to the index's move of a day, in index points, is the index's prevPriceChangeClose * weightInEqualIndex * (priceChangeClose / prevPriceChangeClose - 1). The contributions add up to the index's priceChangeClose - prevPriceChangeClose, and those of several days can be summed. totalTradingValue is the sum over all member rows."
         }
       },
       "influx": {
-        "measurement": "index-daily-change-extended-hours",
+        "measurement": "index-daily-change-extended-hours-equal-weight",
+        "mapping": "price-change-v1"
+      }
+    },
+    "index-daily-change-extended-hours-cap-weight": {
+      "schema": "price-change.v1.schema.json",
+      "aggregationPeriod": "P1D",
+      "grain": "One row per day for this project's cap-weight index of the securities in these datasets. Each day it moves by its members' close-to-close changes, each weighted by its market cap at the previous close. It follows the S&P 500's daily, weekly and monthly moves closely, but it is not the S&P 500 or a copy of it: it has fewer members, and its long-run growth differs. Its purpose is to trace the market's moves back to the companies behind them. Ticker and company are INDEX.",
+      "timestampSemantics": "UTC midnight at the start of the index date.",
+      "regularTradingHoursSemantics": "Includes extended trading hours.",
+      "key": [
+        "marketTimestamp",
+        "ticker"
+      ],
+      "sessionSemantics": "The index date is the New York calendar date. Its row covers every 30-minute window of that date, including pre-market, after-hours and overnight trading. Overnight windows on a Sunday evening are in no row.",
+      "coverageSemantics": "One row per New York date on which any member traded. Weekends and market holidays have no rows.",
+      "derivedFrom": {
+        "securities-daily-change-extended-hours": {
+          "on": [
+            "marketTimestamp"
+          ],
+          "description": "Each price field is the previous index close times the sum over the same date's member rows of weightInCapIndex * that field / prevPriceChangeClose. A member counts from its second day, and only with a share count: otherwise its weightInCapIndex is 0. A member's contribution to the index's move of a day, in index points, is the index's prevPriceChangeClose * weightInCapIndex * (priceChangeClose / prevPriceChangeClose - 1). The contributions add up to the index's priceChangeClose - prevPriceChangeClose, and those of several days can be summed. totalTradingValue is the sum over all member rows."
+        }
+      },
+      "influx": {
+        "measurement": "index-daily-change-extended-hours-cap-weight",
         "mapping": "price-change-v1"
       }
     },
@@ -993,6 +1071,31 @@
         ]
       }
     },
+    "company-share-counts": {
+      "schema": "share-count.v1.schema.json",
+      "grain": "One row per company: the share count of its newest quarterly balance sheet. Gather weighs the members of the cap-weight indexes by it.",
+      "key": [
+        "ticker"
+      ],
+      "coverageSemantics": "A company has a row only after its balance sheets have been fetched, and only if a quarterly one gives a share count.",
+      "derivedFrom": {
+        "company-balance-sheets": {
+          "on": [
+            "ticker"
+          ],
+          "description": "For each ticker, the quarterly row with the newest fiscalDateEnding whose commonStockSharesOutstanding is not null."
+        }
+      },
+      "file": {
+        "owner": "beacons",
+        "storage": {
+          "service": "Amazon S3",
+          "format": "json",
+          "key": "beacons/company-share-counts.json"
+        },
+        "description": "One JSON array of rows. Beacons rewrites the whole file each run, after it publishes the balance sheets."
+      }
+    },
     "company-cash-flows": {
       "schema": "cash-flow.v1.schema.json",
       "grain": "One cash flow statement per company, fiscal period type and fiscal period.",
@@ -1368,15 +1471,25 @@
           "type": "float",
           "rollup": "mean"
         },
-        "prevPriceChangeAvg": {
-          "name": "prevPriceChangeAvg",
+        "prevPriceChangeClose": {
+          "name": "prevPriceChangeClose",
           "type": "float",
-          "rollup": "mean"
+          "rollup": "first"
         },
         "totalTradingValue": {
           "name": "totalTradingValue",
           "type": "float",
           "rollup": "sum"
+        },
+        "weightInEqualIndex": {
+          "name": "weightInEqualIndex",
+          "type": "float",
+          "rollup": "mean"
+        },
+        "weightInCapIndex": {
+          "name": "weightInCapIndex",
+          "type": "float",
+          "rollup": "mean"
         }
       }
     }
