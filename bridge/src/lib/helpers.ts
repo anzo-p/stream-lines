@@ -21,13 +21,6 @@ export async function copied(text: string): Promise<boolean> {
 export const dateAndTime = (date: Date): string =>
 	date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
-export const shortDate = (date: Date): string =>
-	date.toLocaleDateString(undefined, {
-		day: 'numeric',
-		month: 'short',
-		year: date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric'
-	});
-
 export const sleep = (ms: number): Promise<void> =>
 	new Promise((resolve) => setTimeout(resolve, ms));
 
