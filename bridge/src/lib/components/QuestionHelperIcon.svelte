@@ -94,8 +94,10 @@
 >
 	<!-- The halo: on while Tug works on the suggestions. -->
 	<span
-		class="pointer-events-none absolute top-1/2 left-1/2 size-9 -translate-x-1/2 -translate-y-1/2 rounded-full transition-opacity duration-300 ease-out"
-		class:opacity-0={!working}
+		class={[
+			'pointer-events-none absolute top-1/2 left-1/2 size-9 -translate-x-1/2 -translate-y-1/2 rounded-full transition-opacity duration-300 ease-out',
+			{ 'opacity-0': !working }
+		]}
 		style:background={halo}
 	></span>
 	<svg

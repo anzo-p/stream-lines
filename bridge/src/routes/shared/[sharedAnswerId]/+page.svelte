@@ -60,7 +60,7 @@
 		<SignIn label="Sign in to see it" />
 	</div>
 {:else if view.kind === 'yours'}
-	{@const messages = sharedMessagesIn(view.shared)}
+	{const messages = $derived(sharedMessagesIn(view.shared))}
 	<div class="flex-1 overflow-y-auto">
 		<div class="thread-column space-y-8 px-4 py-8">
 			<p class="text-center text-sm text-zinc-500">
