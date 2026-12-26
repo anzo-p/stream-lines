@@ -9,7 +9,7 @@
 // linear index value development
 from(bucket: "stream-lines-market-data-historical")
   |> range(start: time(v: "2016-01-01"), stop: now())
-  |> filter(fn: (r) => r["_measurement"] == "index-daily-change-regular-hours")
+  |> filter(fn: (r) => r["_measurement"] == "index-daily-change-regular-hours-equal-weight")
   |> filter(fn: (r) => r["_field"] == "priceChangeAvg")
   |> aggregateWindow(every: 1w, fn: mean, createEmpty: false)
 
@@ -28,7 +28,7 @@ backShift = (
 
 base = from(bucket: "stream-lines-market-data-historical")
   |> range(start: start, stop: now())
-  |> filter(fn: (r) => r["_measurement"] == "index-daily-change-regular-hours")
+  |> filter(fn: (r) => r["_measurement"] == "index-daily-change-regular-hours-equal-weight")
   |> filter(fn: (r) => r["_field"] == "priceChangeAvg")
   // min, max, first, last, mean, median, sum, count
   |> aggregateWindow(every: 1w, fn: last, createEmpty: false)
@@ -59,7 +59,7 @@ start = -48mo // time(v: "2016-01-01"), -60mo
 
 baseQuery = from(bucket: "stream-lines-market-data-historical")
   |> range(start: start, stop: now())
-  |> filter(fn: (r) => r["_measurement"] == "index-daily-change-regular-hours")
+  |> filter(fn: (r) => r["_measurement"] == "index-daily-change-regular-hours-equal-weight")
 
 aggregateField = (table, field, fn, alias) => table
   |> filter(fn: (r) => r._field == field)
@@ -79,10 +79,10 @@ union(tables: [
 start = -60mo // time(v: "2016-01-05"), -60mo
 
 base_filter = (r) =>
-  r._measurement == "index-daily-change-regular-hours"
-  and (r._field == "priceChangeAvg" or r._field == "prevPriceChangeAvg")
+  r._measurement == "index-daily-change-regular-hours-equal-weight"
+  and (r._field == "priceChangeClose" or r._field == "prevPriceChangeClose")
 
-priceChangePercentage = (r) => (r["priceChangeAvg"] - r["prevPriceChangeAvg"]) / r["prevPriceChangeAvg"] * 100.0
+priceChangePercentage = (r) => (r["priceChangeClose"] - r["prevPriceChangeClose"]) / r["prevPriceChangeClose"] * 100.0
 
 base = from(bucket: "stream-lines-market-data-historical")
   |> range(start: start, stop: now())
@@ -117,7 +117,7 @@ backShift = (
 getField = (
   start = start,
   stop = now(),
-  measurement = "index-daily-change-regular-hours"
+  measurement = "index-daily-change-regular-hours-equal-weight"
   field,
 ) => 
   from(bucket: "stream-lines-market-data-historical")
@@ -165,8 +165,8 @@ start = -13mo
 stop = now()
 
 base_filter = (r) =>
-  r._measurement == "index-daily-change-regular-hours"
-  and (r._field == "priceChangeAvg" or r._field == "prevPriceChangeAvg" or r._field == "totalTradingValue")
+  r._measurement == "index-daily-change-regular-hours-equal-weight"
+  and (r._field == "priceChangeClose" or r._field == "prevPriceChangeClose" or r._field == "totalTradingValue")
 
 from(bucket: "stream-lines-market-data-historical")
   |> range(start: start, stop: stop)
@@ -176,7 +176,7 @@ from(bucket: "stream-lines-market-data-historical")
       r with
       ticker: r.ticker,
       company: r.company,
-      _value: if r["priceChangeAvg"] > r["prevPriceChangeAvg"] then r["totalTradingValue"] else r["totalTradingValue"] * -1.0
+      _value: if r["priceChangeClose"] > r["prevPriceChangeClose"] then r["totalTradingValue"] else r["totalTradingValue"] * -1.0
     }))
 
 
@@ -188,7 +188,7 @@ startResults = time(v: "2017-01-01")
 
 from(bucket: "stream-lines-market-data-historical")
   |> range(start: startResults, stop: now())
-  |> filter(fn: (r) => r["_measurement"] == "index-daily-change-regular-hours")
+  |> filter(fn: (r) => r["_measurement"] == "index-daily-change-regular-hours-equal-weight")
   |> filter(fn: (r) => r["_field"] == "priceChangeAvg")
   |> filter(fn: (r) => r["_time"] > startResults)
   |> filter(fn: (r) => r["_value"] > 1.0)
@@ -228,12 +228,12 @@ excluded = []
 start = -13w
 stop = now()
 
-priceChangePercentage = (r) => (r["priceChangeAvg"] - r["prevPriceChangeAvg"]) / r["prevPriceChangeAvg"] * 100.0
+priceChangePercentage = (r) => (r["priceChangeClose"] - r["prevPriceChangeClose"]) / r["prevPriceChangeClose"] * 100.0
 
 from(bucket: "stream-lines-market-data-historical")
   |> range(start: start, stop: stop)
   |> filter(fn: (r) => r["_measurement"] == "securities-daily-change-extended-hours")
-  |> filter(fn: (r) => r["_field"] == "priceChangeAvg" or  r["_field"] == "prevPriceChangeAvg")
+  |> filter(fn: (r) => r["_field"] == "priceChangeClose" or  r["_field"] == "prevPriceChangeClose")
   |> filter(fn: (r) => (length(arr: included) == 0 or contains(value: r.ticker, set: included))) // only when not empty
   |> filter(fn: (r) => (length(arr: excluded) == 0 or not contains(value: r.ticker, set: excluded))) // o/wise all except these 
   |> pivot(rowKey:["_time"], columnKey: ["_field"], valueColumn: "_value")
@@ -277,7 +277,7 @@ isEmpty = (arr) => length(arr) == 0
 
 base_filter = (r) =>
   r._measurement == "securities-daily-change-regular-hours" // "securities-daily-change-extended-hours"
-  and (r._field == "priceChangeAvg" or r._field == "prevPriceChangeAvg" or r._field == "totalTradingValue")
+  and (r._field == "priceChangeClose" or r._field == "prevPriceChangeClose" or r._field == "totalTradingValue")
   and (length(arr: included) == 0 or contains(value: r.ticker, set: included)) // only when not empty
   and (length(arr: excluded) == 0 or not contains(value: r.ticker, set: excluded)) // o/wise all except these 
 
@@ -289,7 +289,7 @@ from(bucket: "stream-lines-market-data-historical")
       r with
       ticker: r.ticker,
       company: r.company,
-      _value: if r["priceChangeAvg"] > r["prevPriceChangeAvg"] then r["totalTradingValue"] else r["totalTradingValue"] * -1.0
+      _value: if r["priceChangeClose"] > r["prevPriceChangeClose"] then r["totalTradingValue"] else r["totalTradingValue"] * -1.0
     }))
   |> keep(columns: ["_time", "_value", "ticker", "company"])
 
@@ -347,7 +347,7 @@ indexRelevance = 0.5 // higher values emphasise days when the index itself moves
 indexDirection = "" // { "bull", "bear", "flat", else shows all }
 flatLimit = 0.2 // from experience with data yields less measures than "bear" over any indexRelevance
 
-priceChangeRate = (r) => ((r["priceChangeAvg"] - r["prevPriceChangeAvg"]) / r["prevPriceChangeAvg"]) * 100.0
+priceChangeRate = (r) => ((r["priceChangeClose"] - r["prevPriceChangeClose"]) / r["prevPriceChangeClose"]) * 100.0
 
 attribution = (index, member, indexRelevance) =>
   // think: member / f(index, indexRelevance)
@@ -367,9 +367,9 @@ base = (measurement) =>
   from(bucket: "stream-lines-market-data-historical")
     |> range(start: start, stop: stop)
     |> filter(fn: (r) => r["_measurement"] == measurement)
-    |> filter(fn: (r) => r["_field"] == "priceChangeAvg" or  r["_field"] == "prevPriceChangeAvg")
+    |> filter(fn: (r) => r["_field"] == "priceChangeClose" or  r["_field"] == "prevPriceChangeClose")
 
-index = base(measurement: "index-daily-change-regular-hours")
+index = base(measurement: "index-daily-change-regular-hours-equal-weight")
   |> plotPriceChange()
   |> filter(fn: (r) =>
     // comanies that push or drag the index
@@ -402,5 +402,21 @@ join(
       ticker: r.ticker,
       company: r.company,
       _value: attribution(index: r.index, member: r.member, indexRelevance: indexRelevance)
+    }))
+  |> cumulativeSum(columns: ["_value"])
+
+
+// each member's part of the cap-weight index's moves, in percentage points, summed over the range
+// a day's parts add up to the index's change that day; swap weightInCapIndex for weightInEqualIndex for the equal-weight index
+from(bucket: "stream-lines-market-data-historical")
+  |> range(start: -3mo, stop: now())
+  |> filter(fn: (r) => r["_measurement"] == "securities-daily-change-regular-hours")
+  |> filter(fn: (r) => r["_field"] == "priceChangeClose" or r["_field"] == "prevPriceChangeClose" or r["_field"] == "weightInCapIndex")
+  |> pivot(rowKey: ["_time"], columnKey: ["_field"], valueColumn: "_value")
+  |> map(fn: (r) => ({
+      _time: r._time,
+      ticker: r.ticker,
+      company: r.company,
+      _value: 100.0 * r.weightInCapIndex * (r.priceChangeClose / r.prevPriceChangeClose - 1.0)
     }))
   |> cumulativeSum(columns: ["_value"])
