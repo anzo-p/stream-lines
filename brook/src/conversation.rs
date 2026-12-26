@@ -20,6 +20,8 @@ pub(crate) struct Conversation {
     #[serde(skip_serializing_if = "Option::is_none")]
     shared_by: Option<String>,
     updated_at: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    list_position: Option<serde_json::Number>,
     shown_message_id: Uuid,
     messages: Vec<Message>,
 }
@@ -116,6 +118,8 @@ pub(crate) struct ConversationSummary {
     #[serde(skip_serializing_if = "Option::is_none")]
     shared_by: Option<String>,
     updated_at: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    list_position: Option<serde_json::Number>,
 }
 
 impl Conversation {
@@ -219,6 +223,7 @@ impl Conversation {
             mode: self.mode,
             shared_by: self.shared_by,
             updated_at: self.updated_at,
+            list_position: self.list_position,
         }
     }
 
@@ -308,15 +313,21 @@ pub(crate) mod tests {
 
     #[test]
     fn summarizes_a_conversation_as_the_protocol_does() {
-        let conversation: Conversation = serde_json::from_value(example()).unwrap();
+        let example = example();
+        let conversation: Conversation = serde_json::from_value(example.clone()).unwrap();
         let summary = serde_json::to_value(conversation.into_summary()).unwrap();
         let mut fields: Vec<_> = summary.as_object().unwrap().keys().cloned().collect();
-        let mut required: Vec<String> =
-            serde_json::from_value(api_contract::schema("ConversationSummary")["required"].take())
-                .unwrap();
+        let mut in_the_example: Vec<String> =
+            api_contract::schema("ConversationSummary")["properties"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .filter(|field| example.get(field.as_str()).is_some())
+                .cloned()
+                .collect();
         fields.sort();
-        required.sort();
-        assert_eq!(fields, required);
+        in_the_example.sort();
+        assert_eq!(fields, in_the_example);
     }
 
     #[test]

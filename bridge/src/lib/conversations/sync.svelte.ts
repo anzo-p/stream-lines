@@ -124,7 +124,10 @@ export class ConversationSync {
 
 	async #saveToBrook(signal: AbortSignal) {
 		for (const conversation of this.#conversations.all().filter(readyToSave)) {
-			if (this.#tooLong.has(conversation.id)) continue;
+			if (this.#tooLong.has(conversation.id)) {
+				this.problem = tooLongToSave(conversation);
+				continue;
+			}
 			try {
 				await this.#saveOne(conversation, signal);
 			} catch (error) {
@@ -181,8 +184,11 @@ export class ConversationSync {
 			const summary = summaryOf(conversation.id);
 			if (!summary || summary.version <= conversation.version) continue;
 			conversation.needsLoading = true;
-			conversation.title = summary.title;
 			conversation.updatedAt = Date.parse(summary.updatedAt);
+			if (!conversation.needsSaving) {
+				conversation.title = summary.title;
+				conversation.listPosition = summary.listPosition ?? conversation.listPosition;
+			}
 			if (!summary.sharedBy) conversation.sharedBy = undefined;
 		}
 		const newHere = atBrook.filter(
@@ -200,12 +206,15 @@ export class ConversationSync {
 		if (signal.aborted) return;
 		if (conversation && isFailure(error, failureCodes.conversationTooLong)) {
 			this.#tooLong.add(conversation.id);
-			this.problem = `“${conversation.title}” is too long to save. Start a new conversation`;
+			this.problem = tooLongToSave(conversation);
 		} else {
 			this.problem = 'Could not sync your conversations. They are still in this browser';
 		}
 	}
 }
+
+const tooLongToSave = ({ title }: Conversation) =>
+	`“${title}” is too long to save. Start a new conversation`;
 
 const isPending = (conversation: Conversation) =>
 	conversation.messages.some((message) => message.pending);
@@ -223,11 +232,13 @@ function takeFromBrook(conversation: Conversation, newer: SentConversation) {
 		}
 		if (!newer.sharedBy) conversation.sharedBy = undefined;
 	} else {
+		conversation.title = newer.title;
 		conversation.messages = messagesIn(newer);
 		conversation.shownMessageId = newer.shownMessageId;
 		conversation.equityResearchModel = newer.equityResearchModel;
 		conversation.sharedBy = newer.sharedBy;
 		conversation.updatedAt = Date.parse(newer.updatedAt);
+		conversation.listPosition = newer.listPosition ?? conversation.listPosition;
 	}
 	conversation.version = newer.version;
 	conversation.needsLoading = false;

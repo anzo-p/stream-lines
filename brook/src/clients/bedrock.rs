@@ -5,8 +5,8 @@ use aws_sdk_bedrockruntime::{
     error::{ProvideErrorMetadata, SdkError},
     operation::converse_stream::ConverseStreamOutput as BedrockStream,
     types::{
-        ContentBlock, ContentBlockDelta, ConversationRole, ConverseStreamOutput,
-        InferenceConfiguration, Message, StopReason,
+        ContentBlock, ContentBlockDelta, ConversationRole, ConverseOutput, ConverseStreamOutput,
+        InferenceConfiguration, Message, StopReason, SystemContentBlock,
     },
 };
 use tokio::time::{Instant, timeout, timeout_at};
@@ -72,6 +72,70 @@ impl LanguageModel {
         .await
         .map_err(|_| ConverseStreamError::OpenTimeout)?
         .map_err(|error| ConverseStreamError::OpenFailed(aws_error_code(&error)))
+    }
+
+    pub(crate) async fn title(
+        &self,
+        user: &AuthenticatedUser,
+        question: String,
+    ) -> Result<String, TitleError> {
+        let started = Instant::now();
+        let result = self.ask_for_title(question).await;
+        match &result {
+            Ok((_, usage)) => info!(
+                user = user.subject.as_str(),
+                elapsed_ms = started.elapsed().as_millis(),
+                input_tokens = usage.as_ref().map(|usage| usage.input_tokens),
+                output_tokens = usage.as_ref().map(|usage| usage.output_tokens),
+                "Language model title completed"
+            ),
+            Err(error) => warn!(
+                user = user.subject.as_str(),
+                elapsed_ms = started.elapsed().as_millis(),
+                error_code = error.code(),
+                "Language model title failed"
+            ),
+        }
+        result.map(|(title, _)| title)
+    }
+
+    async fn ask_for_title(&self, question: String) -> Result<(String, Option<Usage>), TitleError> {
+        let settings = &CONVERSATION_SETTINGS.titles;
+        let question = Message::builder()
+            .role(ConversationRole::User)
+            .content(ContentBlock::Text(question))
+            .build()
+            .map_err(|_| TitleError::EncodeQuestion)?;
+        let request = self
+            .client
+            .converse()
+            .model_id(self.model_id.as_ref())
+            .system(SystemContentBlock::Text(settings.instruction.clone()))
+            .messages(question)
+            .inference_config(
+                InferenceConfiguration::builder()
+                    .max_tokens(settings.max_tokens)
+                    .build(),
+            );
+        let reply = timeout(CONVERSATION_SETTINGS.title_patience(), request.send())
+            .await
+            .map_err(|_| TitleError::Timeout)?
+            .map_err(|error| TitleError::Failed(aws_error_code(&error)))?;
+        let usage = reply.usage().map(|tokens| Usage {
+            input_tokens: tokens.input_tokens(),
+            output_tokens: tokens.output_tokens(),
+        });
+        let text: String = match reply.output() {
+            Some(ConverseOutput::Message(message)) => message
+                .content()
+                .iter()
+                .filter_map(|block| block.as_text().ok())
+                .map(String::as_str)
+                .collect(),
+            _ => String::new(),
+        };
+        let title = tidied(&text, settings.max_words).ok_or(TitleError::Empty)?;
+        Ok((title, usage))
     }
 }
 
@@ -169,6 +233,38 @@ impl ConverseStream {
     }
 }
 
+pub(crate) enum TitleError {
+    EncodeQuestion,
+    Timeout,
+    Failed(String),
+    Empty,
+}
+
+impl TitleError {
+    fn code(&self) -> &str {
+        match self {
+            Self::EncodeQuestion => "encode_question",
+            Self::Timeout => "timeout",
+            Self::Failed(code) => code,
+            Self::Empty => "empty",
+        }
+    }
+}
+
+fn tidied(title: &str, max_words: usize) -> Option<String> {
+    let is_quote = |c: char| matches!(c, '"' | '\'' | '“' | '”' | '‘' | '’' | '*' | '`');
+    let line = title.lines().map(str::trim).find(|line| !line.is_empty())?;
+    let unlabelled = match line.get(..6) {
+        Some(label) if label.eq_ignore_ascii_case("title:") => &line[6..],
+        _ => line,
+    };
+    let bare = unlabelled
+        .trim_start_matches(|c: char| is_quote(c) || c.is_whitespace())
+        .trim_end_matches(|c: char| is_quote(c) || c == '.' || c.is_whitespace());
+    let words: Vec<&str> = bare.split_whitespace().take(max_words).collect();
+    (!words.is_empty()).then(|| words.join(" "))
+}
+
 fn log_failure(user: &str, started: Instant, error: &ConverseStreamError) {
     warn!(
         user,
@@ -201,4 +297,40 @@ fn into_bedrock_messages(messages: Vec<Turn>) -> Result<Vec<Message>, ConverseSt
         })
         .collect();
     messages.map_err(|_| ConverseStreamError::EncodeMessages)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tidied;
+
+    #[test]
+    fn keeps_only_the_words_of_a_title() {
+        for (title, expected) in [
+            (
+                "AAPL Close Thanksgiving Day 2026",
+                "AAPL Close Thanksgiving Day 2026",
+            ),
+            (
+                "\"Index Return Regular Hours.\"",
+                "Index Return Regular Hours",
+            ),
+            (
+                "Title: “NVDA:n päätöskurssi ja VWAP”",
+                "NVDA:n päätöskurssi ja VWAP",
+            ),
+            (
+                "**Top Gainers**\nThe three tickers that gained most",
+                "Top Gainers",
+            ),
+            (
+                "one two three four five six seven eight",
+                "one two three four five six seven",
+            ),
+        ] {
+            assert_eq!(tidied(title, 7).as_deref(), Some(expected), "{title}");
+        }
+        for nothing in ["", " \n ", "\"\"", "Title:"] {
+            assert_eq!(tidied(nothing, 7), None, "{nothing:?}");
+        }
+    }
 }

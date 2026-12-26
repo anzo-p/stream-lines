@@ -11,6 +11,7 @@ describe('storeFitting', () => {
 		messages: [newMessage('user', id, null)],
 		shownMessageId: id,
 		updatedAt,
+		listPosition: updatedAt,
 		version: 1,
 		needsLoading: false,
 		needsSaving

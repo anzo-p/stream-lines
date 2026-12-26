@@ -88,7 +88,7 @@
 >
 	{#if session.signedIn}
 		<aside
-			class="fixed inset-y-0 left-0 z-20 w-64 -translate-x-full bg-zinc-50 transition-transform md:static md:translate-x-0 xl:w-sidebar dark:bg-zinc-950"
+			class="fixed inset-y-0 left-0 z-20 w-70 -translate-x-full bg-zinc-50 transition-transform md:static md:translate-x-0 xl:w-sidebar dark:bg-zinc-950"
 			class:translate-x-0={sidebarOpen}
 		>
 			<Sidebar onpick={() => (sidebarOpen = false)}>

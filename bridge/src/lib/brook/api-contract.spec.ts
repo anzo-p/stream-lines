@@ -14,6 +14,7 @@ import {
 	BrookError,
 	stopEquityResearchAnswer,
 	suggestQuestions,
+	titleConversation,
 	type Turn
 } from './client.ts';
 import {
@@ -40,6 +41,7 @@ const answered = () => streamOf(`event: done\ndata: ${JSON.stringify(done.data)}
 function describedBrook() {
 	const replies: Record<string, () => Response> = {
 		'POST /v1/language-model': () => new Response(answered()),
+		'POST /v1/titles': () => Response.json(schemas.Title.examples[0]),
 		'POST /v1/equity-research': () => new Response(answered()),
 		'POST /v1/equity-research/suggestions': () =>
 			Response.json(equityResearchAgentApi.components.schemas.QuestionSuggestions.examples[0]),
@@ -90,6 +92,10 @@ describe('Brook API', () => {
 		);
 		expect(await suggestQuestions('how is apple doing', 'token', signal)).toEqual(
 			equityResearchAgentApi.components.schemas.QuestionSuggestions.examples[0]
+		);
+		const [{ question: firstQuestion }] = schemas.QuestionToTitle.examples;
+		expect(await titleConversation(firstQuestion, 'token', signal)).toBe(
+			schemas.Title.examples[0].title
 		);
 		await stopEquityResearchAnswer(schemas.AnswerStop.examples[0].questionId, 'token', signal);
 		await deletePreferences('token', signal);

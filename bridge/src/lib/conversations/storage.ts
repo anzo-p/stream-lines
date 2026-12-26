@@ -6,11 +6,18 @@ const deletedKey = 'bridge.deletedConversations';
 const ownerKey = 'bridge.conversationsOwner';
 const quotaErrors = ['QuotaExceededError', 'NS_ERROR_DOM_QUOTA_REACHED'];
 
+/** As stored by a Bridge from before list positions, too. */
+type StoredConversation = Omit<Conversation, 'listPosition'> & { listPosition?: number };
+
 export function loadConversations(): Conversation[] {
 	if (typeof localStorage === 'undefined') return [];
-	const stored = storedList<Conversation>(conversationsKey) ?? [];
+	const stored = storedList<StoredConversation>(conversationsKey) ?? [];
 	return stored
-		.map((conversation) => ({ ...conversation, ...withoutPending(conversation) }))
+		.map((conversation) => ({
+			...conversation,
+			...withoutPending(conversation),
+			listPosition: conversation.listPosition ?? conversation.updatedAt
+		}))
 		.filter(({ messages, needsLoading }) => messages.length > 0 || needsLoading);
 }
 

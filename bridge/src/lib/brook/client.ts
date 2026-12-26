@@ -70,6 +70,16 @@ export async function suggestQuestions(
 	return (await response.json()) as QuestionSuggestions;
 }
 
+export async function titleConversation(
+	question: string,
+	token: string,
+	signal: AbortSignal
+): Promise<string> {
+	const body: Shapes['QuestionToTitle'] = { question };
+	const response = await request('POST', '/v1/titles', token, signal, body);
+	return ((await response.json()) as Shapes['Title']).title;
+}
+
 export async function stopEquityResearchAnswer(
 	questionId: string,
 	token: string,

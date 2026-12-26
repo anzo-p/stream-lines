@@ -8,7 +8,8 @@ export const brookPublicRoutes = [
   '/v1/language-model',
   '/v1/equity-research',
   '/v1/equity-research/suggestions',
-  '/v1/equity-research/stop'
+  '/v1/equity-research/stop',
+  '/v1/titles'
 ];
 export const signInRoutes = ['/oauth2/token', '/oauth2/revoke'];
 const requestsPerIpPerFiveMinutes = 30;

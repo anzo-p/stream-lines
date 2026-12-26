@@ -3,7 +3,7 @@ use std::borrow::Cow;
 use crate::{
     auth::AuthError,
     clients::{
-        bedrock::ConverseStreamError,
+        bedrock::{ConverseStreamError, TitleError},
         cognito::DirectoryError,
         dynamodb::StoreError,
         tug::{PreferencesError, TugError},
@@ -163,6 +163,17 @@ impl From<ConverseStreamError> for AppError {
                 Self::UpstreamError("Bedrock interrupted the response")
             }
             ConverseStreamError::Incomplete => Self::UpstreamIncomplete,
+        }
+    }
+}
+
+impl From<TitleError> for AppError {
+    fn from(error: TitleError) -> Self {
+        match error {
+            TitleError::EncodeQuestion => Self::InvalidRequest("Could not encode the question"),
+            TitleError::Timeout => Self::UpstreamTimeout("Bedrock took too long to give a title"),
+            TitleError::Failed(_) => Self::UpstreamError("Could not get a title from Bedrock"),
+            TitleError::Empty => Self::InvalidUpstreamReply("Bedrock gave no title"),
         }
     }
 }

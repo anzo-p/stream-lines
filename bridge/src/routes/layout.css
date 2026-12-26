@@ -12,7 +12,7 @@
 	--color-send: #4f6b45;
 	/* A brick red for what deletes or clears for good, as on the dark theme. The light theme has its own. */
 	--color-attention: oklch(58% 0.17 29);
-	--container-sidebar: 17.5rem;
+	--container-sidebar: 19rem;
 	/* Room for tables of five or more columns on wide screens. Narrower screens never reach it. */
 	--container-thread: 52rem;
 	/* Between Tailwind's text-sm and text-base, for the questions and answers. */
