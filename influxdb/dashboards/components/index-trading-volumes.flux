@@ -20,7 +20,7 @@ backShift = (
 getField = (
   start = start,
   stop = now(),
-  measurement = "index-daily-change-regular-hours"
+  measurement = "index-daily-change-regular-hours-equal-weight"
   field,
 ) => 
   from(bucket: "stream-lines-market-data-historical")

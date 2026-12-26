@@ -2,7 +2,9 @@ import * as cdk from 'aws-cdk-lib';
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as ecs from 'aws-cdk-lib/aws-ecs';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
+import * as s3 from 'aws-cdk-lib/aws-s3';
 import { Construct } from 'constructs';
+import { companyShareCountsKey } from '../lake/schema-lookups';
 import { defineEcsWorkload, runAsEcsService } from './ecs-workload';
 
 /*
@@ -14,6 +16,7 @@ import { defineEcsWorkload, runAsEcsService } from './ecs-workload';
 */
 
 export type GatherStackProps = cdk.NestedStackProps & {
+  appBucket: s3.IBucket;
   desiredCount: number;
   ecsCluster: ecs.ICluster;
   gatherDynamoDbTable: string;
@@ -31,6 +34,7 @@ export class GatherStack extends cdk.NestedStack {
     super(scope, id, props);
 
     const {
+      appBucket,
       desiredCount,
       ecsCluster,
       gatherDynamoDbTable,
@@ -50,6 +54,7 @@ export class GatherStack extends cdk.NestedStack {
         INFLUXDB_BUCKET_MARKET_DATA_HISTORICAL: influxBucketMarketDataHistorical,
         INFLUXDB_ORG: influxOrg,
         INFLUXDB_URL: influxUrl,
+        S3_DATA_BUCKET: appBucket.bucketName,
         SPRING_PROFILES_ACTIVE: springProfile
       },
       memoryLimitMiB: 1024,
@@ -64,6 +69,7 @@ export class GatherStack extends cdk.NestedStack {
     });
 
     dynamodb.Table.fromTableName(this, 'GatherTable', gatherDynamoDbTable).grantReadWriteData(gather.taskRole);
+    appBucket.grantRead(gather.taskRole, companyShareCountsKey);
 
     runAsEcsService(this, gather, {
       cloudMapName: 'gather',

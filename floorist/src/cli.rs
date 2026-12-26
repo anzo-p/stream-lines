@@ -173,7 +173,7 @@ mod tests {
             "floorist",
             "sync",
             "--dataset",
-            "index-daily-change-regular-hours",
+            "index-daily-change-regular-hours-cap-weight",
             "--output",
             "s3://bucket/floorist",
         ])
@@ -184,7 +184,7 @@ mod tests {
         ));
         assert_eq!(
             sync.dataset_id().unwrap(),
-            "index-daily-change-regular-hours"
+            "index-daily-change-regular-hours-cap-weight"
         );
         let rebuild = Cli::try_parse_from([
             "floorist",

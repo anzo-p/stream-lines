@@ -8,7 +8,7 @@ indexRelevance = float(v: v.attrIndexRel) // higher values emphasise days when t
 indexDirection = v.attrIndexDir // { "bull", "bear", "flat", else shows all }
 flatLimit = 0.2 // from experience with data yields less measures than "bear" over any indexRelevance
 
-priceChangeRate = (r) => ((r["priceChangeAvg"] - r["prevPriceChangeAvg"]) / r["prevPriceChangeAvg"]) * 100.0
+priceChangeRate = (r) => ((r["priceChangeClose"] - r["prevPriceChangeClose"]) / r["prevPriceChangeClose"]) * 100.0
 
 attribution = (index, member, indexRelevance) =>
   // think: member / f(index, indexRelevance)
@@ -28,9 +28,9 @@ base = (measurement) =>
   from(bucket: "stream-lines-market-data-historical")
     |> range(start: start, stop: stop)
     |> filter(fn: (r) => r["_measurement"] == measurement)
-    |> filter(fn: (r) => r["_field"] == "priceChangeAvg" or  r["_field"] == "prevPriceChangeAvg")
+    |> filter(fn: (r) => r["_field"] == "priceChangeClose" or  r["_field"] == "prevPriceChangeClose")
 
-index = base(measurement: "index-daily-change-regular-hours")
+index = base(measurement: "index-daily-change-regular-hours-equal-weight")
   |> plotPriceChange()
   |> filter(fn: (r) =>
     // comanies that push or drag the index

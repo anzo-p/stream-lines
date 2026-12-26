@@ -133,7 +133,7 @@ class PromptScreeningTests(unittest.TestCase):
     def test_glue_mismatch_stops_before_the_model(self) -> None:
         self.aws.screening.invoke_guardrail_checks.return_value = screening_response(0)
         catalog = load_catalog()
-        missing = catalog.dataset("index-daily-change-regular-hours").name
+        missing = catalog.dataset("index-daily-change-regular-hours-cap-weight").name
         self.aws.glue = published_glue(catalog, **{missing: None})
         events, log = self.invoke(self.client())
 

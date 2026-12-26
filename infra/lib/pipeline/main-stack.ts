@@ -107,6 +107,7 @@ export class PipelineStack extends cdk.Stack {
 
     const gatherStack = runModeDetails.runGatherAsEcsTasks
       ? new GatherTaskStack(this, 'GatherTaskStack', {
+          appBucket,
           ecsCluster,
           gatherDynamoDbTable: settings.gatherDynamoDbTableName,
           influxBucketMarketDataHistorical,
@@ -116,6 +117,7 @@ export class PipelineStack extends cdk.Stack {
           springProfile: settings.gatherSpringProfile
         })
       : new GatherStack(this, 'GatherStack', {
+          appBucket,
           desiredCount: 1,
           ecsCluster,
           gatherDynamoDbTable: settings.gatherDynamoDbTableName,

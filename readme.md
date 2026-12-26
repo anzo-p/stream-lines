@@ -145,7 +145,7 @@ flowchart LR
 |---|---|---|
 | [Ingest](ingest/readme.md) | Rust | Streams real-time trades and quotes from Alpaca onto Kinesis |
 | [Ripples](ripples/readme.md) | Scala, Flink | Computes microstructure measures from that stream, into InfluxDB |
-| [Gather](gather/readme.md) | Kotlin, Spring Boot | Fetches 30-minute price bars since 2016 and the VIX, and calculates an index that loosely follows the S&P 500 |
+| [Gather](gather/readme.md) | Kotlin, Spring Boot | Fetches 30-minute price bars since 2016 and the VIX, and calculates an equal-weight and a cap-weight index of its companies |
 | [Currents](currents) | Scala, Flink | Finds trends in what Gather stores |
 | [Narwhal](narwhal/readme.md) | Python, XGBoost | Predicts how deep the index will fall, with models trained on SageMaker |
 | [Beacons](beacons/README.md) | Python | Fetches the companies' income statements, balance sheets and cash flows, as Athena tables |

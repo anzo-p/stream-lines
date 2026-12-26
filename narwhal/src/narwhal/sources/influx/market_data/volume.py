@@ -18,7 +18,7 @@ def _flux(bucket: str, avg_days: int) -> str:
     return f'''
 base = from(bucket: "{bucket}")
   |> {compose_default_range()}
-  |> filter(fn: (r) => r._measurement == "index-daily-change-regular-hours")
+  |> filter(fn: (r) => r._measurement == "index-daily-change-regular-hours-cap-weight")
   |> filter(fn: (r) => r._field == "totalTradingValue")
   |> keep(columns: ["_time", "_value"])
 

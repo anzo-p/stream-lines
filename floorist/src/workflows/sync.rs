@@ -127,7 +127,7 @@ mod tests {
 
     #[test]
     fn daily_cutoff_leaves_out_the_current_day() {
-        let daily = crate::datasets::Dataset::load("index-daily-change-regular-hours")
+        let daily = crate::datasets::Dataset::load("index-daily-change-regular-hours-cap-weight")
             .unwrap()
             .interval_seconds;
         assert_eq!(

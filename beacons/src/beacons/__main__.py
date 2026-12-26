@@ -28,6 +28,7 @@ from beacons.ingest import (
 from beacons.publish import publish_statements
 from beacons.release import write_release
 from beacons.secrets import get_alphavantage_api_key
+from beacons.share_counts import S3ShareCounts, newest_share_counts
 from beacons.statements import load_statement_datasets, parse_statements
 from beacons.storage import LocalArchive, S3Archive, S3RawReplies
 
@@ -149,7 +150,7 @@ def _publish(
     for function, dataset in datasets.items():
         archive = S3Archive(config.bucket, PARQUET_PREFIX, dataset.table, session.client("s3"))
         try:
-            is_published = publish_statements(
+            publication = publish_statements(
                 dataset,
                 function,
                 companies,
@@ -157,6 +158,11 @@ def _publish(
                 archive=archive,
                 table=GlueTable(dataset, archive, session.client("glue")),
             )
+            if function == AlphaVantageFunction.BALANCE_SHEET and publication.rows:
+                share_counts = newest_share_counts(publication.rows)
+                S3ShareCounts(config.bucket, session.client("s3")).write(share_counts)
+                logger.info("Wrote the share counts of %d companies.", len(share_counts))
+            is_published = publication.is_complete
         except GlueTableError as error:
             logger.error("%s", error)
             is_published = False

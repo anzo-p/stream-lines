@@ -34,12 +34,12 @@ topTickers = from(bucket: "{bucket}")
   |> top(n: {TOP_TICKERS_COUNT}, columns: ["_value"])
   |> findColumn(fn: (key) => true, column: "ticker")
 
-priceChangePercentage = (r) => (r.priceChangeAvg - r.prevPriceChangeAvg) / r.prevPriceChangeAvg * 100.0
+priceChangePercentage = (r) => (r.priceChangeClose - r.prevPriceChangeClose) / r.prevPriceChangeClose * 100.0
 
 base = from(bucket: "{bucket}")
   |> {compose_default_range()}
   |> filter(fn: (r) => r._measurement == "securities-daily-change-extended-hours")
-  |> filter(fn: (r) => r._field == "priceChangeAvg" or r._field == "prevPriceChangeAvg")
+  |> filter(fn: (r) => r._field == "priceChangeClose" or r._field == "prevPriceChangeClose")
   |> filter(fn: (r) => contains(value: r.ticker, set: topTickers))
   |> keep(columns: ["_time", "_field", "_value", "ticker"])
   |> schema.fieldsAsCols()

@@ -1,8 +1,6 @@
 package net.anzop.gather.model.marketData
 
 import java.time.Instant
-import kotlin.math.exp
-import kotlin.math.ln
 
 data class PriceChange(
     override val company: String,
@@ -14,73 +12,42 @@ data class PriceChange(
     val priceChangeHigh: Double,
     val priceChangeLow: Double,
     val priceChangeAvg: Double,
-    val prevPriceChangeAvg: Double,
-    val totalTradingValue: Double
+    val prevPriceChangeClose: Double,
+    val totalTradingValue: Double,
+    val weightInEqualIndex: Double,
+    val weightInCapIndex: Double,
 ) : MarketData(company, ticker, marketTimestamp, regularTradingHours)
 
-operator fun PriceChange.plus(that: PriceChange): PriceChange =
-    this.copy(
-        priceChangeOpen = this.priceChangeOpen + that.priceChangeOpen,
-        priceChangeClose = this.priceChangeClose + that.priceChangeClose,
-        priceChangeHigh = this.priceChangeHigh + that.priceChangeHigh,
-        priceChangeLow = this.priceChangeLow + that.priceChangeLow,
-        priceChangeAvg = this.priceChangeAvg + that.priceChangeAvg,
-        prevPriceChangeAvg = this.prevPriceChangeAvg + that.prevPriceChangeAvg,
-        totalTradingValue = this.totalTradingValue + that.totalTradingValue,
-    )
+fun equalWeights(membersWithPreviousDay: Collection<String>): Map<String, Double> =
+    membersWithPreviousDay.associateWith { 1.0 / membersWithPreviousDay.size }
 
-operator fun PriceChange.div(divisor: Double): PriceChange =
-    this.copy(
-        priceChangeOpen = this.priceChangeOpen / divisor,
-        priceChangeClose = this.priceChangeClose / divisor,
-        priceChangeHigh = this.priceChangeHigh / divisor,
-        priceChangeLow = this.priceChangeLow / divisor,
-        priceChangeAvg = this.priceChangeAvg / divisor,
-        prevPriceChangeAvg = this.prevPriceChangeAvg / divisor,
-        totalTradingValue = this.totalTradingValue
-    )
-
-fun PriceChange.ln(): PriceChange =
-    this.copy(
-        priceChangeOpen = ln(priceChangeOpen),
-        priceChangeClose = ln(priceChangeClose),
-        priceChangeHigh = ln(priceChangeHigh),
-        priceChangeLow = ln(priceChangeLow),
-        priceChangeAvg = ln(priceChangeAvg),
-        prevPriceChangeAvg = ln(prevPriceChangeAvg),
-        totalTradingValue = totalTradingValue
-)
-
-fun PriceChange.exp(): PriceChange =
-    this.copy(
-        priceChangeOpen = exp(priceChangeOpen),
-        priceChangeClose = exp(priceChangeClose),
-        priceChangeHigh = exp(priceChangeHigh),
-        priceChangeLow = exp(priceChangeLow),
-        priceChangeAvg = exp(priceChangeAvg),
-        prevPriceChangeAvg = exp(prevPriceChangeAvg),
-        totalTradingValue = totalTradingValue
-)
-
-fun Collection<PriceChange>.dailyRebalancedIndex(previousIndexValue: Double): PriceChange {
-    require(isNotEmpty()) { "An index row needs at least one member row" }
-
-    fun meanChange(price: (PriceChange) -> Double): Double =
-        previousIndexValue * map { price(it) / it.prevPriceChangeAvg }.average()
-
-    return first().copy(
-        priceChangeOpen = meanChange { it.priceChangeOpen },
-        priceChangeClose = meanChange { it.priceChangeClose },
-        priceChangeHigh = meanChange { it.priceChangeHigh },
-        priceChangeLow = meanChange { it.priceChangeLow },
-        priceChangeAvg = meanChange { it.priceChangeAvg },
-        prevPriceChangeAvg = previousIndexValue,
-        totalTradingValue = sumOf { it.totalTradingValue },
-    )
+fun capWeights(marketCapsAtPreviousClose: Map<String, Double>): Map<String, Double> {
+    val total = marketCapsAtPreviousClose.values.sum()
+    return marketCapsAtPreviousClose.mapValues { (_, marketCap) -> marketCap / total }
 }
 
-fun Collection<PriceChange>.geometricMean(): PriceChange =
-    this.map { it.ln() }
-        .reduce { acc, priceChange -> acc + priceChange }
-        .div(this.size.toDouble())
-        .exp()
+/**
+ * Moves the previous index close by the members' changes since their previous close, each weighted by [weightOf].
+ * On the index's first day no member has a previous close, so every member counts the same.
+ */
+fun Collection<PriceChange>.rebalancedIndex(previousIndexClose: Double, weightOf: (PriceChange) -> Double): PriceChange {
+    require(isNotEmpty()) { "An index row needs at least one member row" }
+    val weighted = filter { weightOf(it) > 0.0 }
+
+    fun moved(price: (PriceChange) -> Double): Double =
+        previousIndexClose *
+            if (weighted.isEmpty()) map { price(it) / it.prevPriceChangeClose }.average()
+            else weighted.sumOf { weightOf(it) * price(it) / it.prevPriceChangeClose }
+
+    return first().copy(
+        priceChangeOpen = moved { it.priceChangeOpen },
+        priceChangeClose = moved { it.priceChangeClose },
+        priceChangeHigh = moved { it.priceChangeHigh },
+        priceChangeLow = moved { it.priceChangeLow },
+        priceChangeAvg = moved { it.priceChangeAvg },
+        prevPriceChangeClose = previousIndexClose,
+        totalTradingValue = sumOf { it.totalTradingValue },
+        weightInEqualIndex = 1.0,
+        weightInCapIndex = 1.0,
+    )
+}

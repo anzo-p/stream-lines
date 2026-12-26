@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stream-lines:fundamentals:share-count:v1",
+  "title": "Company Share Count",
+  "description": "The number of shares of one company, from its newest quarterly balance sheet. Gather multiplies it by the closing price for the market cap that weighs the cap-weight indexes.",
+  "type": "object",
+  "properties": {
+    "ticker": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Ticker of the company's first listed security, as in the balance sheets."
+    },
+    "fiscalDateEnding": {
+      "type": "string",
+      "format": "date",
+      "description": "fiscalDateEnding of the balance sheet the share count comes from."
+    },
+    "commonStockSharesOutstanding": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "commonStockSharesOutstanding of that balance sheet: a number of shares, not an amount of money."
+    }
+  },
+  "required": [
+    "ticker",
+    "fiscalDateEnding",
+    "commonStockSharesOutstanding"
+  ],
+  "additionalProperties": false
+}

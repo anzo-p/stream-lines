@@ -17,7 +17,7 @@ backShift = (multiplier = 0.5) =>
 
 base = from(bucket: "stream-lines-market-data-historical")
   |> range(start: start, stop: now())
-  |> filter(fn: (r) => r["_measurement"] == "index-daily-change-regular-hours")
+  |> filter(fn: (r) => r["_measurement"] == "index-daily-change-regular-hours-equal-weight")
   |> filter(fn: (r) => r["_field"] == "priceChangeHigh")
   |> map(fn: (r) => ({ r with _value: logIf(value: r._value) }))
   |> keep(columns: ["_time", "_value", "result"])

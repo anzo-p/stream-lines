@@ -19,15 +19,23 @@ object Datasets {
     val SECURITIES_SEMI_HOURLY_PRICES = Dataset("securities-semi-hourly-prices", BarData::class.java)
     val SECURITIES_DAILY_CHANGE_REGULAR_HOURS = Dataset("securities-daily-change-regular-hours", PriceChange::class.java)
     val SECURITIES_DAILY_CHANGE_EXTENDED_HOURS = Dataset("securities-daily-change-extended-hours", PriceChange::class.java)
-    val INDEX_DAILY_CHANGE_REGULAR_HOURS = Dataset("index-daily-change-regular-hours", PriceChange::class.java)
-    val INDEX_DAILY_CHANGE_EXTENDED_HOURS = Dataset("index-daily-change-extended-hours", PriceChange::class.java)
+    val INDEX_DAILY_CHANGE_REGULAR_HOURS_EQUAL_WEIGHT =
+        Dataset("index-daily-change-regular-hours-equal-weight", PriceChange::class.java)
+    val INDEX_DAILY_CHANGE_REGULAR_HOURS_CAP_WEIGHT =
+        Dataset("index-daily-change-regular-hours-cap-weight", PriceChange::class.java)
+    val INDEX_DAILY_CHANGE_EXTENDED_HOURS_EQUAL_WEIGHT =
+        Dataset("index-daily-change-extended-hours-equal-weight", PriceChange::class.java)
+    val INDEX_DAILY_CHANGE_EXTENDED_HOURS_CAP_WEIGHT =
+        Dataset("index-daily-change-extended-hours-cap-weight", PriceChange::class.java)
 
     val all: List<Dataset<*>> = listOf(
         SECURITIES_SEMI_HOURLY_PRICES,
         SECURITIES_DAILY_CHANGE_REGULAR_HOURS,
         SECURITIES_DAILY_CHANGE_EXTENDED_HOURS,
-        INDEX_DAILY_CHANGE_REGULAR_HOURS,
-        INDEX_DAILY_CHANGE_EXTENDED_HOURS,
+        INDEX_DAILY_CHANGE_REGULAR_HOURS_EQUAL_WEIGHT,
+        INDEX_DAILY_CHANGE_REGULAR_HOURS_CAP_WEIGHT,
+        INDEX_DAILY_CHANGE_EXTENDED_HOURS_EQUAL_WEIGHT,
+        INDEX_DAILY_CHANGE_EXTENDED_HOURS_CAP_WEIGHT,
     )
 
     /** Fails if a dataset does not comply to ..protocol/datasets/datasets.json */
@@ -42,22 +50,43 @@ object Datasets {
         }
 }
 
-/** The equally weighted indices: each is computed from its member price changes and stored in its own dataset. */
-enum class IndexSeries(
-    val index: Dataset<PriceChange>,
+enum class IndexWeighting(val weightOf: (PriceChange) -> Double) {
+    EQUAL_WEIGHT(PriceChange::weightInEqualIndex),
+    CAP_WEIGHT(PriceChange::weightInCapIndex),
+}
+
+enum class IndexSession(
     val members: Dataset<PriceChange>,
     val regularHours: Boolean,
+    private val equalWeightIndex: Dataset<PriceChange>,
+    private val capWeightIndex: Dataset<PriceChange>,
 ) {
-    REGULAR_HOURS(Datasets.INDEX_DAILY_CHANGE_REGULAR_HOURS, Datasets.SECURITIES_DAILY_CHANGE_REGULAR_HOURS, true),
-    EXTENDED_HOURS(Datasets.INDEX_DAILY_CHANGE_EXTENDED_HOURS, Datasets.SECURITIES_DAILY_CHANGE_EXTENDED_HOURS, false);
+    REGULAR_HOURS(
+        members = Datasets.SECURITIES_DAILY_CHANGE_REGULAR_HOURS,
+        regularHours = true,
+        equalWeightIndex = Datasets.INDEX_DAILY_CHANGE_REGULAR_HOURS_EQUAL_WEIGHT,
+        capWeightIndex = Datasets.INDEX_DAILY_CHANGE_REGULAR_HOURS_CAP_WEIGHT,
+    ),
+    EXTENDED_HOURS(
+        members = Datasets.SECURITIES_DAILY_CHANGE_EXTENDED_HOURS,
+        regularHours = false,
+        equalWeightIndex = Datasets.INDEX_DAILY_CHANGE_EXTENDED_HOURS_EQUAL_WEIGHT,
+        capWeightIndex = Datasets.INDEX_DAILY_CHANGE_EXTENDED_HOURS_CAP_WEIGHT,
+    );
 
-    /** Stable key for stored index state. Equals the index's Influx measurement. */
+    fun index(weighting: IndexWeighting): Dataset<PriceChange> =
+        when (weighting) {
+            IndexWeighting.EQUAL_WEIGHT -> equalWeightIndex
+            IndexWeighting.CAP_WEIGHT -> capWeightIndex
+        }
+
+    // Stable key for the stored member state. Equals the members' Influx measurement.
     val code: String
-        get() = index.measurement
+        get() = members.measurement
 
     companion object {
-        fun fromCode(code: String): IndexSeries =
+        fun fromCode(code: String): IndexSession =
             entries.firstOrNull { it.code == code }
-                ?: throw IllegalArgumentException("Invalid code: $code for IndexSeries")
+                ?: throw IllegalArgumentException("Invalid code: $code for IndexSession")
     }
 }

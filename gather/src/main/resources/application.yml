@@ -10,6 +10,8 @@ aws:
   region: ${AWS_REGION}
   dynamodb:
     table_name: ${GATHER_DYNAMODB_TABLE_NAME}
+  s3:
+    data_bucket: ${S3_DATA_BUCKET}
 
 fred:
   earliest_historical_date: 2016-01-02

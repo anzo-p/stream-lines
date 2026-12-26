@@ -2,8 +2,8 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:stream-lines:market-data:price-change:v1",
   "title": "Security Price Change",
-  "$comment": "A member's prices are divided by its VWAP on its first day with trades and multiplied by the index value at that time. That factor stays fixed. The dataset that uses this schema defines whether the rows are securities or the index, and whether extended trading hours are included.",
-  "description": "Cumulative price change since the start of the index, as a multiple of the index's starting value 1.0 on 2016-01-04: 1.25 means 25% above the start, so 100 * (value - 1) is the percentage change since the start. The values are neither prices in currency nor the change of a single day. For the percentage change between two days, use 100 * (later value / earlier value - 1). For a security this equals the return of its actual prices. A security that first traded after the start joined at the index value of that day, so its values continue from there and only its own later returns can be read from them. Members are never removed. The index is rebalanced daily, so every member weighs the same in each day's index change.",
+  "$comment": "A member's prices are divided by its closing price on its first day with trades and multiplied by the equal-weight index's previous close. That factor stays fixed. The dataset that uses this schema defines whether the rows are securities or an index, and whether extended trading hours are included.",
+  "description": "Cumulative price change since the start of the index, as a multiple of its starting value 1.0 at the close of 2016-01-04: 1.25 means 25% above the start, so 100 * (value - 1) is the percentage change since the start. The values are neither prices in currency nor the change of a single day. For the percentage change between two days, use 100 * (later value / earlier value - 1). For a security this equals the return of its actual prices. A security that first traded after the start joined at the equal-weight index's previous close, so its values continue from there and only its own later returns can be read from them. Members are never removed. Both indexes are rebalanced daily: weightInEqualIndex and weightInCapIndex give each member's weight in each day's move.",
   "type": "object",
   "properties": {
     "marketTimestamp": {
@@ -32,7 +32,7 @@
     },
     "priceChangeClose": {
       "type": "number",
-      "description": "Cumulative change since the start of the index at the day's closing price, as a multiple. Compare it between days for close-to-close returns."
+      "description": "Cumulative change since the start of the index at the day's closing price, as a multiple. In the index datasets, the index value that the next day continues from. Compare it between days for close-to-close returns."
     },
     "priceChangeHigh": {
       "type": "number",
@@ -44,15 +44,27 @@
     },
     "priceChangeAvg": {
       "type": "number",
-      "description": "Cumulative change since the start of the index at the day's volume-weighted average price, as a multiple. Not the close. In the index datasets, the index value that the next day continues from."
+      "description": "Cumulative change since the start of the index at the day's volume-weighted average price, as a multiple. Not the close."
     },
-    "prevPriceChangeAvg": {
+    "prevPriceChangeClose": {
       "type": "number",
-      "description": "priceChangeAvg of the previous day with trades, or the day's own on a security's first day. It is not the previous close, so do not use it for close-to-close returns. In the index datasets, the previous index value."
+      "description": "priceChangeClose of the previous day with trades, or the day's own on a security's first day. In the index datasets, the previous index close. priceChangeClose / prevPriceChangeClose - 1 is the day's close-to-close return."
     },
     "totalTradingValue": {
       "type": "number",
       "description": "Traded notional for the day in quote currency, summed over its 30-minute windows. In the index datasets, the sum over the members."
+    },
+    "weightInEqualIndex": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "The security's weight in the equal-weight index's move of the day: 1 over the number of members with a previous day, or 0 on its own first day. 1 in the index datasets."
+    },
+    "weightInCapIndex": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "The security's weight in the cap-weight index's move of the day: its market cap at the previous close over all members'. 0 on its first day or without a share count. 1 in the index datasets."
     }
   },
   "required": [
@@ -65,8 +77,10 @@
     "priceChangeHigh",
     "priceChangeLow",
     "priceChangeAvg",
-    "prevPriceChangeAvg",
-    "totalTradingValue"
+    "prevPriceChangeClose",
+    "totalTradingValue",
+    "weightInEqualIndex",
+    "weightInCapIndex"
   ],
   "additionalProperties": false
 }

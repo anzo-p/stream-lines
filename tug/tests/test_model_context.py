@@ -137,7 +137,7 @@ class ModelContextTests(unittest.TestCase):
             for column in table.columns:
                 if column.property != column.name:
                     self.assertNotRegex(context, rf"\b{column.property}\b")
-        self.assertIn("that field / prev_price_change_avg", context)
+        self.assertIn("that field / prev_price_change_close", context)
 
     def test_tables_that_share_a_schema_describe_their_columns_once(self) -> None:
         context = self.context(load_catalog())

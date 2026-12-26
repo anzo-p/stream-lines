@@ -14,7 +14,7 @@ logIf = (value) => if bool(v: v.log) then math.log(x: value) else value
 
 baseQuery = from(bucket: "stream-lines-market-data-historical")
   |> range(start: start, stop: now())
-  |> filter(fn: (r) => r["_measurement"] == "index-daily-change-regular-hours")
+  |> filter(fn: (r) => r["_measurement"] == "index-daily-change-regular-hours-equal-weight")
   
 aggregateField = (table, field, fn, alias) => table
   |> filter(fn: (r) => r._field == field)

@@ -631,8 +631,8 @@ mod tests {
                 "securities_daily_change_regular_hours",
             ),
             (
-                "index-daily-change-regular-hours",
-                "index_daily_change_regular_hours",
+                "index-daily-change-regular-hours-cap-weight",
+                "index_daily_change_regular_hours_cap_weight",
             ),
         ] {
             let dataset = Dataset::load(id).unwrap();
@@ -640,7 +640,7 @@ mod tests {
             assert_eq!(dataset.table, table);
             assert_eq!(dataset.partition_period, PartitionPeriod::Year);
             assert_eq!(dataset.interval_seconds, 86_400);
-            assert_eq!(dataset.columns.len(), 11);
+            assert_eq!(dataset.columns.len(), 13);
         }
     }
 

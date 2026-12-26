@@ -9,20 +9,23 @@ import com.networknt.schema.JsonSchemaFactory
 import com.networknt.schema.SchemaValidatorsConfig
 import com.networknt.schema.SpecVersion
 import java.time.Instant
+import java.time.LocalDate
 import kotlinx.serialization.json.Json
 import net.anzop.gather.dto.bars.BarDataDto
 import net.anzop.gather.model.Company
 import net.anzop.gather.model.Security
+import net.anzop.gather.model.ShareCount
 import net.anzop.gather.model.marketData.BarData
 import net.anzop.gather.model.marketData.Dataset
 import net.anzop.gather.model.marketData.Datasets
 import net.anzop.gather.model.marketData.MarketData
 import net.anzop.gather.model.marketData.PriceChange
 import net.anzop.gather.repository.influxdb.InfluxCodec
+import net.anzop.gather.repository.s3.ShareCountRepository
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 
-/** Checks every dataset in Datasets against protocol/datasets and against what is already stored in InfluxDB. */
+/** Checks every dataset in Datasets, and the share counts file, against protocol/datasets and the Influx line protocol. */
 internal class DatasetContractTest {
     private val mapper = jacksonObjectMapper()
         .findAndRegisterModules()
@@ -55,16 +58,18 @@ internal class DatasetContractTest {
         priceChangeHigh = 1.03,
         priceChangeLow = 1.0,
         priceChangeAvg = 1.015,
-        prevPriceChangeAvg = 1.005,
+        prevPriceChangeClose = 1.005,
         totalTradingValue = 136_500.0,
+        weightInEqualIndex = 0.005,
+        weightInCapIndex = 0.07,
     )
     private val extendedChange = change.copy(regularTradingHours = false)
-    private val index = change.copy(company = "INDEX", ticker = "INDEX")
-    private val extendedIndex = extendedChange.copy(company = "INDEX", ticker = "INDEX")
+    private val index = change.copy(company = "INDEX", ticker = "INDEX", weightInEqualIndex = 1.0, weightInCapIndex = 1.0)
+    private val extendedIndex = index.copy(regularTradingHours = false)
 
-    // Line protocol written by gather before datasets.json drove the Influx mapping. Existing data has this shape.
-    private val changeFields = "prevPriceChangeAvg=1.005,priceChangeAvg=1.015,priceChangeClose=1.02," +
-        "priceChangeHigh=1.03,priceChangeLow=1.0,priceChangeOpen=1.01,totalTradingValue=136500.0 1767312000000"
+    private val changeFields = "prevPriceChangeClose=1.005,priceChangeAvg=1.015,priceChangeClose=1.02,priceChangeHigh=1.03," +
+        "priceChangeLow=1.0,priceChangeOpen=1.01,totalTradingValue=136500.0,weightInCapIndex=0.07,weightInEqualIndex=0.005 1767312000000"
+    private val indexFields = changeFields.replace("weightInCapIndex=0.07,weightInEqualIndex=0.005", "weightInCapIndex=1.0,weightInEqualIndex=1.0")
     private val cases = listOf(
         Case(
             Datasets.SECURITIES_SEMI_HOURLY_PRICES, bar,
@@ -81,12 +86,20 @@ internal class DatasetContractTest {
             "securities-daily-change-extended-hours,company=NVIDIA,regularTradingHours=false,ticker=NVDA $changeFields",
         ),
         Case(
-            Datasets.INDEX_DAILY_CHANGE_REGULAR_HOURS, index,
-            "index-daily-change-regular-hours,company=INDEX,regularTradingHours=true,ticker=INDEX $changeFields",
+            Datasets.INDEX_DAILY_CHANGE_REGULAR_HOURS_EQUAL_WEIGHT, index,
+            "index-daily-change-regular-hours-equal-weight,company=INDEX,regularTradingHours=true,ticker=INDEX $indexFields",
         ),
         Case(
-            Datasets.INDEX_DAILY_CHANGE_EXTENDED_HOURS, extendedIndex,
-            "index-daily-change-extended-hours,company=INDEX,regularTradingHours=false,ticker=INDEX $changeFields",
+            Datasets.INDEX_DAILY_CHANGE_REGULAR_HOURS_CAP_WEIGHT, index,
+            "index-daily-change-regular-hours-cap-weight,company=INDEX,regularTradingHours=true,ticker=INDEX $indexFields",
+        ),
+        Case(
+            Datasets.INDEX_DAILY_CHANGE_EXTENDED_HOURS_EQUAL_WEIGHT, extendedIndex,
+            "index-daily-change-extended-hours-equal-weight,company=INDEX,regularTradingHours=false,ticker=INDEX $indexFields",
+        ),
+        Case(
+            Datasets.INDEX_DAILY_CHANGE_EXTENDED_HOURS_CAP_WEIGHT, extendedIndex,
+            "index-daily-change-extended-hours-cap-weight,company=INDEX,regularTradingHours=false,ticker=INDEX $indexFields",
         ),
     )
 
@@ -104,15 +117,20 @@ internal class DatasetContractTest {
     fun rowsConformToTheirSchemas() {
         cases.forEach { case ->
             val schemaName = case.dataset.binding.schema
-            val schema = resource(schemaName).use {
-                JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V202012)
-                    .getSchema(it, SchemaValidatorsConfig.builder().formatAssertionsEnabled(true).build())
-            }
             val row = mapper.valueToTree<ObjectNode>(case.row)
-            assertThat(schema.validate(row))
+            assertThat(schema(schemaName).validate(row))
                 .describedAs("%s row for dataset %s must comply with %s: %s", case.row::class.simpleName, case.dataset, schemaName, row)
                 .isEmpty()
         }
+    }
+
+    @Test
+    fun readsTheShareCountsThatTheSchemaDescribes() {
+        val shareCount = ShareCount(ticker = "NVDA", fiscalDateEnding = LocalDate.parse("2026-10-26"), commonStockSharesOutstanding = 2.43e10)
+        val json = mapper.writeValueAsString(listOf(shareCount))
+
+        assertThat(schema("share-count.v1.schema.json").validate(mapper.valueToTree<ObjectNode>(shareCount))).isEmpty()
+        assertThat(ShareCountRepository.sharesOutstandingByTicker(json)).containsExactlyEntriesOf(mapOf("NVDA" to 2.43e10))
     }
 
     @Test
@@ -173,6 +191,12 @@ internal class DatasetContractTest {
         )
         assertThat(dto.toModel(company, security)).isEqualTo(bar)
     }
+
+    private fun schema(name: String) =
+        resource(name).use {
+            JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V202012)
+                .getSchema(it, SchemaValidatorsConfig.builder().formatAssertionsEnabled(true).build())
+        }
 
     private fun resource(name: String) =
         checkNotNull(javaClass.getResourceAsStream("/protocol/datasets/$name")) {

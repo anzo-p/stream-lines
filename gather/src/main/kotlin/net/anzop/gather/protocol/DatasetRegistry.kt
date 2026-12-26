@@ -96,6 +96,10 @@ object DatasetRegistry {
     fun binding(id: String): DatasetBinding =
         bindings[id] ?: throw IllegalStateException("datasets.json has no dataset $id with an Influx binding")
 
+    fun fileKey(id: String): String =
+        read("datasets.json").path("datasets").path(id).path("file").path("storage").path("key").textValue()
+            ?: throw IllegalStateException("datasets.json has no dataset $id kept as a file")
+
     private fun read(name: String): JsonNode =
         DatasetRegistry::class.java.getResourceAsStream("$DIRECTORY/$name")
             ?.use { mapper.readTree(it) }

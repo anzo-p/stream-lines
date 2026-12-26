@@ -7,17 +7,25 @@ import net.anzop.gather.config.AlpacaProps
 import net.anzop.gather.helpers.date.generateWeekdayRange
 import net.anzop.gather.helpers.date.toInstant
 import net.anzop.gather.helpers.date.toLocalDate
+import net.anzop.gather.model.IndexMember
 import net.anzop.gather.model.MutableIndexMembers
 import net.anzop.gather.model.PrevDayData
 import net.anzop.gather.model.marketData.BarData
-import net.anzop.gather.model.marketData.IndexSeries
+import net.anzop.gather.model.marketData.IndexSession
+import net.anzop.gather.model.marketData.IndexWeighting
+import net.anzop.gather.model.marketData.IndexWeighting.EQUAL_WEIGHT
 import net.anzop.gather.model.marketData.PriceChange
-import net.anzop.gather.model.marketData.dailyRebalancedIndex
+import net.anzop.gather.model.marketData.capWeights
+import net.anzop.gather.model.marketData.equalWeights
+import net.anzop.gather.model.marketData.rebalancedIndex
 import net.anzop.gather.repository.dynamodb.IndexMemberRepository
 import net.anzop.gather.repository.dynamodb.IndexStaleRepository
 import net.anzop.gather.repository.influxdb.MarketDataRepository
+import net.anzop.gather.repository.s3.ShareCountRepository
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
+
+typealias IndexCloses = Map<IndexWeighting, Double>
 
 @Service
 class IndexProcessor(
@@ -26,84 +34,95 @@ class IndexProcessor(
     private val indexMemberRepository: IndexMemberRepository,
     private val indexStaleRepository: IndexStaleRepository,
     private val marketDataRepository: MarketDataRepository,
+    private val shareCountRepository: ShareCountRepository,
 ) {
     private val logger = LoggerFactory.getLogger(IndexProcessor::class.java)
 
-    //private var asyncRecordsToInsert = mutableListOf<PriceChange>()
-
     fun run() =
         try {
-            IndexSeries.entries.forEach(::process)
-            //marketDataRepository.saveAsync(asyncRecordsToInsert)
+            val sharesOutstanding = sharesOutstandingByTicker()
+            IndexSession.entries.forEach { process(it, sharesOutstanding) }
         } catch (e: Exception) {
             logger.error("IndexProcessor failed", e)
         } finally {
             indexStaleRepository.deleteIndexStaleFrom()
-            //asyncRecordsToInsert.clear()
         }
 
-    private fun process(series: IndexSeries) {
-        val startDate = resolveStartDate(series)
+    private fun sharesOutstandingByTicker(): Map<String, Double> =
+        try {
+            shareCountRepository.sharesOutstandingByTicker()
+        } catch (e: Exception) {
+            logger.error("No share counts, so the cap-weight indexes are skipped", e)
+            emptyMap()
+        }
+
+    private fun process(session: IndexSession, sharesOutstanding: Map<String, Double>) {
+        val weightings = IndexWeighting.entries.filter { it == EQUAL_WEIGHT || sharesOutstanding.isNotEmpty() }
+        val startDate = resolveStartDate(session, weightings)
         val processingPeriod = generateWeekdayRange(
             startDate = startDate,
             endDate = Instant.now().toLocalDate()
         )
-        logger.info("Processing index for ${series.code} from $startDate for ${processingPeriod.size} days")
+        logger.info("Processing ${session.code} indexes $weightings from $startDate for ${processingPeriod.size} days")
 
-        val previousIndexRow = marketDataRepository.latestIndexRowBefore(series, startDate)
+        val previousIndexRows = weightings.associateWith { marketDataRepository.latestIndexRowBefore(session.index(it), startDate) }
         val securities = indexMemberRepository
-            .getMemberSecurities(series)
+            .getMemberSecurities(session)
             .toMutableMap()
-        startFromPreviousIndexDay(series, securities, previousIndexRow?.marketTimestamp?.toLocalDate())
+        startFromPreviousIndexDay(session, securities, previousIndexRows[EQUAL_WEIGHT]?.marketTimestamp?.toLocalDate())
 
-        val initialIndexValue = previousIndexRow?.priceChangeAvg ?: 1.0
-        logger.info("Starting Index Value is: $initialIndexValue")
+        val initialCloses = previousIndexRows.mapValues { (_, row) -> row?.priceChangeClose ?: 1.0 }
+        logger.info("Starting index closes are: $initialCloses")
 
-        val latestIndexValue = foldPeriod(
-            series = series,
+        val latestCloses = foldPeriod(
+            session = session,
             period = processingPeriod,
             securities = securities,
-            initIndexValue = initialIndexValue
+            sharesOutstanding = sharesOutstanding,
+            initialCloses = initialCloses
         )
-        logger.info("Final Index Value is: $latestIndexValue")
+        logger.info("Final index closes are: $latestCloses")
 
-        indexMemberRepository.storeMemberSecurities(series, securities)
+        val withoutShareCount = securities.keys.filter { it !in sharesOutstanding }
+        if (sharesOutstanding.isNotEmpty() && withoutShareCount.isNotEmpty()) {
+            logger.warn("No share count, so these weigh 0 in the cap-weight index: $withoutShareCount")
+        }
+        indexMemberRepository.storeMemberSecurities(session, securities)
     }
 
     // Calculating only stale and/or missing data leads to near 100% optimization on regular runs
-    fun resolveStartDate(series: IndexSeries): LocalDate =
-        if (indexMemberRepository.getMemberSecurities(series).isEmpty()) {
-            logger.info("No existing index members for ${series.code}, starting from earliest historical date")
+    fun resolveStartDate(session: IndexSession, weightings: List<IndexWeighting>): LocalDate =
+        if (indexMemberRepository.getMemberSecurities(session).isEmpty()) {
+            logger.info("No existing index members for ${session.code}, starting from earliest historical date")
             alpacaProps.earliestHistoricalDate
         } else {
-            minOf(
-                indexStaleRepository
-                    .getIndexStaleFrom()
-                    .also { logger.info("Index stale from date for ${series.code} is $it") }
-                    ?: alpacaProps.earliestHistoricalDate,
+            val staleFrom = indexStaleRepository
+                .getIndexStaleFrom()
+                .also { logger.info("Index stale from date is $it") }
+            val latestIndexDays = weightings.map { weighting ->
                 marketDataRepository
-                    .latestIndexTime(series)
-                    .also { logger.info("Latest stored market data for ${series.code} is $it") }
+                    .latestIndexTime(session.index(weighting))
+                    .also { logger.info("Latest stored ${session.index(weighting)} is $it") }
                     ?.toLocalDate()
-                    ?: alpacaProps.earliestHistoricalDate
-            )
+            }
+            (latestIndexDays + staleFrom).minOf { it ?: alpacaProps.earliestHistoricalDate }
         }
 
     // A stored price from after the previous index day belongs to a run that this one recomputes.
     private fun startFromPreviousIndexDay(
-        series: IndexSeries,
+        session: IndexSession,
         securities: MutableIndexMembers,
         previousIndexDay: LocalDate?
     ) {
-        val previousPrices = previousIndexDay
-            ?.let { marketDataRepository.dailyBars(date = it, onlyRegularTradingHours = series.regularHours) }
+        val previousCloses = previousIndexDay
+            ?.let { marketDataRepository.dailyBars(date = it, onlyRegularTradingHours = session.regularHours) }
             .orEmpty()
-            .associate { it.ticker to it.volumeWeightedAvgPrice }
+            .associate { it.ticker to it.closingPrice }
 
         securities.replaceAll { ticker, member ->
             val previousDay = previousIndexDay?.let { day ->
-                previousPrices[ticker]
-                    ?.let { PrevDayData(date = day, avgPrice = it) }
+                previousCloses[ticker]
+                    ?.let { PrevDayData(date = day, closePrice = it) }
                     ?: member.prevDayData?.takeIf { it.date.isBefore(day) }
             }
             member.copy(prevDayData = previousDay)
@@ -111,110 +130,129 @@ class IndexProcessor(
     }
 
     private fun foldPeriod(
-        series: IndexSeries,
+        session: IndexSession,
         period: List<LocalDate>,
         securities: MutableIndexMembers,
-        initIndexValue: Double
-    ): Double =
-        period.fold(initIndexValue) { currIndexValue, date ->
+        sharesOutstanding: Map<String, Double>,
+        initialCloses: IndexCloses
+    ): IndexCloses =
+        period.fold(initialCloses) { indexCloses, date ->
             if (ChronoUnit.DAYS.between(alpacaProps.earliestHistoricalDate, date) % 61 == 0L) {
-                logger.info("Processing ${series.code}. Current date: $date, current index value: $currIndexValue")
+                logger.info("Processing ${session.code}. Current date: $date, current index closes: $indexCloses")
             }
 
             val bars = marketDataRepository.dailyBars(
                 date = date,
-                onlyRegularTradingHours = series.regularHours
+                onlyRegularTradingHours = session.regularHours
             )
 
             bars.forEach { bar ->
                 securities.computeIfAbsent(bar.ticker) {
                     indexMemberCreator.createIndexMember(
                         bar = bar,
-                        series = series,
+                        session = session,
                         inclusionDate = date,
-                        indexValueAtInclusion = currIndexValue
+                        indexValueAtInclusion = indexCloses.getValue(EQUAL_WEIGHT)
                     )
                 }
             }
 
-            val tickersWithPreviousDay = securities.filterValues { it.prevDayData != null }.keys
-            val priceChanges = processBars(series, securities, bars, date)
+            val memberRows = processBars(session, securities, sharesOutstanding, bars, date)
+            marketDataRepository.saveAsync(session.members, memberRows)
 
-            marketDataRepository.saveAsync(series.members, priceChanges)
-            //asyncRecordsToInsert.addAll(priceChanges)
-
-            resolveIndexValue(series, priceChanges, tickersWithPreviousDay, currIndexValue)
+            if (memberRows.isEmpty()) indexCloses
+            else indexCloses.mapValues { (weighting, previousClose) ->
+                createIndex(session, weighting, memberRows, previousClose).priceChangeClose
+            }
         }
 
     private fun processBars(
-        series: IndexSeries,
+        session: IndexSession,
         securities: MutableIndexMembers,
+        sharesOutstanding: Map<String, Double>,
         bars: List<BarData>,
         indexDate: LocalDate
-    ): List<PriceChange> =
-        bars.mapNotNull { bar ->
-            check(bar.regularTradingHours || !series.regularHours) {
+    ): List<PriceChange> {
+        bars.forEach { bar ->
+            check(bar.regularTradingHours || !session.regularHours) {
                 "bar data for ticker: ${bar.ticker} on day: $indexDate contains extended hours trades\n" +
                     bar.toString()
             }
-
-            securities[bar.ticker]?.let { entry ->
-                fun normalize(price: Double): Double =
-                    (price / entry.introductionPrice) * entry.indexValueWhenIntroduced
-
-                securities[bar.ticker] = indexMemberCreator.updatePrevDay(
-                    indexMember = entry,
-                    prevDayDate = indexDate,
-                    prevDayAvgPrice = bar.volumeWeightedAvgPrice
-                )
-
-                PriceChange(
-                    company = bar.company,
-                    ticker = bar.ticker,
-                    regularTradingHours = series.regularHours,
-                    marketTimestamp = indexDate.toInstant(),
-                    priceChangeOpen = normalize(bar.openingPrice),
-                    priceChangeClose = normalize(bar.closingPrice),
-                    priceChangeHigh = normalize(bar.highPrice),
-                    priceChangeLow = normalize(bar.lowPrice),
-                    priceChangeAvg = normalize(bar.volumeWeightedAvgPrice),
-                    prevPriceChangeAvg = normalize(entry.prevDayData?.avgPrice ?: bar.volumeWeightedAvgPrice),
-                    totalTradingValue = bar.totalTradingValue
-                )
-            }
         }
 
-    private fun resolveIndexValue(
-        series: IndexSeries,
-        priceChanges: List<PriceChange>,
-        tickersWithPreviousDay: Set<String>,
-        indexValue: Double
-    ): Double =
-        priceChanges.takeIf { it.isNotEmpty() }
-            ?.let { createIndex(series, it, tickersWithPreviousDay, indexValue) }
-            ?.priceChangeAvg
-            ?: indexValue
+        // A member counts from its second day, once it has a previous close to change from.
+        val previousCloses = bars
+            .mapNotNull { bar -> securities.getValue(bar.ticker).prevDayData?.let { bar.ticker to it.closePrice } }
+            .toMap()
+        val equalWeights = equalWeights(previousCloses.keys)
+        val capWeights = capWeights(
+            previousCloses
+                .mapNotNull { (ticker, close) -> sharesOutstanding[ticker]?.let { ticker to close * it } }
+                .toMap()
+        )
+        check(sharesOutstanding.isEmpty() || previousCloses.isEmpty() || capWeights.isNotEmpty()) {
+            "No member that counts on $indexDate has a share count"
+        }
+
+        return bars.map { bar ->
+            val member = securities.getValue(bar.ticker)
+            securities[bar.ticker] = indexMemberCreator.updatePrevDay(
+                indexMember = member,
+                prevDayDate = indexDate,
+                prevDayClosePrice = bar.closingPrice
+            )
+            member.priceChange(
+                bar = bar,
+                session = session,
+                indexDate = indexDate,
+                weightInEqualIndex = equalWeights[bar.ticker] ?: 0.0,
+                weightInCapIndex = capWeights[bar.ticker] ?: 0.0
+            )
+        }
+    }
+
+    private fun IndexMember.priceChange(
+        bar: BarData,
+        session: IndexSession,
+        indexDate: LocalDate,
+        weightInEqualIndex: Double,
+        weightInCapIndex: Double
+    ): PriceChange {
+        fun normalize(price: Double): Double =
+            (price / introductionClose) * indexValueWhenIntroduced
+
+        return PriceChange(
+            company = bar.company,
+            ticker = bar.ticker,
+            regularTradingHours = session.regularHours,
+            marketTimestamp = indexDate.toInstant(),
+            priceChangeOpen = normalize(bar.openingPrice),
+            priceChangeClose = normalize(bar.closingPrice),
+            priceChangeHigh = normalize(bar.highPrice),
+            priceChangeLow = normalize(bar.lowPrice),
+            priceChangeAvg = normalize(bar.volumeWeightedAvgPrice),
+            prevPriceChangeClose = normalize(prevDayData?.closePrice ?: bar.closingPrice),
+            totalTradingValue = bar.totalTradingValue,
+            weightInEqualIndex = weightInEqualIndex,
+            weightInCapIndex = weightInCapIndex
+        )
+    }
 
     private fun createIndex(
-        series: IndexSeries,
-        priceChanges: List<PriceChange>,
-        tickersWithPreviousDay: Set<String>,
-        previousIndexValue: Double
+        session: IndexSession,
+        weighting: IndexWeighting,
+        memberRows: List<PriceChange>,
+        previousIndexClose: Double
     ): PriceChange {
-        // A member's first day has no change, so it counts from its second day. On the index's own first day all count.
-        val indexBar = priceChanges
-            .filter { it.ticker in tickersWithPreviousDay }
-            .ifEmpty { priceChanges }
-            .dailyRebalancedIndex(previousIndexValue)
+        val indexBar = memberRows
+            .rebalancedIndex(previousIndexClose, weighting.weightOf)
             .copy(
-                regularTradingHours = series.regularHours,
+                regularTradingHours = session.regularHours,
                 company = "INDEX",
-                ticker = "INDEX",
-                totalTradingValue = priceChanges.sumOf { it.totalTradingValue }
+                ticker = "INDEX"
             )
 
-        marketDataRepository.saveAsync(series.index, listOf(indexBar))
-        //asyncRecordsToInsert.add(indexBar)
+        marketDataRepository.saveAsync(session.index(weighting), listOf(indexBar))
 
         return indexBar
     }

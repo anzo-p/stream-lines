@@ -18,7 +18,6 @@ import net.anzop.gather.model.economics.Vix
 import net.anzop.gather.model.marketData.BarData
 import net.anzop.gather.model.marketData.Dataset
 import net.anzop.gather.model.marketData.Datasets
-import net.anzop.gather.model.marketData.IndexSeries
 import net.anzop.gather.model.marketData.MarketData
 import net.anzop.gather.model.marketData.PriceChange
 import org.springframework.stereotype.Repository
@@ -55,9 +54,9 @@ class MarketDataRepository(
             ticker = ticker,
         )
 
-    fun latestIndexTime(series: IndexSeries): Instant? =
+    fun latestIndexTime(index: Dataset<PriceChange>): Instant? =
         latestTime(
-            measurement = series.index.measurement,
+            measurement = index.measurement,
             ticker = INDEX_TICKER
         )
 
@@ -82,12 +81,12 @@ class MarketDataRepository(
         )
     }
 
-    fun latestIndexRowBefore(series: IndexSeries, date: LocalDate): PriceChange? =
+    fun latestIndexRowBefore(index: Dataset<PriceChange>, date: LocalDate): PriceChange? =
         latestTime(
-            measurement = series.index.measurement,
+            measurement = index.measurement,
             ticker = INDEX_TICKER,
             earlierThan = date.toInstant(),
-        )?.let { ts -> rowAt(series.index, INDEX_TICKER, ts) }
+        )?.let { ts -> rowAt(index, INDEX_TICKER, ts) }
 
     fun <T : MarketData> rollUp(
         dataset: Dataset<T>,

@@ -4,7 +4,7 @@
 |---------------------------------------------|-------------------------------------------------------|
 | ![](doc/images/index_trend_logarithmic.jpg) | ![](doc/images/securities_trend_logarithmic.jpg)      |
 
-Gather fetches historical market data and calculates a synthetic index that loosely follows the S&P 500. The purpose is to peek into the developments behind that index, not to follow it with the highest fidelity.
+Gather fetches historical market data and calculates two synthetic indexes of its companies. The cap-weight one follows the S&P 500's weekly and monthly moves closely. The purpose is to peek into the developments behind those moves, not to copy the S&P 500.
 
 - **Prices** from [Alpaca](https://docs.alpaca.markets/reference/stockbars-1), as 30-minute bars since 2016
 - **VIX**, the volatility index, from [Fred](https://fred.stlouisfed.org/)
@@ -13,7 +13,12 @@ Everything goes to InfluxDB. See the [example queries](../influxdb/queries/examp
 
 ## The index
 
-Every company gets an equal weight, and the weights are rebalanced every day. So each company has the same chance to move the index each day, while the best performers still show in the long run. A new company joins at the index value of that day. Dividends and brokerage fees are left out.
+Both indexes move from close to close, and their weights are set again every day:
+
+- **Equal weight**: every company weighs the same, so it shows the average company.
+- **Cap weight**: each company weighs by its market cap at the previous close: the close times its newest quarterly share count, which Beacons writes to S3. It shows the market.
+
+Each company's daily row carries its weight in both, so any move can be split into the companies behind it. A new company joins at the equal-weight index's previous close. Dividends and brokerage fees are left out.
 
 ## Run locally
 
@@ -22,6 +27,7 @@ Use Java 17, log in to AWS for the API keys, and start [InfluxDB](../influxdb/re
 ```bash
 AWS_REGION=eu-north-1
 GATHER_DYNAMODB_TABLE_NAME=
+S3_DATA_BUCKET=
 INFLUXDB_URL=http://localhost:8086
 INFLUXDB_ORG=stream-lines
 INFLUXDB_BUCKET_MARKET_DATA_HISTORICAL=stream-lines-market-data-historical
