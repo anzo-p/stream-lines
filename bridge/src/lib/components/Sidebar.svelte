@@ -53,8 +53,7 @@
 
 {#snippet listed(conversation: Conversation, movable: boolean)}
 	<li
-		class="group relative"
-		class:opacity-50={conversation.id === draggedId}
+		class={['group relative', { 'opacity-50': conversation.id === draggedId }]}
 		draggable={movable}
 		ondragstart={(event) => startDrag(event, conversation, movable)}
 		ondragover={(event) => dragOver(event, conversation, movable)}

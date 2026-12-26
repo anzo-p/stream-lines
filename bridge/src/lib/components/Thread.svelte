@@ -45,7 +45,7 @@
 			<p class="text-center text-sm text-zinc-500">Shared with you by {conversation.sharedBy}</p>
 		{/if}
 		{#each shownMessages as message, i (message.id)}
-			{@const question = message.role === 'user' ? message : shownMessages[i - 1]}
+			{const question = $derived(message.role === 'user' ? message : shownMessages[i - 1])}
 			<MessageView
 				{message}
 				questionBranches={message.role === 'assistant' ? branchesAt(question) : null}

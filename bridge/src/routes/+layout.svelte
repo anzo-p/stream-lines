@@ -84,13 +84,17 @@
 </svelte:head>
 
 <div
-	class="flex h-dvh bg-white text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100"
-	class:invisible={session.resuming}
+	class={[
+		'flex h-dvh bg-white text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100',
+		{ invisible: session.resuming }
+	]}
 >
 	{#if session.signedIn}
 		<aside
-			class="fixed inset-y-0 left-0 z-20 w-70 -translate-x-full bg-zinc-50 transition-transform md:static md:translate-x-0 xl:w-sidebar dark:bg-zinc-950"
-			class:translate-x-0={sidebarOpen}
+			class={[
+				'fixed inset-y-0 left-0 z-20 w-70 -translate-x-full bg-zinc-50 transition-transform md:static md:translate-x-0 xl:w-sidebar dark:bg-zinc-950',
+				{ 'translate-x-0': sidebarOpen }
+			]}
 		>
 			<Sidebar onpick={() => (sidebarOpen = false)}>
 				{#snippet account()}
@@ -126,7 +130,7 @@
 		></button>
 	{/if}
 
-	<main class="flex min-w-0 flex-1 flex-col" class:beside-sidebar={session.signedIn}>
+	<main class={['flex min-w-0 flex-1 flex-col', { 'beside-sidebar': session.signedIn }]}>
 		<header class="flex items-center gap-3 px-4 py-3">
 			{#if session.signedIn}
 				<button

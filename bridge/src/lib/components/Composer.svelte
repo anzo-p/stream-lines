@@ -124,8 +124,10 @@
 					: isSuggestActionablePhrase(prompt)
 						? 'Help improve my question'
 						: 'Write a few more words, and I can help improve it'}
-				class="grid size-9 shrink-0 place-items-center rounded-full text-zinc-500 transition-opacity"
-				class:opacity-30={!helperReady && !suggesting}
+				class={[
+					'grid size-9 shrink-0 place-items-center rounded-full text-zinc-500 transition-opacity',
+					{ 'opacity-30': !helperReady && !suggesting }
+				]}
 			>
 				<QuestionHelperIcon ready={helperReady} working={!!suggesting} />
 			</button>

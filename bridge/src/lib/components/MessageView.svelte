@@ -92,7 +92,7 @@
 	>
 		<textarea
 			bind:value={draft}
-			use:focusAtEnd
+			{@attach focusAtEnd}
 			onkeydown={onEditKeydown}
 			maxlength={maxPromptChars}
 			aria-label="Edit the question"
@@ -190,7 +190,7 @@
 		{#if !message.pending}
 			<div class="flex items-center gap-1 text-sm text-zinc-500">
 				{#if questionBranches && onbranch}
-					{@const { shownBranchIndex, branchCount } = questionBranches}
+					{const { shownBranchIndex, branchCount } = $derived(questionBranches)}
 					<button
 						type="button"
 						aria-label="Previous version"
@@ -238,7 +238,7 @@
 					</button>
 				{/if}
 				{#if message.answeredAt !== null}
-					{@const answeredAt = new Date(message.answeredAt)}
+					{const answeredAt = $derived(new Date(message.answeredAt))}
 					<time class="group/time ml-1" datetime={answeredAt.toISOString()}>
 						<span class="group-hover/time:hidden">{timeAgo(message.answeredAt, clock.now)}</span>
 						<span class="hidden group-hover/time:inline">
