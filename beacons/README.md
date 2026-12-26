@@ -6,7 +6,7 @@
 
 Beacons are something to look out for when the weather is foggy or stormy, like company fundamentals when the markets go wild.
 
-This service fetches the income statements, balance sheets and cash flows of some 200 companies from Alpha Vantage and publishes them as Athena tables, for [Tug](../tug).
+This service fetches the income statements, balance sheets and cash flows of some 200 companies from Alpha Vantage and publishes them as Athena tables, for [Tug](../tug). It also writes each company's newest quarterly share count to S3, which weighs [Gather](../gather)'s cap-weight indexes.
 
 ## Run locally
 

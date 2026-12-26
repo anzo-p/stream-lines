@@ -8,7 +8,7 @@ from beacons.alphavantage import AlphaVantageFunction
 from beacons.companies import Company
 from beacons.datasets import load_dataset
 from beacons.glue import GlueTableError
-from beacons.publish import publish_statements
+from beacons.publish import Publication, publish_statements
 from beacons.release import Snapshot
 
 DATASET = load_dataset("company-income-statements")
@@ -62,7 +62,7 @@ class Storage:
         self.selected = (snapshot, replaced_version)
 
 
-def publish(storage: Storage) -> bool:
+def publish(storage: Storage) -> Publication:
     return publish_statements(
         DATASET,
         AlphaVantageFunction.INCOME_STATEMENT,
@@ -77,8 +77,10 @@ def test_every_stored_company_is_published(caplog: pytest.LogCaptureFixture) -> 
     caplog.set_level("INFO")
     storage = Storage({"IBM": reply(2024, 2025), "BRK.B": reply(2025)})
 
-    assert publish(storage)
+    publication = publish(storage)
 
+    assert publication.is_complete
+    assert sorted(str(row["ticker"]) for row in publication.rows) == ["BRK.B", "IBM", "IBM"]
     assert storage.selected is not None
     snapshot, replaced_version = storage.selected
     assert (snapshot.first_partition.year, snapshot.last_partition.year) == (2024, 2025)
@@ -97,7 +99,7 @@ def test_unusable_reply_is_logged_and_the_rest_is_published(
 ) -> None:
     storage = Storage({"IBM": reply(2025), "AAPL": reply()})
 
-    assert not publish(storage)
+    assert not publish(storage).is_complete
 
     assert storage.selected is not None
     assert "Left out, no usable statements: AAPL" in caplog.messages
@@ -106,7 +108,7 @@ def test_unusable_reply_is_logged_and_the_rest_is_published(
 def test_reply_of_an_unlisted_company_is_left_out(caplog: pytest.LogCaptureFixture) -> None:
     storage = Storage({"IBM": reply(2025), "OLD": reply(2025)})
 
-    assert publish(storage)
+    assert publish(storage).is_complete
 
     assert storage.steps.count("read reply") == 1
     assert "Left out, not in protocol/companies.yaml: OLD" in caplog.messages
@@ -116,7 +118,7 @@ def test_reply_of_an_unlisted_company_is_left_out(caplog: pytest.LogCaptureFixtu
 def test_table_is_kept_when_there_is_nothing_to_publish(replies: dict[str, Any]) -> None:
     storage = Storage(replies)
 
-    assert not publish(storage)
+    assert not publish(storage).is_complete
     assert storage.selected is None
     assert "write file" not in storage.steps
 

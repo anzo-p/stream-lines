@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Protocol
 
 from beacons.alphavantage import AlphaVantageFunction
@@ -24,6 +25,14 @@ class Table(Protocol):
     def select(self, snapshot: Snapshot, replaced_version: str | None) -> None: ...
 
 
+@dataclass(frozen=True)
+class Publication:
+    """The rows the table now holds, and whether every stored company is among them."""
+
+    rows: list[Row]
+    is_complete: bool
+
+
 def publish_statements(
     dataset: Dataset,
     function: AlphaVantageFunction,
@@ -32,10 +41,10 @@ def publish_statements(
     replies: RawReplies,
     archive: Archive,
     table: Table,
-) -> bool:
+) -> Publication:
     """Publish the statements of every company that has a stored reply.
 
-    Returns False if a company had to be left out, or if there was nothing to publish.
+    It is incomplete if a company had to be left out, or if there was nothing to publish.
     """
 
     # Read before the replies, so that a run with older replies can not replace a newer table.
@@ -60,7 +69,7 @@ def publish_statements(
         logger.error("Left out, no usable statements: %s", ", ".join(unusable_tickers))
     if not rows:
         logger.error("Nothing to publish to %s.", dataset.table)
-        return False
+        return Publication(rows=[], is_complete=False)
 
     table.select(write_release(dataset, rows, archive), replaced_version)
     logger.info(
@@ -70,4 +79,4 @@ def publish_statements(
         dataset.database,
         dataset.table,
     )
-    return not unusable_tickers
+    return Publication(rows=rows, is_complete=not unusable_tickers)
