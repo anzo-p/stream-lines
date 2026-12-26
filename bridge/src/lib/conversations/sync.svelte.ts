@@ -8,6 +8,7 @@ import {
 	type ConversationSummary,
 	type SentConversation
 } from '../brook/conversations.ts';
+import { withId } from '../helpers.ts';
 import { failureCodes } from '../protocol/settings.ts';
 import { requireAccessToken, session } from '../session/session.svelte.ts';
 import {
@@ -22,7 +23,6 @@ import { messagesIn, notLoaded, toSent } from './wire.ts';
 
 const saveAttempts = 3;
 
-/** What the sync reads and changes of the conversations in this browser. */
 export type SyncedConversations = {
 	all(): Conversation[];
 	replaceAll(conversations: Conversation[]): void;
@@ -43,13 +43,12 @@ export class ConversationSync {
 		this.#conversations = conversations;
 	}
 
-	/** Aborted when the user signs out. */
-	get signal(): AbortSignal {
+	get untilSignOut(): AbortSignal {
 		return this.#syncing.signal;
 	}
 
 	sync(compared: () => void): Promise<void> {
-		return this.#write(async (signal) => {
+		return this.#writeInOrder(async (signal) => {
 			try {
 				this.#keepOnlyThisUsers();
 				await this.#deleteFromBrook(signal);
@@ -63,14 +62,13 @@ export class ConversationSync {
 	}
 
 	save() {
-		void this.#write((signal) => this.#saveToBrook(signal));
+		void this.#writeInOrder((signal) => this.#saveToBrook(signal));
 	}
 
 	delete() {
-		void this.#write((signal) => this.#deleteFromBrook(signal));
+		void this.#writeInOrder((signal) => this.#deleteFromBrook(signal));
 	}
 
-	/** Takes Brook's newer copy of a conversation that needs loading. */
 	async load(conversation: Conversation | null) {
 		if (!conversation?.needsLoading || this.#loading.has(conversation.id)) return;
 		const { signal } = this.#syncing;
@@ -91,7 +89,6 @@ export class ConversationSync {
 		}
 	}
 
-	/** Drops the writes that are yet to reach Brook. */
 	forget() {
 		this.#syncing.abort();
 		this.#syncing = new AbortController();
@@ -100,8 +97,7 @@ export class ConversationSync {
 		this.problem = '';
 	}
 
-	/** One at a time, so that a save and a delete reach Brook in the order they were made. */
-	#write(write: (signal: AbortSignal) => Promise<void>): Promise<void> {
+	#writeInOrder(write: (signal: AbortSignal) => Promise<void>): Promise<void> {
 		const { signal } = this.#syncing;
 		this.#writes = this.#writes.then(async () => {
 			if (signal.aborted) return;
@@ -170,7 +166,7 @@ export class ConversationSync {
 	#compareWith(summaries: ConversationSummary[]) {
 		const deleted = deletedIds();
 		const atBrook = summaries.filter(({ id }) => !deleted.includes(id));
-		const summaryOf = (id: string) => atBrook.find((summary) => summary.id === id);
+		const summaryOf = (id: string) => atBrook.find(withId(id));
 		const kept = this.#conversations
 			.all()
 			.filter(
@@ -191,9 +187,7 @@ export class ConversationSync {
 			}
 			if (!summary.sharedBy) conversation.sharedBy = undefined;
 		}
-		const newHere = atBrook.filter(
-			({ id }) => !kept.some((conversation) => conversation.id === id)
-		);
+		const newHere = atBrook.filter(({ id }) => !kept.some(withId(id)));
 		this.#conversations.replaceAll([...kept, ...newHere.map(notLoaded)]);
 	}
 

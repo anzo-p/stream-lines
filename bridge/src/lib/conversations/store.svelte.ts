@@ -1,5 +1,6 @@
 import type { SentConversation } from '../brook/conversations.ts';
 import type { SharedAnswer } from '../brook/shared-answers.ts';
+import { withId } from '../helpers.ts';
 import { equityResearchModels } from '../protocol/settings.ts';
 import { Answers } from './answers.svelte.ts';
 import {
@@ -35,7 +36,6 @@ export type Conversation = {
 class Conversations {
 	all = $state<Conversation[]>(loadConversations());
 	activeId = $state<string | null>(null);
-	/** For the next new conversation. */
 	newMode = $state<Mode>('equity-research');
 	newEquityResearchModel = $state<string | undefined>(undefined);
 	#sync = new ConversationSync({
@@ -54,7 +54,7 @@ class Conversations {
 		changed: (conversation) => this.#changed(conversation),
 		store: () => this.#store(),
 		load: (conversation) => this.#sync.load(conversation),
-		signal: () => this.#sync.signal
+		untilSignOut: () => this.#sync.untilSignOut
 	});
 
 	get firstSyncDone(): boolean {
@@ -66,10 +66,9 @@ class Conversations {
 	}
 
 	get active(): Conversation | null {
-		return this.all.find((conversation) => conversation.id === this.activeId) ?? null;
+		return this.all.find(withId(this.activeId)) ?? null;
 	}
 
-	/** The user's own conversations, in the order of their list. */
 	get yours(): Conversation[] {
 		return inListOrder(this.all.filter(({ sharedBy }) => !sharedBy));
 	}
@@ -106,13 +105,12 @@ class Conversations {
 	}
 
 	open(id: string | null) {
-		this.activeId = this.all.some((conversation) => conversation.id === id) ? id : null;
+		this.activeId = this.all.some(withId(id)) ? id : null;
 		void this.#loadActive().then(() => this.#answers.waitForAnswer());
 	}
 
-	/** Puts one of the user's own conversations above or below another, in every browser. */
 	async move(id: string, targetId: string, side: Side) {
-		const conversation = this.yours.find((own) => own.id === id);
+		const conversation = this.yours.find(withId(id));
 		const listPosition = positionNextTo(this.yours, id, targetId, side);
 		if (!conversation || listPosition === null) return;
 		const before = conversation.listPosition;
@@ -150,7 +148,6 @@ class Conversations {
 		this.#clear();
 	}
 
-	/** Reports its failures in the reply, and never rejects. The same goes for edit and retry. */
 	async send(prompt: string) {
 		if (this.busy) return;
 		const isNew = !this.active;
@@ -166,13 +163,12 @@ class Conversations {
 	}
 
 	async retry(answer: Message) {
-		const question = this.active?.messages.find(({ id }) => id === answer.parentId);
+		const question = this.active?.messages.find(withId(answer.parentId));
 		if (question) await this.edit(question, question.text);
 	}
 
-	/** Keeps a copy of an answer that someone shared, as this user's own conversation. */
 	receive(shared: SharedAnswer) {
-		if (this.all.some(({ id }) => id === shared.id)) return;
+		if (this.all.some(withId(shared.id))) return;
 		const messages = sharedMessagesIn(shared);
 		this.all.unshift(
 			newConversation({
@@ -203,16 +199,18 @@ class Conversations {
 		return this.#sync.sync(() => void this.#loadActive().then(() => this.#answers.waitForAnswer()));
 	}
 
-	/** Asking in a copy of a shared answer makes it the user's own, at the top of their list. */
 	async #ask(conversation: Conversation, parentId: string | null, prompt: string) {
-		if (conversation.sharedBy) conversation.listPosition = topPosition(this.all);
-		conversation.sharedBy = undefined;
+		this.#makeOwn(conversation);
 		await this.#answers.ask(conversation, parentId, prompt);
 	}
 
-	/** Keeps the question, cut to fit, when no title comes. */
+	#makeOwn(conversation: Conversation) {
+		if (conversation.sharedBy) conversation.listPosition = topPosition(this.all);
+		conversation.sharedBy = undefined;
+	}
+
 	async #retitle(conversation: Conversation, question: string) {
-		const title = await shorterTitle(question, this.#sync.signal);
+		const title = await shorterTitle(question, this.#sync.untilSignOut);
 		if (title === null || !this.all.includes(conversation)) return;
 		conversation.title = title;
 		this.#changed(conversation);

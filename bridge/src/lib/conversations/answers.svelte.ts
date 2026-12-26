@@ -6,6 +6,7 @@ import {
 	stopEquityResearchAnswer,
 	type BrookFailure
 } from '../brook/client.ts';
+import { sleep } from '../helpers.ts';
 import {
 	answerPatienceMs,
 	equityResearchLimits,
@@ -26,21 +27,15 @@ import { completedTurns, recentTurns } from './turns.ts';
 const checkForAnswerEveryMs = 5000;
 const noAnswer: BrookFailure = { code: 'no_answer', message: 'The answer never came' };
 
-/** What answers read and change of the conversations in this browser. */
 export type AnsweredConversations = {
 	all(): Conversation[];
 	active(): Conversation | null;
 	changed(conversation: Conversation): void;
 	store(): void;
 	load(conversation: Conversation): Promise<void>;
-	/** Aborted when the user signs out. */
-	signal(): AbortSignal;
+	untilSignOut(): AbortSignal;
 };
 
-/**
- * Asks questions, and takes each answer as Brook streams it. When the stream is lost, the answer
- * comes later from the conversation that Brook saves.
- */
 export class Answers {
 	#isAnswering = $state(false);
 	#waitingForId = $state<string | null>(null);
@@ -53,12 +48,10 @@ export class Answers {
 		this.#conversations = conversations;
 	}
 
-	/** An answer streams in now. */
 	get isAnswering(): boolean {
 		return this.#isAnswering;
 	}
 
-	/** For the answer to the active conversation's question, from Brook. */
 	get waiting(): boolean {
 		return this.#waitingForId !== null && this.#waitingForId === this.#conversations.active()?.id;
 	}
@@ -151,7 +144,6 @@ export class Answers {
 		if (reply.failure?.code === failureCodes.unauthorized) await refresh();
 	}
 
-	/** Checks Brook until the active conversation's question has its answer, or gives up. */
 	async waitForAnswer() {
 		const conversation = this.#conversations.active();
 		if (!conversation || !session.signedIn || this.#isAnswering || this.waiting) return;
@@ -171,7 +163,7 @@ export class Answers {
 				this.#endWithFailure(conversation, noAnswer);
 				break;
 			}
-			await new Promise((resolve) => setTimeout(resolve, checkForAnswerEveryMs));
+			await sleep(checkForAnswerEveryMs);
 		}
 		if (this.#waiting === waiting) this.#waitingForId = null;
 	}
@@ -189,12 +181,10 @@ export class Answers {
 		}
 	}
 
-	/** Ends an unanswered question with a failure, so that another question can follow it. */
 	endUnanswered(conversation: Conversation) {
 		this.#endWithFailure(conversation, noAnswer);
 	}
 
-	/** Stops taking answers, as the user signs out. */
 	forget() {
 		this.#answering?.abort();
 		this.#stopWaiting();
@@ -205,7 +195,7 @@ export class Answers {
 			await stopEquityResearchAnswer(
 				questionId,
 				await freshAccessToken(),
-				this.#conversations.signal()
+				this.#conversations.untilSignOut()
 			);
 		} catch {
 			// Stopped here all the same, and Brook adds no answer to a stopped question.

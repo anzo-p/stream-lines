@@ -80,7 +80,6 @@ export function pendingIn(stored: string | null): PendingSignIn | null {
 	}
 }
 
-/** True for a path on this site, and false for one like //elsewhere.test that leads away. */
 function isPathHere(path: unknown): path is string {
 	return typeof path === 'string' && /^\/(?![/\\])/.test(path);
 }

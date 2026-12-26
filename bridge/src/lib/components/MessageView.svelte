@@ -3,7 +3,7 @@
 	import { maxPromptChars } from '#lib/protocol/settings.ts';
 	import type { Message } from '#lib/conversations/message-tree.ts';
 	import { renderMarkdown } from '#lib/markdown.ts';
-	import { timeAgo } from '#lib/time-ago.ts';
+	import { dateAndTime, timeAgo } from '#lib/helpers.ts';
 	import Icon from './Icon.svelte';
 	import SharePanel from './SharePanel.svelte';
 
@@ -242,7 +242,7 @@
 					<time class="group/time ml-1" datetime={answeredAt.toISOString()}>
 						<span class="group-hover/time:hidden">{timeAgo(message.answeredAt, clock.now)}</span>
 						<span class="hidden group-hover/time:inline">
-							{answeredAt.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
+							{dateAndTime(answeredAt)}
 						</span>
 					</time>
 				{/if}

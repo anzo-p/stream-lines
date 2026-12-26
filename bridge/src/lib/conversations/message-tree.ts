@@ -34,7 +34,6 @@ export function endAnswer(answer: Message) {
 	answer.answeredAt = Date.now();
 }
 
-/** The message and everything before it, from the first question on. */
 export function pathTo(messages: Message[], lastId: string | null): Message[] {
 	const byId = new Map(messages.map((message) => [message.id, message]));
 	const path: Message[] = [];
@@ -53,7 +52,6 @@ export function branchesOf(messages: Message[], question: Message): Message[] {
 	);
 }
 
-/** The last message of the newest conversation that continues from this one. */
 export function newestEndAfter(messages: Message[], start: Message): Message {
 	let end = start;
 	for (;;) {
@@ -67,7 +65,6 @@ export function unansweredQuestion(messages: Message[], shownId: string): Messag
 	return messages.find(({ id, role }) => id === shownId && role === 'user');
 }
 
-/** Every message of both. Only a failed answer changes: Brook can still finish it. */
 export function mergeMessages(theirs: Message[], ours: Message[]): Message[] {
 	const ourById = new Map(ours.map((message) => [message.id, message]));
 	const theirIds = new Set(theirs.map((message) => message.id));

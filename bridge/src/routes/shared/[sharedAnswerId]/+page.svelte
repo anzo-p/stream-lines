@@ -6,6 +6,7 @@
 	import SignIn from '#lib/components/SignIn.svelte';
 	import { conversations } from '#lib/conversations/store.svelte.ts';
 	import { sharedMessagesIn } from '#lib/conversations/wire.ts';
+	import { withId } from '#lib/helpers.ts';
 	import { session } from '#lib/session/session.svelte.ts';
 	import { failureCodes } from '#lib/protocol/settings.ts';
 	import { openShared } from '#lib/sharing.ts';
@@ -34,7 +35,7 @@
 	async function open(id: string, signal: AbortSignal) {
 		view = { kind: 'opening' };
 		const openCopy = () => goto(resolve('/conversations/[id]', { id }), { replace: true });
-		if (conversations.all.some((conversation) => conversation.id === id)) return openCopy();
+		if (conversations.all.some(withId(id))) return openCopy();
 		try {
 			const shared = await openShared(id, signal);
 			if (shared.sharedByYou) {

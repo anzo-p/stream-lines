@@ -18,7 +18,6 @@ type Operation = {
 	responses: Record<string, unknown>;
 };
 
-/** Each call that the API describes, as `METHOD /path/{id}`. */
 export const describedCalls = Object.entries(conversationsApi.paths).flatMap(
 	([template, operations]) =>
 		Object.keys(operations)
@@ -48,7 +47,6 @@ function operationOf(call: string): Operation {
 	return operation;
 }
 
-/** Throws, naming what differs, if the value does not fit the shape the API names. */
 export function expectToFit(shape: string, value: unknown) {
 	const address = shape.startsWith('./')
 		? `${folder}${shape.slice(2)}`
@@ -62,7 +60,6 @@ export function expectToFit(shape: string, value: unknown) {
 	}
 }
 
-/** Throws if a call that Bridge makes is not one that the API describes. */
 export function expectCallAsDescribed(path: string, init: RequestInit) {
 	const call = describedCallOf(init.method ?? 'GET', path);
 	const operation = operationOf(call);

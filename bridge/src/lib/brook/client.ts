@@ -26,7 +26,6 @@ export function isFailure(error: unknown, code: string): boolean {
 	return error instanceof BrookError && error.failure.code === code;
 }
 
-/** What Brook said went wrong, or that it could not be reached. */
 export function asFailure(error: unknown): BrookFailure {
 	return error instanceof BrookError
 		? error.failure

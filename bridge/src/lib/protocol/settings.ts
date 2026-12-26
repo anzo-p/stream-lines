@@ -1,4 +1,5 @@
 import conversation from '../../../../protocol/conversations/settings.json';
+import { wordCount } from '../helpers.ts';
 
 export const answerPatienceMs = patienceSeconds('brookLambda') * 1000;
 
@@ -18,8 +19,7 @@ export const equityResearchModels = {
 };
 
 export function isSuggestActionablePhrase(draft: string): boolean {
-	const words = draft.split(/\s+/).filter(Boolean);
-	return words.length >= conversation.questionHelper.minDraftWords;
+	return wordCount(draft) >= conversation.questionHelper.minDraftWords;
 }
 
 function patienceSeconds(name: string): number {

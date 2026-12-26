@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import type { Side } from '#lib/conversations/list-order.ts';
+	import { dateAndTime, shortDate } from '#lib/helpers.ts';
 	import { conversations, type Conversation } from '#lib/conversations/store.svelte.ts';
 	import ConfirmButton from './ConfirmButton.svelte';
 	import Icon from './Icon.svelte';
@@ -12,7 +13,6 @@
 	let draggedId = $state<string | null>(null);
 	let dropTarget = $state<{ id: string; side: Side } | null>(null);
 
-	/** Which half of the conversation under the pointer it is on. */
 	function sideOf(event: DragEvent): Side {
 		const { top, height } = (event.currentTarget as HTMLElement).getBoundingClientRect();
 		return event.clientY < top + height / 2 ? 'above' : 'below';
@@ -50,13 +50,6 @@
 		draggedId = null;
 		dropTarget = null;
 	}
-
-	const shortDate = (date: Date) =>
-		date.toLocaleDateString(undefined, {
-			day: 'numeric',
-			month: 'short',
-			year: date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric'
-		});
 </script>
 
 {#snippet listed(conversation: Conversation, movable: boolean)}
@@ -96,7 +89,7 @@
 						{conversation.sharedBy}
 					</span>
 				{/if}
-				<time datetime={updatedAt.toISOString()} title={updatedAt.toLocaleString()}>
+				<time datetime={updatedAt.toISOString()} title={dateAndTime(updatedAt)}>
 					{shortDate(updatedAt)}
 				</time>
 			</span>

@@ -11,8 +11,7 @@
 	let { ready, working, pulseEveryMs = 5000, sweepMs = 1400 }: Props = $props();
 
 	const id = $props.id();
-	// Red, green and blue, so that each use can add its own opacity. The gold is the theme's --gold.
-	const dollarGreen = '47 154 60';
+	const dollarGreenRgb = '47 154 60';
 	// From where the band rests left of the icon to where it rests right of it, both out of sight.
 	const sweepLength = 50;
 
@@ -21,9 +20,8 @@
 	let band: SVGRectElement;
 	let shine: Animation[] = [];
 
-	const halo = `radial-gradient(circle, rgb(var(--gold) / calc(0.2 * var(--shine))) 0%, rgb(${dollarGreen} / calc(0.09 * var(--shine))) 45%, transparent 60%)`;
+	const halo = `radial-gradient(circle, rgb(var(--gold) / calc(0.2 * var(--shine))) 0%, rgb(${dollarGreenRgb} / calc(0.09 * var(--shine))) 45%, transparent 60%)`;
 
-	/** A glow in the theme's gold, as strong as its --shine. Read when an animation starts. */
 	function themedGlow() {
 		const theme = getComputedStyle(breathing);
 		const gold = theme.getPropertyValue('--gold').trim();
@@ -33,7 +31,6 @@
 		});
 	}
 
-	/** The band's sweep and the glow, at once and then again every pulseEveryMs. */
 	function startShine() {
 		const share = Math.min(sweepMs / pulseEveryMs, 1);
 		const [sweep] = shine;
@@ -67,7 +64,6 @@
 		];
 	}
 
-	/** Lets a looping animation end after its current pass, so that nothing vanishes midway. */
 	function finishPass(animation: Animation) {
 		const pass = animation.effect?.getComputedTiming().currentIteration;
 		if (pass != null) animation.effect!.updateTiming({ iterations: pass + 1 });
@@ -113,7 +109,7 @@
 		<defs>
 			<linearGradient id="{id}-colors" x1="4" y1="4" x2="20" y2="20" gradientUnits="userSpaceOnUse">
 				<stop offset="0.15" style:stop-color="rgb(var(--gold))" />
-				<stop offset="0.85" stop-color="rgb({dollarGreen})" />
+				<stop offset="0.85" stop-color="rgb({dollarGreenRgb})" />
 			</linearGradient>
 			<linearGradient id="{id}-soft-edges">
 				<stop offset="0" stop-color="white" stop-opacity="0" />

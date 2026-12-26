@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { conversations, type Conversation } from '#lib/conversations/store.svelte.ts';
 	import { branchesOf, pathTo, type Message } from '#lib/conversations/message-tree.ts';
+	import { withId } from '#lib/helpers.ts';
 	import MessageView from './MessageView.svelte';
 
 	let { conversation }: { conversation: Conversation } = $props();
@@ -24,7 +25,7 @@
 		const branches = branchesOf(conversation.messages, question);
 		return branches.length > 1
 			? {
-					shownBranchIndex: branches.findIndex(({ id }) => id === question.id),
+					shownBranchIndex: branches.findIndex(withId(question.id)),
 					branchCount: branches.length
 				}
 			: null;

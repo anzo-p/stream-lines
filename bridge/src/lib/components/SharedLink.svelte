@@ -2,7 +2,8 @@
 	import { onMount } from 'svelte';
 	import { asFailure } from '#lib/brook/client.ts';
 	import type { SharedAnswer } from '#lib/brook/shared-answers.ts';
-	import { copied, linkTo, stopSharing } from '#lib/sharing.ts';
+	import { copied } from '#lib/helpers.ts';
+	import { linkTo, stopSharing } from '#lib/sharing.ts';
 
 	let { shared, justShared = false }: { shared: SharedAnswer; justShared?: boolean } = $props();
 
