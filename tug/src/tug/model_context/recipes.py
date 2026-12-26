@@ -8,7 +8,7 @@ from .catalog import Catalog
 
 PRICES = "securities-semi-hourly-prices"
 DAILY = "securities-daily-change-regular-hours"
-INDEX = "index-daily-change-regular-hours"
+INDEX = "index-daily-change-regular-hours-cap-weight"
 INCOME = "company-income-statements"
 BALANCE = "company-balance-sheets"
 CASH_FLOWS = "company-cash-flows"
@@ -145,25 +145,25 @@ LIMIT 10""",
     Recipe(
         "Which companies drove the index over the dates: each one's contribution in percentage "
         "points, and the index's own change, which all contributions add up to. It goes from "
-        "average price to average price, as the index itself does. For the biggest drags, order "
-        "ascending",
+        "close to close, as the index itself does, and weighs each company by its "
+        "weight_in_cap_index. For the biggest drags, order ascending",
         {"daily": DAILY, "index": INDEX},
         """WITH members AS (
-  SELECT ticker, company, market_timestamp, price_change_avg / prev_price_change_avg - 1 AS change,
-    COUNT(*) OVER (PARTITION BY market_timestamp) AS members
+  SELECT ticker, company, market_timestamp,
+    weight_in_cap_index * (price_change_close / prev_price_change_close - 1) AS weighted_change
   FROM {daily}
   WHERE market_timestamp >= DATE '{start}' AND market_timestamp < DATE '{end}'
-    AND price_change_avg <> prev_price_change_avg
+    AND weight_in_cap_index > 0
 ), index_days AS (
-  SELECT market_timestamp, prev_price_change_avg AS index_before,
-    FIRST_VALUE(prev_price_change_avg) OVER (ORDER BY market_timestamp) AS index_start,
-    100.0 * (MAX_BY(price_change_avg, market_timestamp) OVER ()
-      / MIN_BY(prev_price_change_avg, market_timestamp) OVER () - 1) AS index_change_pct
+  SELECT market_timestamp, prev_price_change_close AS index_before,
+    FIRST_VALUE(prev_price_change_close) OVER (ORDER BY market_timestamp) AS index_start,
+    100.0 * (MAX_BY(price_change_close, market_timestamp) OVER ()
+      / MIN_BY(prev_price_change_close, market_timestamp) OVER () - 1) AS index_change_pct
   FROM {index}
   WHERE market_timestamp >= DATE '{start}' AND market_timestamp < DATE '{end}'
 )
 SELECT m.ticker, m.company,
-  SUM(100.0 * i.index_before * m.change / m.members / i.index_start) AS contribution_pct_points,
+  SUM(100.0 * i.index_before * m.weighted_change / i.index_start) AS contribution_pct_points,
   MAX(i.index_change_pct) AS index_change_pct
 FROM members m
 JOIN index_days i ON i.market_timestamp = m.market_timestamp

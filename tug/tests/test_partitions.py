@@ -244,7 +244,7 @@ class CatalogTablesTests(unittest.TestCase):
         self.catalog = load_catalog()
         self.prices = self.catalog.dataset("securities-semi-hourly-prices").name
         self.daily = self.catalog.dataset("securities-daily-change-regular-hours").name
-        self.index = self.catalog.dataset("index-daily-change-regular-hours").name
+        self.index = self.catalog.dataset("index-daily-change-regular-hours-cap-weight").name
         self.published = {
             table.name: Partitions(table.partition_period, date(2016, 1, 1), date(2026, 12, 1))
             if table.partition_period.unit == "MONTHS"

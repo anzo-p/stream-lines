@@ -107,18 +107,18 @@ QUESTIONS = (
         "through 2026-11-30? List their tickers from the biggest drag to the smallest, with their "
         f"contributions in percentage points of the index's change. {SIGNED}",
         """WITH members AS (
-          SELECT ticker, market_timestamp, prev_price_change_avg AS before, price_change_avg AS after,
-            count(*) OVER (PARTITION BY market_timestamp) AS members
-          FROM securities_daily WHERE price_change_avg <> prev_price_change_avg
+          SELECT ticker, market_timestamp,
+            weight_in_cap_index * (price_change_close / prev_price_change_close - 1)
+              AS weighted_change
+          FROM securities_daily WHERE weight_in_cap_index > 0
             AND timezone('UTC', market_timestamp)::DATE BETWEEN '2026-11-16' AND '2026-11-30'
         ), days AS (
-          SELECT market_timestamp, prev_price_change_avg AS before,
-            first(prev_price_change_avg) OVER (ORDER BY market_timestamp) AS start
+          SELECT market_timestamp, prev_price_change_close AS before,
+            first(prev_price_change_close) OVER (ORDER BY market_timestamp) AS start
           FROM index_daily
           WHERE timezone('UTC', market_timestamp)::DATE BETWEEN '2026-11-16' AND '2026-11-30'
         )
-        SELECT ticker, sum(100 * days.before / start * (after / members.before - 1) / members)
-          AS contribution
+        SELECT ticker, sum(100 * days.before / start * weighted_change) AS contribution
         FROM members JOIN days USING (market_timestamp)
         GROUP BY ticker ORDER BY contribution LIMIT 3""",
     ),

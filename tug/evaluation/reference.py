@@ -16,7 +16,7 @@ from .questions import Question
 VIEWS = {
     "prices": ("securities-semi-hourly-prices", "2026-01-01"),
     "securities_daily": ("securities-daily-change-regular-hours", "2026-01-01"),
-    "index_daily": ("index-daily-change-regular-hours", "2026-01-01"),
+    "index_daily": ("index-daily-change-regular-hours-cap-weight", "2026-01-01"),
     "income": ("company-income-statements", "2024-01-01"),
     "balance": ("company-balance-sheets", "2024-01-01"),
     "cash_flows": ("company-cash-flows", "2024-01-01"),

@@ -9,7 +9,7 @@ from tug.model_context.publication import CatalogMismatch, published_partitions
 
 CATALOG = load_catalog()
 PRICES = CATALOG.dataset("securities-semi-hourly-prices")
-INDEX = CATALOG.dataset("index-daily-change-regular-hours")
+INDEX = CATALOG.dataset("index-daily-change-regular-hours-cap-weight")
 
 
 def served(**tables: dict[str, Any] | None) -> dict[str, dict[str, Any] | None]:
