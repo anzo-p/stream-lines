@@ -44,8 +44,11 @@ pub(crate) mod tests {
 
     impl<F: Fn(&str, &Value) -> (u16, Value) + Send + Sync> HttpConnector for JsonFixture<F> {
         fn call(&self, request: HttpRequest) -> HttpConnectorFuture {
-            let target = request.headers().get("x-amz-target").unwrap();
-            let operation = target.rsplit('.').next().unwrap();
+            let operation = match request.headers().get("x-amz-target") {
+                Some(target) => target.rsplit('.').next().unwrap(),
+                // Bedrock names the operation last in the path, as in /model/{id}/converse.
+                None => request.uri().rsplit('/').next().unwrap(),
+            };
             let body = serde_json::from_slice(request.body().bytes().unwrap()).unwrap();
             let (status, reply) = (self.0)(operation, &body);
             HttpConnectorFuture::ready(Ok(HttpResponse::new(

@@ -47,7 +47,6 @@
 		suggestionProblem = '';
 	}
 
-	/** Stops the suggestions, or hides them, and goes back to the draft. */
 	function dismissSuggestions() {
 		clearSuggestions();
 		box.focus();
@@ -75,10 +74,9 @@
 	function submit() {
 		const text = prompt.trim();
 		if (!text || busy) return;
-		if (!onsend(text)) {
+		if (!onsend(text))
 			// couldn't send it? keep the prompt in the box
 			return;
-		}
 		prompt = '';
 		clearSuggestions();
 		requestAnimationFrame(fitHeight);

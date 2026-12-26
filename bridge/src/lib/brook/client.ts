@@ -26,7 +26,6 @@ export function isFailure(error: unknown, code: string): boolean {
 	return error instanceof BrookError && error.failure.code === code;
 }
 
-/** What Brook said went wrong, or that it could not be reached. */
 export function asFailure(error: unknown): BrookFailure {
 	return error instanceof BrookError
 		? error.failure
@@ -68,6 +67,16 @@ export async function suggestQuestions(
 	const body: Shapes['QuestionDraft'] = { draft };
 	const response = await request('POST', '/v1/equity-research/suggestions', token, signal, body);
 	return (await response.json()) as QuestionSuggestions;
+}
+
+export async function succinctConversationTitle(
+	question: string,
+	token: string,
+	signal: AbortSignal
+): Promise<string> {
+	const body: Shapes['QuestionToTitle'] = { question };
+	const response = await request('POST', '/v1/titles', token, signal, body);
+	return ((await response.json()) as Shapes['Title']).title;
 }
 
 export async function stopEquityResearchAnswer(

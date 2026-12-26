@@ -27,13 +27,3 @@ export async function stopSharing(id: string, signal: AbortSignal) {
 export function linkTo(id: string): string {
 	return new URL(resolve('/shared/[sharedAnswerId]', { sharedAnswerId: id }), location.origin).href;
 }
-
-/** Copies the text, and says whether the browser let it. */
-export async function copied(text: string): Promise<boolean> {
-	try {
-		await navigator.clipboard.writeText(text);
-		return true;
-	} catch {
-		return false;
-	}
-}

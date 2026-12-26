@@ -25,6 +25,25 @@
         }
       }
     },
+    "/v1/titles": {
+      "post": {
+        "summary": "Have the language model title a conversation",
+        "description": "A few telling words of a conversation's first question. The instruction and the word limit are under `titles` in settings.json.",
+        "parameters": [{ "$ref": "#/components/parameters/BodyHash" }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/QuestionToTitle" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "The title.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Title" } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "default": { "$ref": "#/components/responses/Refused" }
+        }
+      }
+    },
     "/v1/equity-research": {
       "post": {
         "summary": "Ask the equity research agent",
@@ -277,7 +296,11 @@
             "minimum": 0,
             "description": "Goes up by one at each save. Bridge sends the version it last got from Brook, or 0 for a new conversation, and Brook refuses to save over a newer one."
           },
-          "title": { "type": "string", "minLength": 1 },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The first question, cut to fit, until Brook gives a shorter title. See `titles` in settings.json."
+          },
           "mode": { "enum": ["language-model", "equity-research"] },
           "equityResearchModel": {
             "description": "The model chosen for equity research questions.",
@@ -288,6 +311,10 @@
             "$ref": "#/components/schemas/SharedAnswer/properties/sharedBy"
           },
           "updatedAt": { "type": "string", "format": "date-time" },
+          "listPosition": {
+            "type": "number",
+            "description": "Where the conversation sits in its user's list: a higher one comes first. Bridge gives a new conversation one above all others, and another when the user drags it. Without it, the list goes by updatedAt."
+          },
           "shownMessageId": {
             "type": "string",
             "format": "uuid",
@@ -310,6 +337,7 @@
             "mode": "equity-research",
             "equityResearchModel": "nova",
             "updatedAt": "2026-12-20T12:30:00Z",
+            "listPosition": 1797769800000,
             "shownMessageId": "4d7e2b91-6a3c-4f05-9b28-c1e8f7a60d44",
             "messages": [
               {
@@ -350,6 +378,7 @@
             "equityResearchModel": "nova",
             "sharedBy": "friend@example.com",
             "updatedAt": "2026-12-21T09:15:00Z",
+            "listPosition": 1797844500000,
             "shownMessageId": "4d7e2b91-6a3c-4f05-9b28-c1e8f7a60d44",
             "messages": [
               {
@@ -423,14 +452,16 @@
                 "title": "How did Apple do in November?",
                 "mode": "equity-research",
                 "sharedBy": "friend@example.com",
-                "updatedAt": "2026-12-21T09:15:00Z"
+                "updatedAt": "2026-12-21T09:15:00Z",
+                "listPosition": 1797844500000
               },
               {
                 "id": "0b9f6a52-7c1e-4d38-8a44-5e2f9d1c7b10",
                 "version": 2,
                 "title": "How did Apple do in October?",
                 "mode": "equity-research",
-                "updatedAt": "2026-12-20T12:30:00Z"
+                "updatedAt": "2026-12-20T12:30:00Z",
+                "listPosition": 1797769800000
               }
             ]
           }
@@ -445,7 +476,8 @@
           "title": { "$ref": "#/components/schemas/Conversation/properties/title" },
           "mode": { "$ref": "#/components/schemas/Conversation/properties/mode" },
           "sharedBy": { "$ref": "#/components/schemas/Conversation/properties/sharedBy" },
-          "updatedAt": { "$ref": "#/components/schemas/Conversation/properties/updatedAt" }
+          "updatedAt": { "$ref": "#/components/schemas/Conversation/properties/updatedAt" },
+          "listPosition": { "$ref": "#/components/schemas/Conversation/properties/listPosition" }
         },
         "required": ["id", "version", "title", "mode", "updatedAt"],
         "additionalProperties": false
@@ -591,6 +623,36 @@
             }
           }
         ]
+      },
+      "QuestionToTitle": {
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The first question of the conversation, of at most `maxPromptChars` in settings.json."
+          }
+        },
+        "required": ["question"],
+        "additionalProperties": false,
+        "examples": [
+          {
+            "question": "What were Microsoft's total revenue and net income in its fiscal year that ended on 2025-06-30, in billions of dollars?"
+          }
+        ]
+      },
+      "Title": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "description": "At most `maxWords` words of `titles` in settings.json."
+          }
+        },
+        "required": ["title"],
+        "additionalProperties": false,
+        "examples": [{ "title": "Microsoft Revenue and Net Income 2025" }]
       },
       "Turn": {
         "type": "object",

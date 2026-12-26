@@ -4,6 +4,7 @@ import {
 	askEquityResearchAgent,
 	askLanguageModel,
 	stopEquityResearchAnswer,
+	succinctConversationTitle,
 	type Turn,
 	type ReplyUpdate,
 	type AnswerIds
@@ -26,6 +27,7 @@ vi.mock('../session/session.svelte.ts', () => ({
 	},
 	session
 }));
+const titling = vi.hoisted(() => ({ fails: false }));
 vi.mock('../brook/client.ts', async (original) => ({
 	...(await original<typeof import('../brook/client.ts')>()),
 	askLanguageModel: vi.fn((turns: Turn[]) => [
@@ -34,7 +36,12 @@ vi.mock('../brook/client.ts', async (original) => ({
 	askEquityResearchAgent: vi.fn((prompt: string) => [
 		{ kind: 'text', text: `answer to ${prompt}` }
 	]),
-	stopEquityResearchAnswer: vi.fn(() => Promise.resolve())
+	stopEquityResearchAnswer: vi.fn(() => Promise.resolve()),
+	succinctConversationTitle: vi.fn((question: string) =>
+		titling.fails
+			? Promise.reject(new Error('no title'))
+			: Promise.resolve(question.split(' ').slice(0, 3).join(' '))
+	)
 }));
 
 const brook = vi.hoisted(() => ({
@@ -118,6 +125,8 @@ function withTimesAsBridgeWritesThem(example: SentConversation): SentConversatio
 beforeEach(() => {
 	kept.clear();
 	brook.failWith = null;
+	titling.fails = false;
+	vi.mocked(succinctConversationTitle).mockClear();
 	session.userId = 'user';
 });
 
@@ -367,12 +376,13 @@ describe('syncing', () => {
 		const examples = conversationsApi.components.schemas.Conversation
 			.examples as SentConversation[];
 		for (const example of examples) {
-			const { updatedAt, ...rest } = example;
+			const { updatedAt, listPosition, ...rest } = example;
 
 			const sent = toSent({
 				...rest,
 				messages: messagesIn(example),
 				updatedAt: Date.parse(updatedAt),
+				listPosition: listPosition!,
 				needsLoading: false,
 				needsSaving: false
 			});
@@ -506,13 +516,19 @@ describe('syncing', () => {
 		expect([...a.stored.keys()]).toEqual([]);
 	});
 
-	it('says which conversation is too long to save', async () => {
+	it('says which conversation is too long to save, while it stays unsaved', async () => {
 		const { conversations, sync } = await browser().open();
 		brook.failWith = 'conversation_too_long';
 		await conversations.send('one');
 		await vi.waitFor(() => expect(conversations.syncProblem).toContain('“one” is too long'));
+		brook.failWith = null;
+
+		conversations.open(null);
+		await conversations.send('two');
 		await sync();
-		expect(conversations.all).toHaveLength(1);
+
+		expect(conversations.syncProblem).toContain('“one” is too long');
+		expect([...kept.values()].map(({ title }) => title)).toEqual(['two']);
 	});
 });
 
@@ -531,7 +547,8 @@ describe('answers that others share', () => {
 		expect(conversations.all).toHaveLength(1);
 		expect(kept.get(shared.id)).toEqual({
 			...withTimesAsBridgeWritesThem(friendsCopy),
-			updatedAt: expect.any(String) as string
+			updatedAt: expect.any(String) as string,
+			listPosition: expect.any(Number) as number
 		});
 
 		conversations.open(shared.id);
@@ -589,5 +606,133 @@ describe('answers that others share', () => {
 		await second.sync();
 
 		expect(second.conversations.all[0].sharedBy).toBeUndefined();
+	});
+});
+
+describe('ordering the list', () => {
+	const shared = conversationsApi.components.schemas.SharedAnswer.examples[0] as SharedAnswer;
+	const titles = (listed: Conversation[]) => listed.map(({ title }) => title);
+	const idOf = (conversations: { all: Conversation[] }, title: string) =>
+		conversations.all.find((conversation) => conversation.title === title)!.id;
+
+	async function withThree(place = browser()) {
+		const opened = await place.open();
+		for (const prompt of ['one', 'two', 'three']) {
+			opened.conversations.open(null);
+			await opened.conversations.send(prompt);
+		}
+		return opened;
+	}
+
+	it('starts new conversations at the top, and keeps the order dragged in every browser', async () => {
+		const first = await withThree();
+		const { conversations } = first;
+		expect(titles(conversations.yours)).toEqual(['three', 'two', 'one']);
+
+		await conversations.move(idOf(conversations, 'one'), idOf(conversations, 'three'), 'above');
+		await first.sync();
+		expect(titles(conversations.yours)).toEqual(['one', 'three', 'two']);
+
+		const second = await browser().open();
+		await second.sync();
+		expect(titles(second.conversations.yours)).toEqual(['one', 'three', 'two']);
+	});
+
+	it('keeps a conversation in its place when the user asks more in it', async () => {
+		const { conversations } = await withThree();
+
+		conversations.open(idOf(conversations, 'one'));
+		await conversations.send('more');
+
+		expect(titles(conversations.yours)).toEqual(['three', 'two', 'one']);
+	});
+
+	it('loads a conversation that this browser lacks before it saves its new place', async () => {
+		const first = await withThree();
+		await first.sync();
+		const second = await browser().open();
+		await second.sync();
+		const { conversations } = second;
+
+		await conversations.move(idOf(conversations, 'one'), idOf(conversations, 'three'), 'above');
+		await second.sync();
+		await first.sync();
+
+		const moved = conversations.all.find(({ title }) => title === 'one');
+		expect(shown(moved)).toEqual(['one', 'answer to one']);
+		expect(titles(conversations.yours)).toEqual(['one', 'three', 'two']);
+		expect(titles(first.conversations.yours)).toEqual(['one', 'three', 'two']);
+	});
+
+	it('never moves a shared conversation, and lists it at the top once the user asks in it', async () => {
+		const { conversations } = await withThree();
+		conversations.receive(shared);
+		const own = idOf(conversations, 'two');
+
+		await conversations.move(shared.id, own, 'above');
+		await conversations.move(own, shared.id, 'above');
+		expect(titles(conversations.yours)).toEqual(['three', 'two', 'one']);
+		expect(conversations.sharedWithYou.map(({ id }) => id)).toEqual([shared.id]);
+
+		conversations.open(shared.id);
+		await conversations.send('And in December?');
+		expect(conversations.yours[0].id).toBe(shared.id);
+		expect(conversations.sharedWithYou).toEqual([]);
+	});
+
+	it('lists conversations stored before list positions newest first', async () => {
+		const place = browser();
+		const { conversations, sync } = await place.open();
+		for (const prompt of ['one', 'two']) {
+			conversations.open(null);
+			await conversations.send(prompt);
+		}
+		await sync();
+		const key = 'bridge.conversations.v3';
+		const stored = JSON.parse(place.stored.get(key)!) as Record<string, unknown>[];
+		for (const conversation of stored) {
+			delete conversation.listPosition;
+			conversation.updatedAt = conversation.title === 'one' ? 2000 : 1000;
+		}
+		place.stored.set(key, JSON.stringify(stored));
+
+		const reopened = await place.open();
+
+		expect(titles(reopened.conversations.yours)).toEqual(['one', 'two']);
+	});
+});
+
+describe('titles', () => {
+	const question = 'Which three companies pulled the index down the most in regular hours?';
+
+	it('gives a new conversation the title from Brook, in every browser', async () => {
+		const first = await browser().open();
+		await first.conversations.send(question);
+		await vi.waitFor(() => expect(first.conversations.active?.title).toBe('Which three companies'));
+		await first.sync();
+
+		const second = await browser().open();
+		await second.sync();
+
+		expect(vi.mocked(succinctConversationTitle).mock.calls.map(([asked]) => asked)).toEqual([
+			question
+		]);
+		expect(second.conversations.all[0].title).toBe('Which three companies');
+	});
+
+	it('keeps a short question as its title, without asking Brook', async () => {
+		const { conversations } = await browser().open();
+		await conversations.send('What is a stock index?');
+
+		expect(conversations.active?.title).toBe('What is a stock index?');
+		expect(succinctConversationTitle).not.toHaveBeenCalled();
+	});
+
+	it('keeps the question, cut to fit, when Brook gives no title', async () => {
+		titling.fails = true;
+		const { conversations } = await browser().open();
+		await conversations.send(question);
+
+		expect(conversations.active?.title).toMatch(/^Which three companies pulled .*…$/);
 	});
 });

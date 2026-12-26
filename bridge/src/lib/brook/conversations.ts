@@ -25,7 +25,6 @@ export async function getConversation(
 	return (await response.json()) as SentConversation;
 }
 
-/** Returns the new version. */
 export async function putConversation(
 	conversation: SentConversation,
 	token: string,

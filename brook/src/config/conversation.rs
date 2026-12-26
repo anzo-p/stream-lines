@@ -9,6 +9,7 @@ pub(crate) struct ConversationSettings {
     pub(crate) language_model_limits: TurnLimits,
     pub(crate) equity_research_limits: TurnLimits,
     pub(crate) language_model: LanguageModelSettings,
+    pub(crate) titles: TitleSettings,
     pub(crate) saved_conversation: SavedConversationLimits,
     pub(crate) question_helper: QuestionHelperSettings,
     pub(crate) preferences: PreferenceSettings,
@@ -75,6 +76,14 @@ pub(crate) struct LanguageModelSettings {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub(crate) struct TitleSettings {
+    pub(crate) instruction: String,
+    pub(crate) max_tokens: i32,
+    pub(crate) max_words: usize,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct SavedConversationLimits {
     pub(crate) max_bytes: usize,
 }
@@ -117,6 +126,10 @@ impl ConversationSettings {
 
     pub(crate) fn language_model_pause_patience(&self) -> Duration {
         self.patience("languageModelPause")
+    }
+
+    pub(crate) fn title_patience(&self) -> Duration {
+        self.patience("title")
     }
 
     pub(crate) fn language_model_stream_patience(&self) -> Duration {

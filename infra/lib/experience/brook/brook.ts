@@ -184,7 +184,7 @@ function brookHeaders(stack: cdk.Stack): cloudfront.ResponseHeadersPolicy {
 }
 
 function modelStatements(stack: cdk.Stack, modelId: string): iam.PolicyStatement[] {
-  const actions = ['bedrock:InvokeModelWithResponseStream'];
+  const actions = ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream'];
   const isProfile = /^(global|eu|us|apac)\./.test(modelId);
   const foundationModel = (region: string, id: string) =>
     stack.formatArn({ account: '', region, resource: 'foundation-model', resourceName: id, service: 'bedrock' });

@@ -4,7 +4,7 @@ import type { Conversation } from './store.svelte.ts';
 import { withoutPending, type Message } from './message-tree.ts';
 
 export function toSent(conversation: Conversation): SentConversation {
-	const { id, version, title, mode, equityResearchModel, sharedBy } = conversation;
+	const { id, version, title, mode, equityResearchModel, sharedBy, listPosition } = conversation;
 	const { messages, shownMessageId } = withoutPending(conversation);
 	return {
 		id,
@@ -14,6 +14,7 @@ export function toSent(conversation: Conversation): SentConversation {
 		...(equityResearchModel ? { equityResearchModel } : {}),
 		...(sharedBy ? { sharedBy } : {}),
 		updatedAt: new Date(conversation.updatedAt).toISOString(),
+		listPosition,
 		shownMessageId,
 		messages: messages.map(({ id, parentId, role, text, progress, failure, answeredAt }) => ({
 			id,
@@ -50,7 +51,8 @@ export function notLoaded({
 	title,
 	mode,
 	sharedBy,
-	updatedAt
+	updatedAt,
+	listPosition
 }: ConversationSummary): Conversation {
 	return {
 		id,
@@ -60,6 +62,7 @@ export function notLoaded({
 		messages: [],
 		shownMessageId: '',
 		updatedAt: Date.parse(updatedAt),
+		listPosition: listPosition ?? Date.parse(updatedAt),
 		version: 0,
 		needsLoading: true,
 		needsSaving: false

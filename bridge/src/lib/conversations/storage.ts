@@ -6,11 +6,17 @@ const deletedKey = 'bridge.deletedConversations';
 const ownerKey = 'bridge.conversationsOwner';
 const quotaErrors = ['QuotaExceededError', 'NS_ERROR_DOM_QUOTA_REACHED'];
 
+type StoredConversation = Omit<Conversation, 'listPosition'> & { listPosition?: number };
+
 export function loadConversations(): Conversation[] {
 	if (typeof localStorage === 'undefined') return [];
-	const stored = storedList<Conversation>(conversationsKey) ?? [];
+	const stored = storedList<StoredConversation>(conversationsKey) ?? [];
 	return stored
-		.map((conversation) => ({ ...conversation, ...withoutPending(conversation) }))
+		.map((conversation) => ({
+			...conversation,
+			...withoutPending(conversation),
+			listPosition: conversation.listPosition ?? conversation.updatedAt
+		}))
 		.filter(({ messages, needsLoading }) => messages.length > 0 || needsLoading);
 }
 
@@ -18,10 +24,6 @@ export function storeConversations(conversations: Conversation[], openId: string
 	storeFitting(conversations, openId, (json) => localStorage.setItem(conversationsKey, json));
 }
 
-/**
- * Stores the conversations. When the browser's storage is full, it leaves out the messages of the
- * oldest ones that Brook has, and then the oldest altogether, but never the open one.
- */
 export function storeFitting(
 	conversations: Conversation[],
 	openId: string | null,

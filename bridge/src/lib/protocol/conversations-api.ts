@@ -49,6 +49,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/titles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Have the language model title a conversation
+         * @description A few telling words of a conversation's first question. The instruction and the word limit are under `titles` in settings.json.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description The SHA-256 of the body, as hex. CloudFront needs it to sign the call, and refuses a call without it. */
+                    "x-amz-content-sha256": components["parameters"]["BodyHash"];
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["QuestionToTitle"];
+                };
+            };
+            responses: {
+                /** @description The title. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Title"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                default: components["responses"]["Refused"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/equity-research": {
         parameters: {
             query?: never;
@@ -560,6 +608,7 @@ export interface components {
          *       "mode": "equity-research",
          *       "equityResearchModel": "nova",
          *       "updatedAt": "2026-12-20T12:30:00Z",
+         *       "listPosition": 1797769800000,
          *       "shownMessageId": "4d7e2b91-6a3c-4f05-9b28-c1e8f7a60d44",
          *       "messages": [
          *         {
@@ -605,6 +654,7 @@ export interface components {
          *       "equityResearchModel": "nova",
          *       "sharedBy": "friend@example.com",
          *       "updatedAt": "2026-12-21T09:15:00Z",
+         *       "listPosition": 1797844500000,
          *       "shownMessageId": "4d7e2b91-6a3c-4f05-9b28-c1e8f7a60d44",
          *       "messages": [
          *         {
@@ -634,6 +684,7 @@ export interface components {
             id: string;
             /** @description Goes up by one at each save. Bridge sends the version it last got from Brook, or 0 for a new conversation, and Brook refuses to save over a newer one. */
             version: number;
+            /** @description The first question, cut to fit, until Brook gives a shorter title. See `titles` in settings.json. */
             title: string;
             /** @enum {unknown} */
             mode: "language-model" | "equity-research";
@@ -643,6 +694,8 @@ export interface components {
             sharedBy?: components["schemas"]["SharedAnswer"]["sharedBy"];
             /** Format: date-time */
             updatedAt: string;
+            /** @description Where the conversation sits in its user's list: a higher one comes first. Bridge gives a new conversation one above all others, and another when the user drags it. Without it, the list goes by updatedAt. */
+            listPosition?: number;
             /**
              * Format: uuid
              * @description The last message on screen.
@@ -683,14 +736,16 @@ export interface components {
          *           "title": "How did Apple do in November?",
          *           "mode": "equity-research",
          *           "sharedBy": "friend@example.com",
-         *           "updatedAt": "2026-12-21T09:15:00Z"
+         *           "updatedAt": "2026-12-21T09:15:00Z",
+         *           "listPosition": 1797844500000
          *         },
          *         {
          *           "id": "0b9f6a52-7c1e-4d38-8a44-5e2f9d1c7b10",
          *           "version": 2,
          *           "title": "How did Apple do in October?",
          *           "mode": "equity-research",
-         *           "updatedAt": "2026-12-20T12:30:00Z"
+         *           "updatedAt": "2026-12-20T12:30:00Z",
+         *           "listPosition": 1797769800000
          *         }
          *       ]
          *     }
@@ -706,6 +761,7 @@ export interface components {
             mode: components["schemas"]["Conversation"]["mode"];
             sharedBy?: components["schemas"]["Conversation"]["sharedBy"];
             updatedAt: components["schemas"]["Conversation"]["updatedAt"];
+            listPosition?: components["schemas"]["Conversation"]["listPosition"];
         };
         /**
          * @description Brook's reply to a save: the version to send with the next one.
@@ -829,6 +885,24 @@ export interface components {
             /** @description User and assistant take turns, and the user is first and last. The limits are under `languageModelLimits` in settings.json. */
             messages: components["schemas"]["Turn"][];
             answerIds?: components["schemas"]["AnswerIds"];
+        };
+        /**
+         * @example {
+         *       "question": "What were Microsoft's total revenue and net income in its fiscal year that ended on 2025-06-30, in billions of dollars?"
+         *     }
+         */
+        QuestionToTitle: {
+            /** @description The first question of the conversation, of at most `maxPromptChars` in settings.json. */
+            question: string;
+        };
+        /**
+         * @example {
+         *       "title": "Microsoft Revenue and Net Income 2025"
+         *     }
+         */
+        Title: {
+            /** @description At most `maxWords` words of `titles` in settings.json. */
+            title: string;
         };
         Turn: {
             role: components["schemas"]["Message"]["role"];

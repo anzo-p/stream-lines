@@ -1,10 +1,12 @@
 import conversation from '../../../../protocol/conversations/settings.json';
+import { wordCount } from '../helpers.ts';
 
 export const answerPatienceMs = patienceSeconds('brookLambda') * 1000;
 
 export const languageModelLimits = conversation.languageModelLimits;
 export const equityResearchLimits = conversation.equityResearchLimits;
 export const languageModel = conversation.languageModel;
+export const titles = conversation.titles;
 export const maxPromptChars = conversation.maxPromptChars;
 export const streamKeepaliveMs = conversation.streamKeepaliveSeconds * 1000;
 export const failureCodes = conversation.failureCodes.codes;
@@ -17,8 +19,7 @@ export const equityResearchModels = {
 };
 
 export function isSuggestActionablePhrase(draft: string): boolean {
-	const words = draft.split(/\s+/).filter(Boolean);
-	return words.length >= conversation.questionHelper.minDraftWords;
+	return wordCount(draft) >= conversation.questionHelper.minDraftWords;
 }
 
 function patienceSeconds(name: string): number {

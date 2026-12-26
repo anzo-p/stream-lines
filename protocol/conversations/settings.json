@@ -14,6 +14,12 @@
     "name": "Amazon Nova 2 Lite",
     "awsDescription": "fast and cost-effective for everyday workloads"
   },
+  "titles": {
+    "instruction": "Write a title for a conversation that starts with the user's message below. Use 4 to 5 of its most telling words, in the message's language. Reply with the title only: no quotes, no ending period.",
+    "maxTokens": 32,
+    "maxWords": 7,
+    "description": "Brook has the language model title a conversation from its first question, with this instruction, and keeps at most maxWords of the title. Bridge asks for one when the first question of a new conversation has more words."
+  },
   "savedConversation": { "maxBytes": 400000 },
   "streamKeepaliveSeconds": 15,
   "patience": {
@@ -32,6 +38,10 @@
     "languageModelStart": { "seconds": 30, "description": "How long Brook waits for the language model to start its reply." },
     "languageModelPause": { "seconds": 60, "description": "The longest pause Brook allows within the language model's reply." },
     "languageModelStream": { "seconds": 300, "description": "How long the language model's reply can stream once it has started." },
+    "title": {
+      "seconds": 15,
+      "description": "How long Brook waits for the language model's title of a conversation."
+    },
     "questionHelper": { "seconds": 30, "description": "How long Tug works on suggestions for one draft." },
     "brookQuestionHelper": {
       "after": "questionHelper",

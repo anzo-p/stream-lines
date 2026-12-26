@@ -10,7 +10,6 @@ function storedTheme(): Theme {
 	return themes.find((known) => known === stored) ?? 'dark';
 }
 
-/** layout.css colors the page by the theme named on the html element. */
 export function showTheme() {
 	document.documentElement.dataset.theme = theme.current;
 }

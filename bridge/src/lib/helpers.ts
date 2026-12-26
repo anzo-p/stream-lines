@@ -1,0 +1,51 @@
+const minuteMs = 60_000;
+const hourMs = 60 * minuteMs;
+const dayMs = 24 * hourMs;
+const relative = new Intl.RelativeTimeFormat('en', { numeric: 'always' });
+
+function ago(count: number, unit: Intl.RelativeTimeFormatUnit): string {
+	return relative.format(-Math.floor(count), unit);
+}
+
+export const codePointCount = (text: string): number => [...text].length;
+
+export async function copied(text: string): Promise<boolean> {
+	try {
+		await navigator.clipboard.writeText(text);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+export const dateAndTime = (date: Date): string =>
+	date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
+export const shortDate = (date: Date): string =>
+	date.toLocaleDateString(undefined, {
+		day: 'numeric',
+		month: 'short',
+		year: date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric'
+	});
+
+export const sleep = (ms: number): Promise<void> =>
+	new Promise((resolve) => setTimeout(resolve, ms));
+
+export function timeAgo(then: number, now: number): string {
+	const elapsedMs = now - then;
+	if (elapsedMs < minuteMs) return 'just now';
+	if (elapsedMs < hourMs) return ago(elapsedMs / minuteMs, 'minute');
+	if (elapsedMs < dayMs) return ago(elapsedMs / hourMs, 'hour');
+	const days = elapsedMs / dayMs;
+	if (days < 7) return ago(days, 'day');
+	if (days < 30) return ago(days / 7, 'week');
+	if (days < 365) return ago(days / 30, 'month');
+	return ago(days / 365, 'year');
+}
+
+export const withId =
+	(id: string | null) =>
+	(item: { id: string }): boolean =>
+		item.id === id;
+
+export const wordCount = (text: string): number => text.split(/\s+/).filter(Boolean).length;

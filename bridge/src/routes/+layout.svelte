@@ -6,6 +6,7 @@
 	import Sidebar from '#lib/components/Sidebar.svelte';
 	import ThemeSwitch from '#lib/components/ThemeSwitch.svelte';
 	import { conversations } from '#lib/conversations/store.svelte.ts';
+	import { withId } from '#lib/helpers.ts';
 	import { modeDetails, modes } from '#lib/modes.ts';
 	import {
 		isReplyFromSignIn,
@@ -52,7 +53,7 @@
 	});
 
 	const addressed = $derived(page.params.id ?? null);
-	const addressedIsKnown = $derived(conversations.all.some(({ id }) => id === addressed));
+	const addressedIsKnown = $derived(conversations.all.some(withId(addressed)));
 	const brookMayKnowIt = $derived(
 		(session.resuming || session.signedIn) && !conversations.firstSyncDone
 	);
@@ -88,7 +89,7 @@
 >
 	{#if session.signedIn}
 		<aside
-			class="fixed inset-y-0 left-0 z-20 w-64 -translate-x-full bg-zinc-50 transition-transform md:static md:translate-x-0 xl:w-sidebar dark:bg-zinc-950"
+			class="fixed inset-y-0 left-0 z-20 w-70 -translate-x-full bg-zinc-50 transition-transform md:static md:translate-x-0 xl:w-sidebar dark:bg-zinc-950"
 			class:translate-x-0={sidebarOpen}
 		>
 			<Sidebar onpick={() => (sidebarOpen = false)}>

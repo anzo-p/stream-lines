@@ -5,6 +5,7 @@ mod guards;
 mod language_model;
 mod reply_stream;
 mod shared_answers;
+mod titles;
 mod turns;
 
 use std::{future::Future, io, sync::Arc};
@@ -50,7 +51,8 @@ fn router(
     sharing: Option<Sharing>,
     access: ConversationAccess,
 ) -> Router {
-    let api = language_model::router(language_model, conversations.clone())
+    let api = language_model::router(language_model.clone(), conversations.clone())
+        .merge(titles::router(language_model))
         .merge(equity_research::router(
             equity_research_agent,
             conversations.clone(),
@@ -108,7 +110,20 @@ pub(crate) mod tests {
             Self::of(Some(agent), conversations, None)
         }
 
+        pub(crate) fn titling(language_model: LanguageModel) -> Self {
+            Self::built(language_model, None, None, None)
+        }
+
         fn of(
+            agent: Option<EquityResearchAgent>,
+            conversations: Option<ConversationStore>,
+            sharing: Option<Sharing>,
+        ) -> Self {
+            Self::built(language_model(), agent, conversations, sharing)
+        }
+
+        fn built(
+            language_model: LanguageModel,
             agent: Option<EquityResearchAgent>,
             conversations: Option<ConversationStore>,
             sharing: Option<Sharing>,
@@ -118,7 +133,7 @@ pub(crate) mod tests {
                 token_header: header::AUTHORIZATION,
             };
             Self(router(
-                language_model(),
+                language_model,
                 agent,
                 conversations,
                 sharing,
@@ -231,6 +246,6 @@ pub(crate) mod tests {
                 calls += 1;
             }
         }
-        assert_eq!(calls, 12);
+        assert_eq!(calls, 13);
     }
 }

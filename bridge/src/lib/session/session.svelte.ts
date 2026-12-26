@@ -43,10 +43,6 @@ export function isReplyFromSignIn(query: URLSearchParams): boolean {
 	return query.has('code') || query.has('error');
 }
 
-/**
- * Resumes the session from the reply of signing in, or from the stored refresh token. After signing
- * in, it goes back to the page that signing in started from, before it shows anything.
- */
 export async function resumeSession(
 	replyFromSignIn: URLSearchParams,
 	goBack: (path: string) => Promise<void> = () => Promise.resolve()

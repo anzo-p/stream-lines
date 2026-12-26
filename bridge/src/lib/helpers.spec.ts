@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { timeAgo } from './time-ago.ts';
+import { codePointCount, timeAgo, withId, wordCount } from './helpers.ts';
 
 const now = Date.parse('2026-12-21T12:00:00Z');
 const minute = 60_000;
@@ -22,5 +22,26 @@ describe('timeAgo', () => {
 		expect(timeAgo(now - 45 * day, now)).toBe('1 month ago');
 		expect(timeAgo(now - 364 * day, now)).toBe('12 months ago');
 		expect(timeAgo(now - 800 * day, now)).toBe('2 years ago');
+	});
+});
+
+describe('codePointCount', () => {
+	it('counts an emoji as one, as Brook does', () => {
+		expect(codePointCount('a📈')).toBe(2);
+	});
+});
+
+describe('withId', () => {
+	it('finds the item with the id', () => {
+		const items = [{ id: 'a' }, { id: 'b' }];
+		expect(items.findIndex(withId('b'))).toBe(1);
+		expect(items.some(withId(null))).toBe(false);
+	});
+});
+
+describe('wordCount', () => {
+	it('counts words between any spaces', () => {
+		expect(wordCount('  How did\nApple  do? ')).toBe(4);
+		expect(wordCount('')).toBe(0);
 	});
 });

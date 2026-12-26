@@ -1,28 +1,98 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import type { Side } from '#lib/conversations/list-order.ts';
+	import { dateAndTime, shortDate } from '#lib/helpers.ts';
 	import { conversations, type Conversation } from '#lib/conversations/store.svelte.ts';
 	import ConfirmButton from './ConfirmButton.svelte';
 	import Icon from './Icon.svelte';
 	import { resolve } from '$app/paths';
 
 	let { onpick, account }: { onpick: () => void; account: Snippet } = $props();
-	const newest = $derived([...conversations.all].sort((a, b) => b.updatedAt - a.updatedAt));
-	const sharedWithYou = $derived(newest.filter(({ sharedBy }) => sharedBy));
-	const yours = $derived(newest.filter(({ sharedBy }) => !sharedBy));
+	const sharedWithYou = $derived(conversations.sharedWithYou);
+	const yours = $derived(conversations.yours);
+	let draggedId = $state<string | null>(null);
+	let dropTarget = $state<{ id: string; side: Side } | null>(null);
+
+	function sideOf(event: DragEvent): Side {
+		const { top, height } = (event.currentTarget as HTMLElement).getBoundingClientRect();
+		return event.clientY < top + height / 2 ? 'above' : 'below';
+	}
+
+	function startDrag(event: DragEvent, conversation: Conversation, movable: boolean) {
+		if (!movable || !event.dataTransfer) {
+			event.preventDefault();
+			return;
+		}
+		draggedId = conversation.id;
+		event.dataTransfer.effectAllowed = 'move';
+		event.dataTransfer.setData('application/x-bridge-conversation', conversation.id);
+	}
+
+	function dragOver(event: DragEvent, conversation: Conversation, movable: boolean) {
+		if (!movable || draggedId === null) return;
+		event.preventDefault();
+		if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+		const side = sideOf(event);
+		if (conversation.id === draggedId) dropTarget = null;
+		else if (dropTarget?.id !== conversation.id || dropTarget.side !== side) {
+			dropTarget = { id: conversation.id, side };
+		}
+	}
+
+	function drop(event: DragEvent, conversation: Conversation, movable: boolean) {
+		if (!movable || draggedId === null) return;
+		event.preventDefault();
+		void conversations.move(draggedId, conversation.id, sideOf(event));
+		endDrag();
+	}
+
+	function endDrag() {
+		draggedId = null;
+		dropTarget = null;
+	}
 </script>
 
-{#snippet listed(conversation: Conversation)}
-	<li class="group relative">
+{#snippet listed(conversation: Conversation, movable: boolean)}
+	{@const updatedAt = new Date(conversation.updatedAt)}
+	<li
+		class="group relative"
+		class:opacity-50={conversation.id === draggedId}
+		draggable={movable}
+		ondragstart={(event) => startDrag(event, conversation, movable)}
+		ondragover={(event) => dragOver(event, conversation, movable)}
+		ondrop={(event) => drop(event, conversation, movable)}
+		ondragend={endDrag}
+	>
+		{#if dropTarget?.id === conversation.id}
+			<div
+				class="pointer-events-none absolute inset-x-2 h-0.5 rounded-full bg-gold {dropTarget.side ===
+				'above'
+					? '-top-px'
+					: '-bottom-px'}"
+			></div>
+		{/if}
 		<a
 			href={resolve('/conversations/[id]', { id: conversation.id })}
 			onclick={onpick}
+			draggable="false"
 			aria-current={conversation.id === conversations.activeId ? 'page' : undefined}
 			class="block w-full truncate rounded-lg px-3 py-2 pr-8 text-left text-sm group-hover:bg-zinc-200 aria-[current=page]:bg-zinc-200 aria-[current=page]:shadow-[inset_3px_0_0_var(--color-gold)] dark:group-hover:bg-zinc-800 dark:aria-[current=page]:bg-zinc-800"
 		>
 			{conversation.title}
-			{#if conversation.sharedBy}
-				<span class="block truncate text-xs text-zinc-500">from {conversation.sharedBy}</span>
-			{/if}
+			<span class="flex justify-end gap-1 text-xs text-zinc-500">
+				{#if conversation.sharedBy}
+					from
+					<span
+						class="min-w-0 flex-1 overflow-hidden [mask-image:linear-gradient(to_left,transparent,black_1.5rem)]"
+						title={conversation.sharedBy}
+					>
+						{conversation.sharedBy}
+					</span>
+				{/if}
+				<time datetime={updatedAt.toISOString()} title={dateAndTime(updatedAt)}>
+					{shortDate(updatedAt)}
+				</time>
+			</span>
 		</a>
 		<div class="absolute inset-y-0 right-1 flex items-center">
 			<ConfirmButton
@@ -49,7 +119,7 @@
 		New conversation
 	</a>
 
-	<div class="flex-1 space-y-4 overflow-y-auto">
+	<div class="flex-1 space-y-6 overflow-y-auto">
 		{#if sharedWithYou.length > 0}
 			<section aria-labelledby="shared-with-you">
 				<h2 id="shared-with-you" class="px-3 pb-1 text-xs font-medium text-zinc-500">
@@ -57,16 +127,29 @@
 				</h2>
 				<ul class="space-y-0.5">
 					{#each sharedWithYou as conversation (conversation.id)}
-						{@render listed(conversation)}
+						{@render listed(conversation, false)}
 					{/each}
 				</ul>
 			</section>
 		{/if}
-		<ul class="space-y-0.5">
-			{#each yours as conversation (conversation.id)}
-				{@render listed(conversation)}
-			{/each}
-		</ul>
+		{#if yours.length > 0}
+			<section aria-labelledby="your-conversations">
+				<h2 id="your-conversations" class="px-3 pb-1 text-xs font-medium text-zinc-500">
+					Your conversations
+				</h2>
+				<ul
+					class="space-y-0.5"
+					ondragleave={(event) => {
+						if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+							dropTarget = null;
+					}}
+				>
+					{#each yours as conversation (conversation.id)}
+						{@render listed(conversation, true)}
+					{/each}
+				</ul>
+			</section>
+		{/if}
 	</div>
 
 	{#if conversations.syncProblem}
