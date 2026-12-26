@@ -1,7 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import type { Side } from '#lib/conversations/list-order.ts';
-	import { dateAndTime, shortDate } from '#lib/helpers.ts';
 	import { conversations, type Conversation } from '#lib/conversations/store.svelte.ts';
 	import ConfirmButton from './ConfirmButton.svelte';
 	import Icon from './Icon.svelte';
@@ -53,7 +52,6 @@
 </script>
 
 {#snippet listed(conversation: Conversation, movable: boolean)}
-	{@const updatedAt = new Date(conversation.updatedAt)}
 	<li
 		class="group relative"
 		class:opacity-50={conversation.id === draggedId}
@@ -79,8 +77,8 @@
 			class="block w-full truncate rounded-lg px-3 py-2 pr-8 text-left text-sm group-hover:bg-zinc-200 aria-[current=page]:bg-zinc-200 aria-[current=page]:shadow-[inset_3px_0_0_var(--color-gold)] dark:group-hover:bg-zinc-800 dark:aria-[current=page]:bg-zinc-800"
 		>
 			{conversation.title}
-			<span class="flex justify-end gap-1 text-xs text-zinc-500">
-				{#if conversation.sharedBy}
+			{#if conversation.sharedBy}
+				<span class="flex gap-1 text-xs text-zinc-500">
 					from
 					<span
 						class="min-w-0 flex-1 overflow-hidden [mask-image:linear-gradient(to_left,transparent,black_1.5rem)]"
@@ -88,11 +86,8 @@
 					>
 						{conversation.sharedBy}
 					</span>
-				{/if}
-				<time datetime={updatedAt.toISOString()} title={dateAndTime(updatedAt)}>
-					{shortDate(updatedAt)}
-				</time>
-			</span>
+				</span>
+			{/if}
 		</a>
 		<div class="absolute inset-y-0 right-1 flex items-center">
 			<ConfirmButton
