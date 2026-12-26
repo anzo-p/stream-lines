@@ -449,7 +449,7 @@ mod tests {
             snapshots
         ));
         assert!(!is_archive_location(
-            "s3://bucket/parquet/index_daily_change_regular_hours/",
+            "s3://bucket/parquet/index_daily_change_regular_hours_cap_weight/",
             root,
             snapshots
         ));
