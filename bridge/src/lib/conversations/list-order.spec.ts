@@ -15,7 +15,6 @@ const listOf = (count: number): Conversation[] =>
 
 const idsOf = (conversations: Conversation[]) => conversations.map(({ id }) => id).join('');
 
-/** The listed order after the move, or null when nothing moves. */
 function afterMoving(listed: Conversation[], movedId: string, targetId: string, side: Side) {
 	const listPosition = positionNextTo(listed, movedId, targetId, side);
 	if (listPosition === null) return null;

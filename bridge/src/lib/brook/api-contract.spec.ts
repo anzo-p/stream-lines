@@ -14,7 +14,7 @@ import {
 	BrookError,
 	stopEquityResearchAnswer,
 	suggestQuestions,
-	titleConversation,
+	succinctConversationTitle,
 	type Turn
 } from './client.ts';
 import {
@@ -37,23 +37,22 @@ const signal = new AbortController().signal;
 const done = replyStream.examples.find(({ event }) => event === 'done')!;
 const answered = () => streamOf(`event: done\ndata: ${JSON.stringify(done.data)}\n\n`);
 
-/** Brook as the API describes it: it checks each call and replies with the API's own example. */
 function describedBrook() {
 	const replies: Record<string, () => Response> = {
-		'POST /v1/language-model': () => new Response(answered()),
-		'POST /v1/titles': () => Response.json(schemas.Title.examples[0]),
+		'GET /v1/conversations': () => Response.json(schemas.ConversationList.examples[0]),
+		'GET /v1/conversations/{id}': () => Response.json(conversation),
+		'PUT /v1/conversations/{id}': () => Response.json(schemas.SavedVersion.examples[0]),
+		'DELETE /v1/conversations/{id}': () => new Response(null, { status: 204 }),
 		'POST /v1/equity-research': () => new Response(answered()),
 		'POST /v1/equity-research/suggestions': () =>
 			Response.json(equityResearchAgentApi.components.schemas.QuestionSuggestions.examples[0]),
 		'POST /v1/equity-research/stop': () => new Response(null, { status: 204 }),
 		'DELETE /v1/equity-research/preferences': () => new Response(null, { status: 204 }),
-		'GET /v1/conversations': () => Response.json(schemas.ConversationList.examples[0]),
-		'GET /v1/conversations/{id}': () => Response.json(conversation),
-		'PUT /v1/conversations/{id}': () => Response.json(schemas.SavedVersion.examples[0]),
-		'DELETE /v1/conversations/{id}': () => new Response(null, { status: 204 }),
+		'POST /v1/language-model': () => new Response(answered()),
 		'POST /v1/shared-answers': () => Response.json({ ...sharedAnswer, sharedByYou: true }),
 		'GET /v1/shared-answers/{id}': () => Response.json(sharedAnswer),
-		'DELETE /v1/shared-answers/{id}': () => new Response(null, { status: 204 })
+		'DELETE /v1/shared-answers/{id}': () => new Response(null, { status: 204 }),
+		'POST /v1/titles': () => Response.json(schemas.Title.examples[0])
 	};
 	const made: string[] = [];
 	vi.stubGlobal(
@@ -94,7 +93,7 @@ describe('Brook API', () => {
 			equityResearchAgentApi.components.schemas.QuestionSuggestions.examples[0]
 		);
 		const [{ question: firstQuestion }] = schemas.QuestionToTitle.examples;
-		expect(await titleConversation(firstQuestion, 'token', signal)).toBe(
+		expect(await succinctConversationTitle(firstQuestion, 'token', signal)).toBe(
 			schemas.Title.examples[0].title
 		);
 		await stopEquityResearchAnswer(schemas.AnswerStop.examples[0].questionId, 'token', signal);

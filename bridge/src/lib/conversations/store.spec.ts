@@ -4,7 +4,7 @@ import {
 	askEquityResearchAgent,
 	askLanguageModel,
 	stopEquityResearchAnswer,
-	titleConversation,
+	succinctConversationTitle,
 	type Turn,
 	type ReplyUpdate,
 	type AnswerIds
@@ -37,7 +37,7 @@ vi.mock('../brook/client.ts', async (original) => ({
 		{ kind: 'text', text: `answer to ${prompt}` }
 	]),
 	stopEquityResearchAnswer: vi.fn(() => Promise.resolve()),
-	titleConversation: vi.fn((question: string) =>
+	succinctConversationTitle: vi.fn((question: string) =>
 		titling.fails
 			? Promise.reject(new Error('no title'))
 			: Promise.resolve(question.split(' ').slice(0, 3).join(' '))
@@ -126,7 +126,7 @@ beforeEach(() => {
 	kept.clear();
 	brook.failWith = null;
 	titling.fails = false;
-	vi.mocked(titleConversation).mockClear();
+	vi.mocked(succinctConversationTitle).mockClear();
 	session.userId = 'user';
 });
 
@@ -714,7 +714,9 @@ describe('titles', () => {
 		const second = await browser().open();
 		await second.sync();
 
-		expect(vi.mocked(titleConversation).mock.calls.map(([asked]) => asked)).toEqual([question]);
+		expect(vi.mocked(succinctConversationTitle).mock.calls.map(([asked]) => asked)).toEqual([
+			question
+		]);
 		expect(second.conversations.all[0].title).toBe('Which three companies');
 	});
 
@@ -723,7 +725,7 @@ describe('titles', () => {
 		await conversations.send('What is a stock index?');
 
 		expect(conversations.active?.title).toBe('What is a stock index?');
-		expect(titleConversation).not.toHaveBeenCalled();
+		expect(succinctConversationTitle).not.toHaveBeenCalled();
 	});
 
 	it('keeps the question, cut to fit, when Brook gives no title', async () => {

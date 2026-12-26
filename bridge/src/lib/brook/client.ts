@@ -69,7 +69,7 @@ export async function suggestQuestions(
 	return (await response.json()) as QuestionSuggestions;
 }
 
-export async function titleConversation(
+export async function succinctConversationTitle(
 	question: string,
 	token: string,
 	signal: AbortSignal

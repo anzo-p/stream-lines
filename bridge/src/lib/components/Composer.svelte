@@ -74,7 +74,9 @@
 	function submit() {
 		const text = prompt.trim();
 		if (!text || busy) return;
-		if (!onsend(text)) return;
+		if (!onsend(text))
+			// couldn't send it? keep the prompt in the box
+			return;
 		prompt = '';
 		clearSuggestions();
 		requestAnimationFrame(fitHeight);
