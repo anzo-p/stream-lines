@@ -205,7 +205,9 @@ class EquityResearchWorkflow:
                 python_calls.append(tool)
                 continue
             if tool.name == QUERY_ATHENA_TOOL and state.sql_attempts < settings.max_query_attempts:
-                result = self._run_query(tool, state, published, invocation)
+                result = self._run_query(
+                    tool, state, published, settings.max_query_attempts, invocation
+                )
                 if state.sql_attempts == settings.max_query_attempts:
                     self._reach_limit(Limit.QUERY_ATTEMPTS, invocation)
             else:
@@ -215,7 +217,13 @@ class EquityResearchWorkflow:
         for tool in python_calls:
             invocation.require_to_go_on()
             if state.python_sessions < settings.max_python_sessions:
-                result, attempted = self._run_python(tool.arguments, state.evidence, invocation)
+                result, attempted = self._run_python(
+                    tool.arguments,
+                    state.evidence,
+                    state.python_sessions + 1,
+                    settings.max_python_sessions,
+                    invocation,
+                )
                 if attempted:
                     state.python_sessions += 1
                     if state.python_sessions == settings.max_python_sessions:
@@ -244,6 +252,8 @@ class EquityResearchWorkflow:
         self,
         arguments: dict[str, Any],
         evidence: Mapping[str, QueryRows],
+        session_number: int,
+        max_python_sessions: int,
         invocation: Invocation,
     ) -> tuple[dict[str, Any], bool]:
         """Returns (result, attempted). attempted is False for a validation miss, so a
@@ -287,7 +297,9 @@ class EquityResearchWorkflow:
                     f"{choices}."
                 )
             return {"error": error}, False
-        invocation.report_progress("Running Python")
+        invocation.report_progress(
+            f"Running Python session {session_number} (max {max_python_sessions})"
+        )
         try:
             with invocation.measure("athena"):
                 results = {
@@ -311,11 +323,12 @@ class EquityResearchWorkflow:
         tool: ToolCall,
         state: _ResearchState,
         published: Mapping[str, Partitions],
+        max_query_attempts: int,
         invocation: Invocation,
     ) -> dict[str, Any]:
         state.sql_attempts = invocation.record_sql_query_attempt()
         query = f"Query {state.sql_attempts}"
-        invocation.report_progress(f"Running query {state.sql_attempts}")
+        invocation.report_progress(f"Running query {state.sql_attempts} (max {max_query_attempts})")
         try:
             result = self._execute_athena_tool(tool, published, invocation)
         except ValueError as error:
@@ -357,7 +370,13 @@ class EquityResearchWorkflow:
             if final_turn and not state.evidence:
                 break
             # A turn that revises the answer already has its instruction.
-            turn = ask_model(conversation, invocation, None if revising_answer else instruction)
+            turn = ask_model(
+                conversation,
+                invocation,
+                None if revising_answer else instruction,
+                turn_number=turn_index + 1,
+                max_turns=settings.max_model_turns,
+            )
             state.last_stop_reason = turn.stop_reason
             if turn.hit_output_limit:
                 return "model_output_limit", _cut_short_answer(turn.text, state)

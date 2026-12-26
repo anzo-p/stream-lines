@@ -438,16 +438,16 @@ class QueryLimitsTests(unittest.TestCase):
             updates,
             [
                 "Checking the prompt",
-                "Asking fixture",
+                "Asking fixture, turn 1 (max 4)",
                 "The model is busy. Trying again in 2 s",
                 "The model replied after 0 s",
-                "Running query 1",
+                "Running query 1 (max 4)",
                 "Query 1 was rejected",
-                "Running query 2",
+                "Running query 2 (max 4)",
                 "Query 2 returned more than 1 rows",
-                "Running Python",
+                "Running Python session 1 (max 2)",
                 "Python finished",
-                "Asking fixture",
+                "Asking fixture, turn 2 (max 4)",
                 "The model replied after 0 s",
                 "Used 1,234 tokens in 2 model calls",
             ],
@@ -533,7 +533,7 @@ class QueryLimitsTests(unittest.TestCase):
 
     def test_stops_before_the_next_step_once_the_request_has_ended(self) -> None:
         def stop_during_the_first_query(update: str) -> None:
-            if update == "Running query 1":
+            if update == "Running query 1 (max 4)":
                 self.invocation.stop()
 
         self.invocation.report_progress = stop_during_the_first_query
