@@ -5,7 +5,7 @@ import net.anzop.gather.helpers.date.toLocalDate
 import net.anzop.gather.model.IndexMember
 import net.anzop.gather.model.PrevDayData
 import net.anzop.gather.model.marketData.BarData
-import net.anzop.gather.model.marketData.IndexSeries
+import net.anzop.gather.model.marketData.IndexSession
 import net.anzop.gather.repository.influxdb.MarketDataRepository
 import org.springframework.stereotype.Component
 
@@ -15,7 +15,7 @@ class IndexMemberCreator(
 ) {
     fun createIndexMember(
         bar: BarData,
-        series: IndexSeries,
+        session: IndexSession,
         inclusionDate: LocalDate,
         indexValueAtInclusion: Double
     ): IndexMember =
@@ -24,9 +24,9 @@ class IndexMemberCreator(
             .let {
                 IndexMember(
                     ticker = it.ticker,
-                    series = series,
+                    session = session,
                     indexValueWhenIntroduced = indexValueAtInclusion,
-                    introductionPrice = it.volumeWeightedAvgPrice,
+                    introductionClose = it.closingPrice,
                     prevDayData = null
                 )
             }
@@ -34,12 +34,12 @@ class IndexMemberCreator(
     fun updatePrevDay(
         indexMember: IndexMember,
         prevDayDate: LocalDate,
-        prevDayAvgPrice: Double
+        prevDayClosePrice: Double
     ): IndexMember =
         indexMember.copy(
             prevDayData = PrevDayData(
                 date = prevDayDate,
-                avgPrice = prevDayAvgPrice
+                closePrice = prevDayClosePrice
             )
         )
 
