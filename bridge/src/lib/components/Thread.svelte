@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { conversations, type Conversation } from '#lib/conversations/store.svelte.ts';
 	import { branchesOf, pathTo, type Message } from '#lib/conversations/message-tree.ts';
-	import { withId } from '#lib/helpers.ts';
+	import { withId, withoutInvisibleCharacters } from '#lib/helpers.ts';
 	import MessageView from './MessageView.svelte';
 
 	let { conversation }: { conversation: Conversation } = $props();
@@ -42,23 +42,30 @@
 >
 	<div class="thread-column space-y-8 px-4 py-8">
 		{#if conversation.sharedBy}
-			<p class="text-center text-sm text-zinc-500">Shared with you by {conversation.sharedBy}</p>
+			<p class="text-center text-sm text-zinc-500">
+				Shared with you by {withoutInvisibleCharacters(conversation.sharedBy)}
+			</p>
 		{/if}
 		{#each shownMessages as message, i (message.id)}
 			{const question = $derived(message.role === 'user' ? message : shownMessages[i - 1])}
-			<MessageView
-				{message}
-				questionBranches={message.role === 'assistant' ? branchesAt(question) : null}
-				answered={message.role === 'user' && shownMessages[i + 1]?.pending === false}
-				busy={conversations.busy}
-				onedit={(prompt: string) => void conversations.edit(question, prompt)}
-				onretry={() => void conversations.retry(message)}
-				onbranch={(branchIndex: number) => conversations.showBranch(question, branchIndex)}
-				shareFromConversationId={message.role === 'assistant' &&
-				conversation.mode === 'equity-research'
-					? conversation.id
-					: null}
-			/>
+			<svelte:boundary>
+				<MessageView
+					{message}
+					questionBranches={message.role === 'assistant' ? branchesAt(question) : null}
+					answered={message.role === 'user' && shownMessages[i + 1]?.pending === false}
+					busy={conversations.busy}
+					onedit={(prompt: string) => void conversations.edit(question, prompt)}
+					onretry={() => void conversations.retry(message)}
+					onbranch={(branchIndex: number) => conversations.showBranch(question, branchIndex)}
+					shareFromConversationId={message.role === 'assistant' &&
+					conversation.mode === 'equity-research'
+						? conversation.id
+						: null}
+				/>
+				{#snippet failed()}
+					<p class="text-sm text-zinc-500">This message can't be shown.</p>
+				{/snippet}
+			</svelte:boundary>
 		{/each}
 		{#if conversations.waiting}
 			<p class="flex items-center gap-2 text-sm text-zinc-500" role="status">

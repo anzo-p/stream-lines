@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { codePointCount, timeAgo, withId, wordCount } from './helpers.ts';
+import { codePointCount, isUuid, timeAgo, withId, wordCount } from './helpers.ts';
 
 const now = Date.parse('2026-12-21T12:00:00Z');
 const minute = 60_000;
@@ -28,6 +28,14 @@ describe('timeAgo', () => {
 describe('codePointCount', () => {
 	it('counts an emoji as one, as Brook does', () => {
 		expect(codePointCount('a📈')).toBe(2);
+	});
+});
+
+describe('isUuid', () => {
+	it('accepts only a UUID, so an ID from a link cannot lead to another address', () => {
+		expect(isUuid('9F9F9F9F-0000-4000-8000-000000000000')).toBe(true);
+		expect(isUuid('../conversations')).toBe(false);
+		expect(isUuid('9f9f9f9f-0000-4000-8000-000000000000/x')).toBe(false);
 	});
 });
 

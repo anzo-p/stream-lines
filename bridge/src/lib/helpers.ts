@@ -5,6 +5,7 @@ const relative = new Intl.RelativeTimeFormat('en', { numeric: 'always' });
 const invisibleOrReorderingCharacters =
 	// u200D, the zero-width joiner for emojis allowed
 	/[\u00AD\u200B\u200C\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF\u{E0000}-\u{E007F}]/gu;
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function ago(count: number, unit: Intl.RelativeTimeFormatUnit): string {
 	return relative.format(-Math.floor(count), unit);
@@ -23,6 +24,8 @@ export async function copied(text: string): Promise<boolean> {
 
 export const dateAndTime = (date: Date): string =>
 	date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
+export const isUuid = (text: string): boolean => uuid.test(text);
 
 export const sleep = (ms: number): Promise<void> =>
 	new Promise((resolve) => setTimeout(resolve, ms));

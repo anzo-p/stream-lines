@@ -6,7 +6,7 @@
 	import Sidebar from '#lib/components/Sidebar.svelte';
 	import ThemeSwitch from '#lib/components/ThemeSwitch.svelte';
 	import { conversations } from '#lib/conversations/store.svelte.ts';
-	import { withId } from '#lib/helpers.ts';
+	import { withId, withoutInvisibleCharacters } from '#lib/helpers.ts';
 	import { modeDetails, modes } from '#lib/modes.ts';
 	import {
 		isReplyFromSignIn,
@@ -80,7 +80,7 @@
 
 <svelte:head>
 	<link rel="icon" href={favicon} />
-	<title>{conversations.active?.title ?? 'Bridge'}</title>
+	<title>{withoutInvisibleCharacters(conversations.active?.title ?? 'Bridge')}</title>
 </svelte:head>
 
 <div

@@ -14,14 +14,29 @@ describe('renderMarkdown', () => {
 		expect(html).toContain('<li>one</li>');
 	});
 
-	it('drops scripts, images, SVG and event handlers', () => {
+	it('shows raw HTML as text, so no tag or attribute of an answer reaches the page', () => {
 		const html = renderMarkdown(
-			'<script>alert(1)</script><img src=x onerror=alert(1)>' +
-				'![chart](https://example.com/c.png)<svg><circle r="5"/></svg><b onclick="alert(1)">bold</b>'
+			'<script>alert(1)</script><img src=x onerror=alert(1)><svg><circle r="5"/></svg>' +
+				'<b onclick="alert(1)">bold</b>\n\n' +
+				'<a href="https://example.com" aria-label="Official sign-in page" data-x="1">docs</a>'
 		);
 
-		expect(html).not.toMatch(/<script|<img|<svg|onerror|onclick|alert/);
-		expect(html).toContain('bold');
+		expect(html).not.toMatch(/<(script|img|svg|circle|b|a)\b/);
+		expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+		expect(html).toContain('&lt;a href="https://example.com" aria-label=');
+	});
+
+	it('keeps line breaks of raw HTML, and the bare line break tags that models put in tables', () => {
+		expect(renderMarkdown('| v |\n|---|\n| a<br>b<BR/>c<br class="x">d |')).toContain(
+			'<td>a<br>b<br>c&lt;br class="x"&gt;d</td>'
+		);
+		expect(renderMarkdown('<div>\none\n</div>')).toBe(
+			'<p>&lt;div&gt;<br>one<br>&lt;/div&gt;</p>\n'
+		);
+	});
+
+	it('drops images written in Markdown', () => {
+		expect(renderMarkdown('![chart](https://example.com/c.png)')).not.toContain('<img');
 	});
 
 	it('keeps only https links, opens them in a new tab and shows where they lead', () => {
@@ -49,14 +64,40 @@ describe('renderMarkdown', () => {
 		expect(renderMarkdown('👨\u200D👩')).toContain('\u200D');
 	});
 
-	it('drops aria and data attributes, so a screen reader hears where a link leads', () => {
-		const html = renderMarkdown(
-			'<a href="https://example.com" aria-label="Official sign-in page" data-x="1">docs</a>'
-		);
+	it('shows an answer as plain text when marked cannot parse it', () => {
+		const nested = renderMarkdown('>'.repeat(60_000) + ' x');
+		const emphasis = renderMarkdown('*'.repeat(30_000) + 'a' + '*'.repeat(30_000));
 
-		expect(html).not.toMatch(/aria-label|data-x/);
-		expect(html).toContain('>docs (example.com)</a>');
+		expect(nested).toMatch(/^<p>(&gt;){60000} x<\/p>\n$/);
+		expect(emphasis).toMatch(/^<p>\*{30000}a\*{30000}<\/p>\n$/);
 	});
+
+	it('shows an answer over 100,000 characters as plain text, line by line', () => {
+		const html = renderMarkdown('**bold** <b>\n'.repeat(8_334));
+
+		expect(html).not.toMatch(/<strong>|<b>/);
+		expect(html).toMatch(/^<p>\*\*bold\*\* &lt;b&gt;<br>\*\*bold\*\*/);
+	});
+
+	it(
+		'renders hostile answers of up to 100,000 characters within seconds',
+		{ timeout: 60_000 },
+		() => {
+			const hostile = [
+				'$$\n'.repeat(33_333),
+				'\\[\n\n'.repeat(25_000),
+				'a\n$$x$$\n'.repeat(12_500),
+				'['.repeat(99_000),
+				'<div>'.repeat(19_000)
+			];
+
+			for (const answer of hostile) {
+				const started = performance.now();
+				renderMarkdown(answer);
+				expect(performance.now() - started).toBeLessThan(5_000);
+			}
+		}
+	);
 });
 
 describe('renderMarkdown with math', () => {
@@ -100,6 +141,29 @@ describe('renderMarkdown with math', () => {
 			);
 		});
 
+		it('renders $$ … $$ on the lines right after a paragraph', () => {
+			expect(renderMarkdown('The P/E:\n$$\nx = 1\n$$')).toMatch(
+				/^<p>The P\/E:<\/p>\n<span class="math-block"><math display="block">/
+			);
+		});
+
+		it('keeps a heading underline below a formula from turning the text above it into a heading', () => {
+			expect(renderMarkdown('Title\n===')).toBe('<h1>Title</h1>\n');
+			expect(renderMarkdown('Title\n$$x$$\n===')).toMatch(
+				/^<p>Title<\/p>\n<span class="math-block">.*<\/span><p>===<\/p>\n$/s
+			);
+		});
+
+		it('renders a formula after a word, in brackets, in bold, in a table and in a link', () => {
+			const html = renderMarkdown(
+				'a\\(x\\)b (\\(y\\)) **\\(z\\)**\n\n| v |\n|---|\n| \\(w\\) |\n\n[\\(u\\)](https://example.com)'
+			);
+
+			expect(html.match(/<math>/g)).toHaveLength(5);
+			expect(html).toContain('<td><span class="math-inline">');
+			expect(html).toMatch(/<a href="https:\/\/example\.com"[^>]*><span class="math-inline">/);
+		});
+
 		it('keeps a paragraph whole when a formula starts at its second character', () => {
 			expect(renderMarkdown('x\\[ y \\] z')).toMatch(
 				/^<p>x<span class="math-block">.*<\/span> z<\/p>\n$/s
@@ -125,7 +189,8 @@ describe('renderMarkdown with math', () => {
 					'<math><mtext><img src=x onerror=alert(1)></mtext></math>'
 			);
 
-			expect(html).not.toMatch(/<math|<img|onerror/);
+			expect(html).not.toMatch(/<math|<img/);
+			expect(html).toContain('&lt;math&gt;&lt;mi&gt;y');
 		});
 
 		it('keeps an answer from faking the marker of a formula', () => {

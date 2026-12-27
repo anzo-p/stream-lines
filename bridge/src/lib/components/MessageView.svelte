@@ -3,7 +3,7 @@
 	import { maxPromptChars } from '#lib/protocol/settings.ts';
 	import type { Message } from '#lib/conversations/message-tree.ts';
 	import { renderMarkdown } from '#lib/markdown.ts';
-	import { dateAndTime, timeAgo } from '#lib/helpers.ts';
+	import { dateAndTime, timeAgo, withoutInvisibleCharacters } from '#lib/helpers.ts';
 	import Icon from './Icon.svelte';
 	import SharePanel from './SharePanel.svelte';
 
@@ -28,7 +28,8 @@
 		onbranch,
 		shareFromConversationId = null
 	}: Props = $props();
-	const lastStep = $derived(message.progress.at(-1));
+	const steps = $derived(message.progress.map(withoutInvisibleCharacters));
+	const lastStep = $derived(steps.at(-1));
 	const shareableFrom = $derived(message.failure || !message.text ? null : shareFromConversationId);
 	let editing = $state(false);
 	let draft = $state('');
@@ -120,7 +121,7 @@
 		<p
 			class="max-w-[85%] rounded-3xl bg-gold/32 px-5 py-2.5 text-answer leading-6 whitespace-pre-wrap dark:bg-send/50"
 		>
-			{message.text}
+			{withoutInvisibleCharacters(message.text)}
 		</p>
 		{#if onedit}
 			<button
@@ -156,7 +157,7 @@
 						{message.progress.length === 1 ? 'step' : 'steps'}
 					</summary>
 					<ol class="mt-2 list-decimal space-y-1 pl-5">
-						{#each message.progress as step, i (i)}
+						{#each steps as step, i (i)}
 							<li>{step}</li>
 						{/each}
 					</ol>
@@ -183,7 +184,7 @@
 				class="rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200"
 				role="alert"
 			>
-				{message.failure.message}
+				{withoutInvisibleCharacters(message.failure.message)}
 			</p>
 		{/if}
 

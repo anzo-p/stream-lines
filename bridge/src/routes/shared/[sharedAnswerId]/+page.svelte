@@ -6,7 +6,7 @@
 	import SignIn from '#lib/components/SignIn.svelte';
 	import { conversations } from '#lib/conversations/store.svelte.ts';
 	import { sharedMessagesIn } from '#lib/conversations/wire.ts';
-	import { withId } from '#lib/helpers.ts';
+	import { isUuid, withId } from '#lib/helpers.ts';
 	import { session } from '#lib/session/session.svelte.ts';
 	import { failureCodes } from '#lib/protocol/settings.ts';
 	import { openShared } from '#lib/sharing.ts';
@@ -18,6 +18,7 @@
 	type View =
 		| { kind: 'opening' }
 		| { kind: 'yours'; shared: SharedAnswer }
+		| { kind: 'invalid' }
 		| { kind: 'gone' }
 		| { kind: 'failed' };
 
@@ -33,6 +34,10 @@
 	});
 
 	async function open(id: string, signal: AbortSignal) {
+		if (!isUuid(id)) {
+			view = { kind: 'invalid' };
+			return;
+		}
 		view = { kind: 'opening' };
 		const openCopy = () => goto(resolve('/conversations/[id]', { id }), { replace: true });
 		if (conversations.all.some(withId(id))) return openCopy();
@@ -67,7 +72,12 @@
 				You shared this answer. Others see it like this.
 			</p>
 			{#each messages as message (message.id)}
-				<MessageView {message} />
+				<svelte:boundary>
+					<MessageView {message} />
+					{#snippet failed()}
+						<p class="text-sm text-zinc-500">This message can't be shown.</p>
+					{/snippet}
+				</svelte:boundary>
 			{/each}
 			<div class="text-sm">
 				<SharedLink shared={view.shared} />
@@ -78,6 +88,8 @@
 	<p class="m-auto px-4 text-center text-sm text-zinc-500" role="status">
 		{#if view.kind === 'opening'}
 			Opening the shared answer…
+		{:else if view.kind === 'invalid'}
+			This link does not lead to a shared answer.
 		{:else if view.kind === 'gone'}
 			This answer is no longer shared.
 		{:else}
