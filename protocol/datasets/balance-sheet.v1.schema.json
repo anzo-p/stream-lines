@@ -23,7 +23,7 @@
     "fiscalDateEnding": {
       "type": "string",
       "format": "date",
-      "description": "The day the balance sheet describes, the last of the fiscal year or quarter. Fiscal years do not always end in December. This is not the date it was published."
+      "description": "The day the balance sheet describes, the last of the fiscal year or quarter. Fiscal years do not always end in December."
     },
     "reportedCurrency": {
       "type": ["string", "null"],
@@ -37,7 +37,7 @@
     },
     "totalCurrentAssets": {
       "type": ["number", "null"],
-      "description": "Assets expected to turn into cash within a year. Banks do not report this, so a value for a bank is not meaningful: do not use it for a bank."
+      "description": "Assets expected to turn into cash within a year."
     },
     "cashAndCashEquivalentsAtCarryingValue": {
       "type": ["number", "null"],
@@ -65,7 +65,7 @@
     },
     "totalNonCurrentAssets": {
       "type": ["number", "null"],
-      "description": "Assets expected to be held for more than a year. Banks do not report this, so a value for a bank is not meaningful: do not use it for a bank."
+      "description": "Assets expected to be held for more than a year."
     },
     "propertyPlantEquipment": {
       "type": ["number", "null"],
@@ -105,7 +105,7 @@
     },
     "totalCurrentLiabilities": {
       "type": ["number", "null"],
-      "description": "Liabilities due within a year. Banks do not report this, and what is counted changes from year to year, so a value for a bank is not meaningful: do not use it for a bank."
+      "description": "Liabilities due within a year."
     },
     "currentAccountsPayable": {
       "type": ["number", "null"],
@@ -133,7 +133,7 @@
     },
     "totalNonCurrentLiabilities": {
       "type": ["number", "null"],
-      "description": "Liabilities due after more than a year. Banks do not report this, so a value for a bank is not meaningful: do not use it for a bank."
+      "description": "Liabilities due after more than a year."
     },
     "longTermDebt": {
       "type": ["number", "null"],

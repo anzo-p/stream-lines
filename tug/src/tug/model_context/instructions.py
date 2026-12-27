@@ -6,9 +6,12 @@ TOOL_SELECTION = (
     f"Use {QUERY_ATHENA_TOOL} to read the tables below. Choose the table whose rows are closest "
     "to what the question asks about. Questions about prices and trading need only the price "
     "tables, and questions about reported results only the financial statements. A question that "
-    "relates a price to reported results, such as price to earnings, needs both: join them on "
-    "company, which reaches every listed security of the company. For a price on a past date, use "
-    "only fiscal periods that ended on or before it."
+    "relates a price to reported results needs both: join them on company, which reaches every "
+    "listed security of the company. For a price on a past date, use only fiscal periods that "
+    "ended on or before it. When the question names no indicator, choose the ones that best show "
+    "what it asks about, from what you know about financial indicators and how widely analysts "
+    "use them. The calculated measures below are examples of how to calculate indicators from the "
+    "columns: calculate any other indicator the same way."
 )
 
 SQL_RULES = (
@@ -35,7 +38,9 @@ ANSWER = (
     "unless the user requests a different precision. "
     "If the corrected query still fails or returns no data, report the outcome and avoid inventing results. "
     "Write the answer as text in Markdown. Use a Markdown table when it compares several numbers, "
-    "such as across companies or periods. Use no HTML, SVG or images."
+    "such as across companies or periods. Use no HTML, SVG or images. "
+    "Name the measures and tables you used, but don't repeat their definitions or formulas "
+    "unless the user asks how a number is calculated."
 )
 
 EARLIER_TURNS = (

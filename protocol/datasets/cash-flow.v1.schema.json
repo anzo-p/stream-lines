@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:stream-lines:fundamentals:cash-flow:v1",
   "title": "Company Cash Flow Statement",
-  "description": "The cash one company received and spent during one fiscal year or one fiscal quarter, as provided by Alpha Vantage, which maps the line items of each company to common names. Amounts are in single units of reportedCurrency, not in thousands or millions. A quarterly row covers its own three months, not the fiscal year so far. An annual row and the row of that year's last quarter have the same fiscalDateEnding, so always filter by fiscalPeriodType and never add annual and quarterly rows together. An annual amount can differ from the sum of its quarters. Signs depend on the field: operatingCashflow, cashflowFromInvestment, cashflowFromFinancing and proceedsFromRepurchaseOfEquity are negative when cash goes out, but capitalExpenditures and dividendPayout are positive. A null amount means that the provider gave no value, not that the amount is zero, and an amount of 0 can also mean that it was not reported. To compare with the income statement or the balance sheet, join on ticker, fiscalPeriodType and fiscalDateEnding. Cash can arrive or leave in another period than the one in which the income statement counts it, so one quarter can stand out without the business having changed. Which items matter most differs a lot between sectors. Single amounts from the provider can be wrong or missing, and the latest quarter can be incomplete while it is new. Never draw a conclusion from one amount, or from the latest quarter alone. Compare it with earlier periods and with related amounts first. The publication date is not included. Statements are usually published weeks after fiscalDateEnding, so do not treat the amounts as known to the market on that date.",
+  "description": "The cash one company received and spent during one fiscal year or one fiscal quarter, as provided by Alpha Vantage, which maps the line items of each company to common names. Amounts are in single units of reportedCurrency, not in thousands or millions. A quarterly row covers its own three months, not the fiscal year so far. An annual row and the row of that year's last quarter have the same fiscalDateEnding, so always filter by fiscalPeriodType and never add annual and quarterly rows together. An annual amount can differ from the sum of its quarters. Signs depend on the field, as each column says. A null amount means that the provider gave no value, not that the amount is zero, and an amount of 0 can also mean that it was not reported. To compare with the income statement or the balance sheet, join on ticker, fiscalPeriodType and fiscalDateEnding. Cash can arrive or leave in another period than the one in which the income statement counts it, so one quarter can stand out without the business having changed. Which items matter most differs a lot between sectors. Single amounts from the provider can be wrong or missing, and the latest quarter can be incomplete while it is new. Never draw a conclusion from one amount, or from the latest quarter alone. Compare it with earlier periods and with related amounts first. The publication date is not included. Statements are usually published weeks after fiscalDateEnding, so do not treat the amounts as known to the market on that date.",
   "type": "object",
   "properties": {
     "ticker": {
@@ -23,7 +23,7 @@
     "fiscalDateEnding": {
       "type": "string",
       "format": "date",
-      "description": "Last day of the fiscal year or quarter. Fiscal years do not always end in December. This is not the date the statement was published."
+      "description": "Last day of the fiscal year or quarter. Fiscal years do not always end in December."
     },
     "reportedCurrency": {
       "type": ["string", "null"],
@@ -41,7 +41,7 @@
     },
     "cashflowFromFinancing": {
       "type": ["number", "null"],
-      "description": "Cash from lenders and shareholders: borrowing and issuing shares, less repaying debt, dividends and buying back shares. For a bank it includes customer deposits."
+      "description": "Cash from lenders and shareholders: borrowing and issuing shares, less repaying debt, dividends and buying back shares. Negative when more goes out than comes in. For a bank it includes customer deposits."
     },
     "changeInCashAndCashEquivalents": {
       "type": ["number", "null"],

@@ -1,12 +1,11 @@
 {
-  "description": "No column holds these measures. Calculate them from the columns, in SQL, as each formula says: a formula names columns and other measures. Join statements to each other on ticker, fiscal_period_type and fiscal_date_ending, and to prices on company, because a statement covers the whole company. When a measure puts a statement together with a price, use the closing price of the last regular session on or before the statement's fiscal_date_ending, or the latest close with the latest statement. For an amount over a year, such as net income, revenue or dividends, use an annual row or add up the last four quarters, never both.",
+  "description": "No column holds these measures. Calculate them from the columns, in SQL, as each formula says: a formula names columns and other measures. Join statements to each other on ticker, fiscal_period_type and fiscal_date_ending, and to prices on company, because a statement covers the whole company. When a measure puts a statement together with a price, use the closing price of the last regular session on or before the statement's fiscal_date_ending, or the latest close with the latest statement. For an amount over a year, such as net income, revenue or dividends, use an annual row or add up the last four quarters, never both. For a ratio over many companies, such as the whole market, first add up each part over the companies, then divide. Never average the companies' ratios.",
   "measures": {
     "aggregate_price_to_earnings": {
       "alsoCalled": [
         "aggregate P/E",
         "index P/E",
-        "market P/E",
-        "market valuation"
+        "market P/E"
       ],
       "description": "Losses included: not an average of P/Es. Use every company's price on the same date, with net income from its four most recent quarterly rows on or before that date, or its latest annual row only if it has fewer.",
       "formula": "SUM(market_value) / SUM(net_income)"

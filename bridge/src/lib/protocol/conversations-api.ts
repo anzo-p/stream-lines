@@ -1080,7 +1080,7 @@ export interface components {
          *       "questions": [
          *         "What was Apple's (AAPL) free cash flow in its latest fiscal year?"
          *       ],
-         *       "note": "There is no data on dividends."
+         *       "note": "There is no data on analyst ratings."
          *     }
          */
         QuestionSuggestions: {
