@@ -320,6 +320,33 @@ impl Message {
     }
 }
 
+pub(crate) fn finished_pairs<'a>(questions_and_answers: &[&'a Message]) -> Vec<&'a Message> {
+    questions_and_answers
+        .chunks(2)
+        .filter(|pair| {
+            pair.last()
+                .is_some_and(|answer| answer.is_finished_answer())
+        })
+        .flatten()
+        .copied()
+        .collect()
+}
+
+pub(crate) fn linked_in_order(messages: &[&Message]) -> Vec<Message> {
+    let mut parent_id = None;
+    messages
+        .iter()
+        .map(|message| {
+            let linked = Message {
+                parent_id,
+                ..Message::clone(message)
+            };
+            parent_id = Some(message.id);
+            linked
+        })
+        .collect()
+}
+
 fn is_utc_time(text: &str) -> bool {
     let year_has_no_sign = text.starts_with(|c: char| c.is_ascii_digit());
     year_has_no_sign && PrimitiveDateTime::parse(text, &*UTC_TIME).is_ok()

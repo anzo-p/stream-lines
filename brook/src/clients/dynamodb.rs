@@ -420,8 +420,22 @@ pub(crate) mod tests {
 
         /// Saves a conversation as if Brook had recorded every message in it.
         pub(crate) async fn record(&self, subject: &str, conversation: Value) {
+            self.record_all_but(subject, conversation, &[]).await;
+        }
+
+        pub(crate) async fn record_all_but(
+            &self,
+            subject: &str,
+            conversation: Value,
+            written_by_bridge: &[&Value],
+        ) {
             let conversation: Conversation = serde_json::from_value(conversation).unwrap();
-            let fingerprints = Fingerprints::of_every_message(&conversation);
+            let mut fingerprints = Fingerprints::default();
+            for message in conversation.messages() {
+                if !written_by_bridge.contains(&&json!(message.id())) {
+                    fingerprints.add(conversation.id, message);
+                }
+            }
             self.store()
                 .save(&user(subject), conversation, &fingerprints)
                 .await

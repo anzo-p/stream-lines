@@ -334,6 +334,90 @@ pub(super) mod tests {
     }
 
     #[tokio::test]
+    async fn shares_past_a_failure_that_bridge_wrote_into_a_copy_that_goes_on() {
+        let table = DynamoDbFixture::default();
+        let brook = Brook::sharing_with(&table);
+        let mut conversation = with_version(0);
+        let messages = conversation["messages"].as_array_mut().unwrap();
+        messages.drain(..2);
+        let message = |id: &str, parent: &Value, role: &str, text: &str| {
+            let mut message =
+                json!({ "id": id, "parentId": parent["id"], "role": role, "text": text });
+            if role == "assistant" {
+                message["answeredAt"] = json!("2026-12-20T12:40:00Z");
+            }
+            message
+        };
+        let question = message(
+            "7a000000-0000-4000-8000-000000000001",
+            &messages[1],
+            "user",
+            "And in December?",
+        );
+        let mut failed = message(
+            "7a000000-0000-4000-8000-000000000002",
+            &question,
+            "assistant",
+            "",
+        );
+        failed["failure"] = json!({ "code": "busy", "message": "Tug is busy" });
+        let follow_up = message(
+            "7a000000-0000-4000-8000-000000000003",
+            &failed,
+            "user",
+            "How about its sales?",
+        );
+        let answer = message(
+            "7a000000-0000-4000-8000-000000000004",
+            &follow_up,
+            "assistant",
+            "Its iPhone sales rose 6% in November.",
+        );
+        let recorded_pair = messages.clone();
+        messages.extend([question.clone(), failed.clone(), follow_up, answer.clone()]);
+        conversation["shownMessageId"] = answer["id"].clone();
+        table
+            .record_all_but(
+                SHARER_SUBJECT,
+                conversation,
+                &[&question["id"], &failed["id"]],
+            )
+            .await;
+
+        let (status, shared) = brook.share(TOKEN, &answer["id"]).await;
+
+        assert_eq!(status, 200);
+        assert_eq!(shared["earlierMessages"], json!(recorded_pair));
+        assert_eq!(shared["question"]["parentId"], recorded_pair[1]["id"]);
+        let copy = format!("{}/copy", path_of(&shared));
+        let (status, mut kept) = brook.call(OTHER_USER_TOKEN, Method::POST, &copy, "").await;
+        assert_eq!(status, 200);
+        let copied = json!([
+            recorded_pair[0],
+            recorded_pair[1],
+            shared["question"],
+            shared["answer"]
+        ]);
+        assert_eq!(kept["messages"], copied);
+        let next = message(
+            "7a000000-0000-4000-8000-000000000005",
+            &shared["answer"],
+            "user",
+            "And in December?",
+        );
+        kept["messages"].as_array_mut().unwrap().push(next.clone());
+        kept["shownMessageId"] = next["id"].clone();
+        assert_eq!(brook.put(OTHER_USER_TOKEN, &kept).await.0, 200);
+        let saved = table
+            .saved_with_fingerprints(FRIEND_SUBJECT, &shared["id"])
+            .await;
+        let id = saved.conversation.id;
+        for message in &saved.conversation.messages()[..4] {
+            assert!(saved.fingerprints.recorded(id, message));
+        }
+    }
+
+    #[tokio::test]
     async fn no_longer_serves_answers_shared_before_brook_recorded_them() {
         let (brook, table) = brook_with_recorded_conversation().await;
         let (_, shared) = brook.share(TOKEN, &answer_id()).await;

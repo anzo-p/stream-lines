@@ -10,7 +10,9 @@ use uuid::Uuid;
 use crate::{
     auth::AuthenticatedUser,
     clients::dynamodb::{ConversationStore, SavedConversation, StoreError},
-    conversation::{AddedAnswer, Answer, AnswerIds, Conversation, MessageFailure, Turn},
+    conversation::{
+        AddedAnswer, Answer, AnswerIds, Conversation, MessageFailure, Turn, finished_pairs,
+    },
     fingerprints::Fingerprints,
     reply_stream::ReplyStreamEvent,
 };
@@ -149,22 +151,15 @@ impl SentToTug {
         let Some((question, earlier)) = branch.split_last() else {
             return false;
         };
-        let finished_pairs: Vec<_> = earlier
-            .chunks(2)
-            .filter(|pair| {
-                pair.last()
-                    .is_some_and(|answer| answer.is_finished_answer())
-            })
-            .flatten()
-            .collect();
-        let Some(newest) = finished_pairs.len().checked_sub(self.turns.len()) else {
+        let finished = finished_pairs(earlier);
+        let Some(newest) = finished.len().checked_sub(self.turns.len()) else {
             return false;
         };
         question.text() == self.prompt
             && self
                 .turns
                 .iter()
-                .zip(&finished_pairs[newest..])
+                .zip(&finished[newest..])
                 .all(|(turn, message)| {
                     turn.role == message.role()
                         && turn.content == message.text()

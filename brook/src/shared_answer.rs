@@ -1,5 +1,5 @@
-//! An answer that one user shares with the others, with its question and the questions and answers
-//! before them on their branch.
+//! An answer that one user shares with the others, with its question and the questions and finished
+//! answers before them on their branch.
 
 use aws_lc_rs::digest;
 use serde::{Deserialize, Serialize};
@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::{
     auth::AuthenticatedUser,
-    conversation::{Conversation, Message, Mode},
+    conversation::{Conversation, Message, Mode, finished_pairs, linked_in_order},
     fingerprints::Fingerprints,
 };
 
@@ -52,19 +52,24 @@ impl SharedAnswer {
             .branch_to_finished_answer(answer_id)
             .filter(|_| conversation.mode() == Mode::EquityResearch)
             .ok_or(NotShareable::NotAFinishedAnswerOfEquityResearch)?;
+        let [before_question @ .., question, answer] = branch.as_slice() else {
+            return Err(NotShareable::NotAFinishedAnswerOfEquityResearch);
+        };
+        let mut shared = finished_pairs(before_question);
+        shared.extend([*question, *answer]);
         let recorded = |message: &&Message| fingerprints.recorded(conversation.id, message);
-        if !branch.iter().all(recorded) {
+        if !shared.iter().all(recorded) {
             return Err(NotShareable::NotRecordedByBrook);
         }
-        let mut branch: Vec<Message> = branch.into_iter().cloned().collect();
-        let (Some(answer), Some(question)) = (branch.pop(), branch.pop()) else {
+        let mut shared = linked_in_order(&shared);
+        let (Some(answer), Some(question)) = (shared.pop(), shared.pop()) else {
             return Err(NotShareable::NotAFinishedAnswerOfEquityResearch);
         };
         Ok(Self {
             shared_by,
             mode: conversation.mode(),
             equity_research_model: conversation.equity_research_model().map(str::to_owned),
-            earlier_messages: branch,
+            earlier_messages: shared,
             question,
             answer,
         })
@@ -187,6 +192,82 @@ mod tests {
         for unrecorded_branch in [&messages[3..], &messages[..2], &[]] {
             assert_eq!(
                 share(unrecorded_branch),
+                Err(NotShareable::NotRecordedByBrook)
+            );
+        }
+    }
+
+    #[test]
+    fn leaves_out_failed_and_empty_answers_with_their_questions_as_tug_never_read_them() {
+        let message = |id: u128, role: &str, text: &str| {
+            let parent_id = (id > 1).then(|| Uuid::from_u128(id - 1));
+            let mut message = json!({
+                "id": Uuid::from_u128(id),
+                "parentId": parent_id,
+                "role": role,
+                "text": text
+            });
+            if role == "assistant" {
+                message["answeredAt"] = json!("2026-12-20T12:40:00Z");
+            }
+            message
+        };
+        let mut failed = message(4, "assistant", "");
+        failed["failure"] = json!({ "code": "busy", "message": "Tug is busy" });
+        let empty = message(4, "assistant", "");
+
+        for unfinished in [failed, empty] {
+            let mut conversation = example();
+            conversation["shownMessageId"] = json!(Uuid::from_u128(6));
+            conversation["messages"] = json!([
+                message(1, "user", "How did Apple do in October?"),
+                message(2, "assistant", "Apple's shares rose 1.2% in October."),
+                message(3, "user", "And in November?"),
+                unfinished,
+                message(5, "user", "And in December?"),
+                message(6, "assistant", "Apple's shares fell 0.4% in December."),
+            ]);
+            let conversation: Conversation = serde_json::from_value(conversation).unwrap();
+            assert_eq!(conversation.validate(), Ok(()));
+            let messages = conversation.messages();
+            let share = |recorded: &[&Message]| {
+                let mut fingerprints = Fingerprints::default();
+                for message in recorded {
+                    fingerprints.add(conversation.id, message);
+                }
+                let shared_by = "sharer@example.com".to_owned();
+                SharedAnswer::from_recorded(
+                    &conversation,
+                    &fingerprints,
+                    messages[5].id(),
+                    shared_by,
+                )
+            };
+            let recorded_by_brook = [&messages[0], &messages[1], &messages[4], &messages[5]];
+
+            let shared = share(&recorded_by_brook).unwrap();
+
+            let shown = serde_json::to_value(&shared).unwrap();
+            let earlier: Vec<&Value> = shown["earlierMessages"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .collect();
+            assert_eq!(
+                earlier
+                    .iter()
+                    .map(|message| id(message))
+                    .collect::<Vec<_>>(),
+                [messages[0].id(), messages[1].id()]
+            );
+            assert_eq!(shown["question"]["parentId"], json!(messages[1].id()));
+            assert_eq!(shown["answer"]["parentId"], json!(messages[4].id()));
+            assert_eq!(
+                shared.into_conversation(Uuid::from_u128(7)).validate(),
+                Ok(())
+            );
+            assert_eq!(
+                share(&recorded_by_brook[2..]).map(|_| ()),
                 Err(NotShareable::NotRecordedByBrook)
             );
         }

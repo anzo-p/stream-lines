@@ -862,7 +862,7 @@ export interface components {
             answerId: components["schemas"]["Message"]["id"];
         };
         /**
-         * @description A question and its answer, with the questions and answers before them on their branch, copied from a saved conversation of the user who shared them. Brook recorded every one of these messages. Later questions and other branches stay out. Any signed-in user with its ID can read it, until the user who shared it stops sharing it, or 90 days after the last share.
+         * @description A question and its answer, with the questions and answers before them on their branch, copied from a saved conversation of the user who shared them. Brook recorded every one of these messages. Later questions and other branches stay out, and so do failed or empty answers with their questions, as Tug did not read them. Any signed-in user with its ID can read it, until the user who shared it stops sharing it, or 90 days after the last share.
          * @example {
          *       "id": "5e8f3ca2-7b4d-8c16-9d39-e2f0a7b61e55",
          *       "sharedBy": "friend@example.com",
@@ -936,7 +936,7 @@ export interface components {
             sharedByYou: boolean;
             mode: components["schemas"]["Conversation"]["mode"];
             equityResearchModel?: components["schemas"]["model"];
-            /** @description The questions and answers before the question, from the first question on. Left out when the question is a first one. */
+            /** @description The questions and finished answers before the question, from the first question on, each one the parent of the next. Left out when there are none. */
             earlierMessages?: components["schemas"]["Message"][];
             /** @description Its parent is the last of earlierMessages, or null without them. */
             question: components["schemas"]["Message"];
