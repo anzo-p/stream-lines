@@ -5,10 +5,8 @@ use crate::{auth::AuthenticatedUser, config::CONVERSATION_SETTINGS};
 
 use super::{EquityResearchAgent, user_ids::actor_id};
 
-/// The most that one AgentCore call lists or deletes.
-const RECORDS_PER_CALL: usize = 100;
-/// Bounds the work of one request, far above the few preferences that AgentCore keeps of a user.
-const MAX_LISTED_PAGES: usize = 20;
+const MAX_RECORDS_PER_CALL: usize = 100;
+const MAX_PAGES_PER_REQUEST: usize = 20;
 
 pub(crate) enum PreferencesError {
     NotConfigured,
@@ -16,7 +14,6 @@ pub(crate) enum PreferencesError {
 }
 
 impl EquityResearchAgent {
-    /// Deletes all that AgentCore Memory has noted of the user's preferences.
     pub(crate) async fn forget_preferences(
         &self,
         user: &AuthenticatedUser,
@@ -39,13 +36,13 @@ impl EquityResearchAgent {
 
         let mut records = Vec::new();
         let mut next_token = None;
-        for _ in 0..MAX_LISTED_PAGES {
+        for _ in 0..MAX_PAGES_PER_REQUEST {
             let page = self
                 .client
                 .list_memory_records()
                 .memory_id(memory_id)
                 .namespace(&namespace)
-                .max_results(RECORDS_PER_CALL as i32)
+                .max_results(MAX_RECORDS_PER_CALL as i32)
                 .set_next_token(next_token)
                 .send()
                 .await
@@ -63,7 +60,7 @@ impl EquityResearchAgent {
             }
         }
 
-        for batch in records.chunks(RECORDS_PER_CALL) {
+        for batch in records.chunks(MAX_RECORDS_PER_CALL) {
             let deleted = self
                 .client
                 .batch_delete_memory_records()
@@ -76,8 +73,8 @@ impl EquityResearchAgent {
                 return Err(failed("records_not_deleted"));
             }
         }
-        if next_token.is_some() {
-            // The next request goes on where this one stopped.
+        let more_left_for_the_next_request = next_token.is_some();
+        if more_left_for_the_next_request {
             return Err(failed("more_records_than_one_request_deletes"));
         }
         info!(

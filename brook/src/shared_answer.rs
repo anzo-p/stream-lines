@@ -11,7 +11,6 @@ use crate::{
     fingerprints::Fingerprints,
 };
 
-/// What Brook keeps of a shared answer: the same for everyone who reads it.
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct SharedAnswer {
@@ -25,7 +24,6 @@ pub(crate) struct SharedAnswer {
     answer: Message,
 }
 
-/// A shared answer as one user reads it.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SharedAnswerView {
@@ -75,12 +73,11 @@ impl SharedAnswer {
         })
     }
 
-    /// A conversation of the reader's own, under the shared answer's ID.
-    pub(crate) fn into_conversation(self, id: Uuid) -> Conversation {
+    pub(crate) fn into_conversation(self, shared_answer_id: Uuid) -> Conversation {
         let mut branch = self.earlier_messages;
         branch.extend([self.question, self.answer]);
         Conversation::copied(
-            id,
+            shared_answer_id,
             self.mode,
             self.equity_research_model,
             self.shared_by,
@@ -89,7 +86,6 @@ impl SharedAnswer {
     }
 }
 
-/// The same for the same answer of the same user, so that sharing it again gives the same link.
 pub(crate) fn shared_answer_id(
     user: &AuthenticatedUser,
     conversation_id: Uuid,

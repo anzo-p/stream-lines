@@ -85,7 +85,6 @@ pub(crate) mod tests {
 
     use super::*;
 
-    /// Cognito with these users, by their subject and email, all verified unless told otherwise.
     #[derive(Clone)]
     pub(crate) struct CognitoFixture {
         emails: HashMap<String, String>,

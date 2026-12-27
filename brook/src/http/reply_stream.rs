@@ -26,7 +26,7 @@ pub(super) enum ReplyStream {
 
 impl ReplyStream {
     pub(super) fn respond(self, recorder: Option<AnswerRecorder>) -> Response {
-        let mut response = server_sent(self.run(recorder));
+        let mut response = server_sent(self.read_in_background(recorder));
         response
             .headers_mut()
             .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -40,9 +40,7 @@ impl ReplyStream {
         })
     }
 
-    /// Reads the reply in a task of its own, so that a recorder gets all of it even when the
-    /// caller leaves. Ends with done or an error.
-    fn run(mut self, mut recorder: Option<AnswerRecorder>) -> Events {
+    fn read_in_background(mut self, mut recorder: Option<AnswerRecorder>) -> Events {
         let (sender, events) = mpsc::unbounded_channel();
         tokio::spawn(async move {
             loop {

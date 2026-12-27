@@ -50,7 +50,7 @@ async fn list(
     Extension(user): User,
 ) -> Result<Json<Conversations>, HttpError> {
     let conversations = configured(store)?
-        .list(&user)
+        .list_newest_first(&user)
         .await
         .map_err(AppError::from)?;
     Ok(Json(Conversations { conversations }))
@@ -102,11 +102,11 @@ async fn save(
         if saved.version != conversation.version {
             return Err(AppError::ConversationOutdated.into());
         }
-        let kept = fingerprints.put_back_recorded(&saved, &mut conversation);
+        let still_recorded = fingerprints.put_back_recorded(&saved, &mut conversation);
         conversation
             .validate()
             .map_err(AppError::InvalidConversation)?;
-        kept
+        still_recorded
     };
     let version = store
         .save(&user, conversation, &fingerprints)
@@ -246,7 +246,7 @@ mod tests {
     async fn keeps_what_brook_recorded_as_brook_recorded_it() {
         let table = DynamoDbFixture::default();
         let brook = Brook::with(Some(table.store()));
-        table.record("test-subject", with_version(0)).await;
+        table.record_all("test-subject", with_version(0)).await;
         let mut changed = with_version(1);
         changed["messages"][3]["text"] = json!("Apple's shares rose 40% in November 2026.");
         changed["messages"][3]["answeredAt"] = json!("2026-12-20T12:30:00.123Z");

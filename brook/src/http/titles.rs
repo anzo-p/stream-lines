@@ -61,11 +61,12 @@ mod tests {
 
     const TITLES: &str = "/v1/titles";
 
-    /// Brook with a language model that replies as `reply` does to each Converse request.
-    fn brook_with_model(reply: impl Fn(&Value) -> (u16, Value) + Send + Sync + 'static) -> Brook {
+    fn brook_with_model(
+        reply_to_converse: impl Fn(&Value) -> (u16, Value) + Send + Sync + 'static,
+    ) -> Brook {
         let aws = aws_answered_by(move |operation, request| {
             assert_eq!(operation, "converse");
-            reply(request)
+            reply_to_converse(request)
         });
         let client = aws_sdk_bedrockruntime::Client::new(&aws);
         Brook::titling(LanguageModel::new(client, "fixture-model".into()))

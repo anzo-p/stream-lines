@@ -4,9 +4,10 @@ use crate::{
     conversation::{Role, Turn},
 };
 
-/// Checks a question, the last of the messages, and the turns before it against the limits of
-/// its mode.
-pub(super) fn check_turns(messages: &[Turn], limits: &TurnLimits) -> Result<(), AppError> {
+pub(super) fn check_turns_and_question(
+    messages: &[Turn],
+    limits: &TurnLimits,
+) -> Result<(), AppError> {
     let turns_alternate_from_user = messages.iter().enumerate().all(|(index, message)| {
         matches!(
             (index % 2, &message.role),

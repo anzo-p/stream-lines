@@ -15,11 +15,10 @@ pub(crate) mod tests {
     };
     use serde_json::Value;
 
-    /// AWS as `reply` answers it, with a status and JSON for each operation and its JSON request.
     pub(crate) fn aws_answered_by(
-        reply: impl Fn(&str, &Value) -> (u16, Value) + Send + Sync + 'static,
+        reply_to_operation: impl Fn(&str, &Value) -> (u16, Value) + Send + Sync + 'static,
     ) -> SdkConfig {
-        let connector = SharedHttpConnector::new(JsonFixture(reply));
+        let connector = SharedHttpConnector::new(JsonFixture(reply_to_operation));
         SdkConfig::builder()
             .behavior_version(BehaviorVersion::latest())
             .region(Region::new("eu-north-1"))

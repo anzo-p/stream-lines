@@ -41,7 +41,6 @@ pub struct EquityResearchAgent {
     client: Client,
     runtime: TugRuntime,
     session_key: Arc<hmac::Key>,
-    /// Where AgentCore keeps the users' preferences, for Brook to forget them.
     preferences_memory_id: Option<String>,
 }
 
@@ -90,7 +89,6 @@ impl EquityResearchAgent {
         ))
     }
 
-    /// Wordings of the draft that Tug can answer from its data.
     pub(crate) async fn suggest(
         &self,
         user: &AuthenticatedUser,
@@ -175,7 +173,7 @@ impl EquityResearchAgent {
                     }
                 }
                 "ResourceNotFoundException" => {
-                    self.runtime.forget();
+                    self.runtime.forget_arn();
                     if !fresh_arn_tried {
                         fresh_arn_tried = true;
                         let fresh_arn = self.runtime.arn().await?;

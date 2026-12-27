@@ -15,7 +15,9 @@ use crate::{
     auth::AuthenticatedUser,
     clients::{
         cognito::UserDirectory,
-        dynamodb::{ConversationStore, SavedConversation, SharedAnswerStore, StoreError},
+        dynamodb::{
+            ConversationStore, SavedConversation, SharedAnswerStore, StoreError, StoredSharedAnswer,
+        },
     },
     conversation::Conversation,
     fingerprints::Fingerprints,
@@ -24,7 +26,6 @@ use crate::{
 
 use super::error_response::HttpError;
 
-/// Where a shared answer comes from, where it is kept, and who shares it.
 #[derive(Clone)]
 pub(crate) struct Sharing {
     pub(crate) conversations: ConversationStore,
@@ -99,7 +100,10 @@ async fn read(
 ) -> Result<Json<SharedAnswerView>, HttpError> {
     let sharing = configured(sharing)?;
     let id = valid(id)?;
-    let (sharer, shared) = sharing
+    let StoredSharedAnswer {
+        sharer_subject,
+        shared,
+    } = sharing
         .shared_answers
         .get(id)
         .await
@@ -107,13 +111,11 @@ async fn read(
         .ok_or(AppError::SharedAnswerNotFound)?;
     Ok(Json(SharedAnswerView {
         id,
-        shared_by_you: sharer == user.subject,
+        shared_by_you: sharer_subject == user.subject,
         shared,
     }))
 }
 
-/// Keeps a shared answer as a conversation of the reader's own, under the shared answer's ID. A
-/// reader who kept it before gets that conversation as it is now.
 async fn copy(
     State(sharing): SharingState,
     Extension(user): User,
@@ -122,18 +124,18 @@ async fn copy(
     let sharing = configured(sharing)?;
     let id = valid(id)?;
     let conversation = match sharing.conversations.get(&user, id).await {
-        Err(StoreError::NotFound) => keep(&sharing, &user, id).await?,
+        Err(StoreError::NotFound) => keep_a_copy(&sharing, &user, id).await?,
         kept_before => kept_before.map_err(AppError::from)?,
     };
     Ok(Json(conversation))
 }
 
-async fn keep(
+async fn keep_a_copy(
     sharing: &Sharing,
     user: &AuthenticatedUser,
     id: Uuid,
 ) -> Result<Conversation, AppError> {
-    let (_, shared) = sharing
+    let StoredSharedAnswer { shared, .. } = sharing
         .shared_answers
         .get(id)
         .await?
@@ -219,10 +221,9 @@ pub(super) mod tests {
         }
     }
 
-    /// Brook, sharing from a table that has the sharer's conversation as Brook recorded it.
     async fn brook_with_recorded_conversation() -> (Brook, DynamoDbFixture) {
         let table = DynamoDbFixture::default();
-        table.record(SHARER_SUBJECT, with_version(0)).await;
+        table.record_all(SHARER_SUBJECT, with_version(0)).await;
         (Brook::sharing_with(&table), table)
     }
 
@@ -252,7 +253,7 @@ pub(super) mod tests {
         );
         assert_eq!(brook.share(TOKEN, &answer_id()).await.1["id"], shared["id"]);
 
-        table.record(FRIEND_SUBJECT, with_version(0)).await;
+        table.record_all(FRIEND_SUBJECT, with_version(0)).await;
         let (_, same_answer_of_another) = brook.share(OTHER_USER_TOKEN, &answer_id()).await;
         assert_eq!(same_answer_of_another["sharedBy"], FRIEND);
         assert_ne!(same_answer_of_another["id"], shared["id"]);
@@ -448,7 +449,7 @@ pub(super) mod tests {
             ..sharing(&table)
         };
         let brook = Brook::serving(Some(table.store()), Some(unverified));
-        table.record(SHARER_SUBJECT, with_version(0)).await;
+        table.record_all(SHARER_SUBJECT, with_version(0)).await;
 
         let (status, reply) = brook.share(TOKEN, &answer_id()).await;
         assert_eq!(
@@ -490,7 +491,7 @@ pub(super) mod tests {
     async fn hides_expired_shared_answers_that_dynamodb_still_has() {
         let table = DynamoDbFixture::default();
         let brook = Brook::sharing_with(&table);
-        table.record(SHARER_SUBJECT, with_version(0)).await;
+        table.record_all(SHARER_SUBJECT, with_version(0)).await;
         let (_, shared) = brook.share(TOKEN, &answer_id()).await;
         table.set_everywhere("expiresAt", json!({"N": "1"}));
 

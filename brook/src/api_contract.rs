@@ -39,8 +39,7 @@ pub(crate) fn example(name: &str) -> Value {
     schema(name)["examples"][0].take()
 }
 
-/// What the conversations API says about one method at a path, such as `PUT /v1/conversations/<id>`.
-pub(crate) fn operation(method: &str, path: &str) -> Value {
+pub(crate) fn conversations_api_operation(method: &str, path: &str) -> Value {
     let mut api = conversations_api();
     let template = api["paths"]
         .as_object()
@@ -65,9 +64,8 @@ fn matches(template: &str, path: &str) -> bool {
             .all(|(expected, given)| expected == given || expected.starts_with('{'))
 }
 
-/// Fails if this reply of Brook's, with its body as sent, is not one that the conversations API describes.
-pub(crate) fn check_reply(method: &str, path: &str, status: u16, body: &str) {
-    let responses = operation(method, path)["responses"].take();
+pub(crate) fn assert_reply_fits_api(method: &str, path: &str, status: u16, body: &str) {
+    let responses = conversations_api_operation(method, path)["responses"].take();
     let mut response = responses
         .get(status.to_string())
         .or_else(|| responses.get("default"))
@@ -94,8 +92,7 @@ pub(crate) fn check_reply(method: &str, path: &str, status: u16, body: &str) {
     }
 }
 
-/// Fails if a request that Brook sends Tug is not one that the equity research agent API describes.
-pub(crate) fn check_tug_request(request: &Value) {
+pub(crate) fn assert_tug_request_fits_api(request: &Value) {
     if let Err(error) = fits(
         EQUITY_RESEARCH_AGENT_API,
         "#/paths/~1invocations/post/requestBody/content/application~1json/schema",
@@ -105,7 +102,6 @@ pub(crate) fn check_tug_request(request: &Value) {
     }
 }
 
-/// The example of a shape in the equity research agent API, such as `QuestionSuggestions`.
 pub(crate) fn equity_research_agent_example(name: &str, index: usize) -> Value {
     let example =
         equity_research_agent_api()["components"]["schemas"][name]["examples"][index].take();
@@ -116,7 +112,6 @@ pub(crate) fn equity_research_agent_example(name: &str, index: usize) -> Value {
     example
 }
 
-/// Each event of a body of server-sent events, as `{event, data}`. Keepalives are left out.
 fn server_sent_events(body: &str) -> Vec<Value> {
     body.split("\n\n")
         .filter_map(|block| {
@@ -128,13 +123,12 @@ fn server_sent_events(body: &str) -> Vec<Value> {
                     event["data"] = serde_json::from_str(data).unwrap_or(json!(data));
                 }
             }
-            (event != json!({})).then_some(event)
+            let is_keepalive = event == json!({});
+            (!is_keepalive).then_some(event)
         })
         .collect()
 }
 
-/// Checks a value against a shape that a file of the protocol names, such as
-/// `#/components/schemas/Failure` in the conversations API.
 fn fits(file: &str, shape: &str, value: &Value) -> Result<(), String> {
     let address = match shape.strip_prefix("./") {
         Some(other_file) => format!("{FOLDER}{other_file}"),

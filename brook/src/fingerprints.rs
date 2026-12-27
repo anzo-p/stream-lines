@@ -9,7 +9,6 @@ use uuid::Uuid;
 
 use crate::conversation::{Conversation, Message};
 
-/// A hash of each message that Brook recorded, under the message's ID.
 #[derive(Clone, Default, Deserialize, Serialize)]
 pub(crate) struct Fingerprints(BTreeMap<Uuid, String>);
 
@@ -37,21 +36,19 @@ impl Fingerprints {
         self.0.is_empty()
     }
 
-    /// Puts back each recorded message in place of the client's copy, which can differ: Bridge, for
-    /// one, sets an answer's answeredAt by its own clock. Returns the fingerprints of the messages
-    /// put back. Those that the client left out are gone.
+    /// A client's copy can differ from what Brook recorded: Bridge sets answeredAt by its own clock.
     pub(crate) fn put_back_recorded(&self, saved: &Conversation, sent: &mut Conversation) -> Self {
-        let mut kept = Self::default();
+        let mut put_back = Self::default();
         for message in sent.messages_mut() {
             let recorded = saved
                 .message(message.id())
                 .filter(|recorded| self.recorded(saved.id, recorded));
             if let Some(recorded) = recorded {
                 *message = recorded.clone();
-                kept.add(saved.id, recorded);
+                put_back.add(saved.id, recorded);
             }
         }
-        kept
+        put_back
     }
 }
 
