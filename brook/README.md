@@ -69,15 +69,16 @@ Users' conversations are saved in DynamoDB, when `BROOK_CONVERSATIONS_TABLE` nam
 | `PUT /v1/conversations/<id>` | Saves one. 409 `conversation_outdated` if it has changed since you read it |
 | `DELETE /v1/conversations/<id>` | Deletes one |
 
-With `answerIds` in the body of a question, Brook adds the answer to a saved conversation before it sends `done`, even if the caller has left.
+With `answerIds` in the body of a question, Brook adds the answer to a saved conversation before it sends `done`, even if the caller has left. In equity research, Brook also records the question and the answer, if the turns it sent Tug are the saved answers before them, as Brook recorded them. A save keeps recorded messages as Brook recorded them.
 
-A user can share a finished answer of equity research, with its question and the questions and answers before this one on the same branch, when `BROOK_SHARED_ANSWERS_TABLE` names a second table and `BROOK_USER_POOL_ID` the Cognito user pool, where Brook looks up the sharer's email. It shares only for a user whose email is verified. Any signed-in user with the ID can read it, until the sharer stops sharing it, or 90 days after the last share.
+A user can share a finished answer of equity research, with its question and the questions and answers before this one on the same branch, when `BROOK_SHARED_ANSWERS_TABLE` names a second table and `BROOK_USER_POOL_ID` the Cognito user pool, where Brook looks up the sharer's email. It shares only for a user whose email is verified, and only an answer that Brook recorded, after messages that Brook recorded too. Any signed-in user with the ID can read it, until the sharer stops sharing it, or 90 days after the last share.
 
 | Call | Does |
 |---|---|
 | `POST /v1/shared-answers` | Shares an answer of a saved conversation. The same answer always gets the same ID |
 | `GET /v1/shared-answers/<id>` | Reads one |
 | `DELETE /v1/shared-answers/<id>` | Stops sharing one. Only the user who shared it can |
+| `POST /v1/shared-answers/<id>/copy` | Keeps one as a conversation of the caller's own, under the same ID |
 
 Every call, with what it takes and returns, is in [conversations-api.v1.json](../protocol/conversations/conversations-api.v1.json), in the OpenAPI format. The tests of Brook, Bridge and the CloudFront guard check them against it.
 

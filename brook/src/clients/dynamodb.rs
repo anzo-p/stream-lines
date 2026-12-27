@@ -3,7 +3,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use anyhow::{Context, ensure};
+use anyhow::Context;
 use aws_sdk_dynamodb::{
     Client,
     config::timeout::TimeoutConfig,
@@ -17,12 +17,17 @@ use uuid::Uuid;
 
 use crate::{
     auth::AuthenticatedUser,
+    config::CONVERSATION_SETTINGS,
     conversation::{Conversation, ConversationSummary, KEPT_AFTER_LAST_SAVE},
+    fingerprints::Fingerprints,
     shared_answer::SharedAnswer,
 };
 
 const PATIENCE: Duration = Duration::from_secs(10);
-const CONTENT_FORMAT: &str = "1";
+const CONVERSATION_FORMAT: &str = "1";
+/// Answers shared before Brook checked that it had recorded every message have format 1. Brook
+/// no longer serves them.
+const SHARED_ANSWER_FORMAT: &str = "2";
 
 type Item = HashMap<String, AttributeValue>;
 
@@ -44,7 +49,14 @@ pub(crate) enum StoreError {
     NotFound,
     Outdated,
     NotYours,
+    TooLong,
     Failed,
+}
+
+/// A conversation as saved, with the fingerprints of the messages in it that Brook recorded.
+pub(crate) struct SavedConversation {
+    pub(crate) conversation: Conversation,
+    pub(crate) fingerprints: Fingerprints,
 }
 
 impl ConversationStore {
@@ -75,7 +87,8 @@ impl ConversationStore {
         while let Some(page) = pages.next().await {
             for item in page.map_err(|error| failed("list", &error))?.items() {
                 let expires_at = expiry(item).unwrap_or_default();
-                found.push((expires_at, read::<Conversation>(item)?.into_summary()));
+                let conversation: Conversation = read(item, CONVERSATION_FORMAT)?;
+                found.push((expires_at, conversation.into_summary()));
             }
         }
         found.sort_by_key(|(expires_at, _)| std::cmp::Reverse(*expires_at));
@@ -87,6 +100,14 @@ impl ConversationStore {
         user: &AuthenticatedUser,
         id: Uuid,
     ) -> Result<Conversation, StoreError> {
+        Ok(self.get_with_fingerprints(user, id).await?.conversation)
+    }
+
+    pub(crate) async fn get_with_fingerprints(
+        &self,
+        user: &AuthenticatedUser,
+        id: Uuid,
+    ) -> Result<SavedConversation, StoreError> {
         let found = self
             .client
             .get_item()
@@ -100,7 +121,14 @@ impl ConversationStore {
             .item
             .filter(|item| !has_expired(item))
             .ok_or(StoreError::NotFound)?;
-        read(&item)
+        let fingerprints = match item.get("fingerprints") {
+            Some(fingerprints) => parsed("fingerprints", fingerprints.as_s().ok())?,
+            None => Fingerprints::default(),
+        };
+        Ok(SavedConversation {
+            conversation: read(&item, CONVERSATION_FORMAT)?,
+            fingerprints,
+        })
     }
 
     /// Saves over the version that the caller last got, and returns the new version.
@@ -108,13 +136,27 @@ impl ConversationStore {
         &self,
         user: &AuthenticatedUser,
         mut conversation: Conversation,
+        fingerprints: &Fingerprints,
     ) -> Result<u64, StoreError> {
         let replaced_version = conversation.version;
         conversation.version = replaced_version.saturating_add(1);
+        let content = json(&conversation)?;
+        let fingerprints = if fingerprints.is_empty() {
+            None
+        } else {
+            Some(json(fingerprints)?)
+        };
+        let bytes = content.len() + fingerprints.as_ref().map_or(0, String::len);
+        if bytes > CONVERSATION_SETTINGS.saved_conversation.max_bytes {
+            return Err(StoreError::TooLong);
+        }
         let now = now();
         let mut item = key(user, conversation.id);
-        item.extend(content(&conversation, now)?);
+        item.extend(stored(content, CONVERSATION_FORMAT, now));
         item.insert("version".to_owned(), number(conversation.version));
+        if let Some(fingerprints) = fingerprints {
+            item.insert("fingerprints".to_owned(), AttributeValue::S(fingerprints));
+        }
         let put = self
             .client
             .put_item()
@@ -175,7 +217,7 @@ impl SharedAnswerStore {
         shared: &SharedAnswer,
     ) -> Result<(), StoreError> {
         let mut item = shared_answer_key(id);
-        item.extend(content(shared, now())?);
+        item.extend(stored(json(shared)?, SHARED_ANSWER_FORMAT, now()));
         item.insert("userId".to_owned(), AttributeValue::S(user.subject.clone()));
         let put = self
             .client
@@ -204,7 +246,10 @@ impl SharedAnswerStore {
             .send()
             .await
             .map_err(|error| failed("read a shared answer", &error))?;
-        let Some(item) = found.item.filter(|item| !has_expired(item)) else {
+        let Some(item) = found
+            .item
+            .filter(|item| !has_expired(item) && format(item) == Some(SHARED_ANSWER_FORMAT))
+        else {
             return Ok(None);
         };
         let sharer = item.get("userId").and_then(|user| user.as_s().ok());
@@ -212,7 +257,7 @@ impl SharedAnswerStore {
             error!("a shared answer has no userId");
             return Err(StoreError::Failed);
         };
-        Ok(Some((sharer.clone(), read(&item)?)))
+        Ok(Some((sharer.clone(), read(&item, SHARED_ANSWER_FORMAT)?)))
     }
 
     pub(crate) async fn delete(
@@ -263,23 +308,23 @@ fn shared_answer_key(id: Uuid) -> Item {
     )])
 }
 
-/// The attributes that keep a value as JSON, until KEPT_AFTER_LAST_SAVE from now.
-fn content(value: &impl Serialize, now: u64) -> Result<Item, StoreError> {
-    let json = serde_json::to_string(value).map_err(|error| {
+fn json(value: &impl Serialize) -> Result<String, StoreError> {
+    serde_json::to_string(value).map_err(|error| {
         error!(%error, "could not encode an item");
         StoreError::Failed
-    })?;
-    Ok(HashMap::from([
+    })
+}
+
+/// The attributes that keep content in its format, until KEPT_AFTER_LAST_SAVE from now.
+fn stored(content: String, format: &str, now: u64) -> Item {
+    HashMap::from([
         (
             "expiresAt".to_owned(),
             number(now + KEPT_AFTER_LAST_SAVE.as_secs()),
         ),
-        (
-            "format".to_owned(),
-            AttributeValue::N(CONTENT_FORMAT.to_owned()),
-        ),
-        ("content".to_owned(), AttributeValue::S(json)),
-    ]))
+        ("format".to_owned(), AttributeValue::N(format.to_owned())),
+        ("content".to_owned(), AttributeValue::S(content)),
+    ])
 }
 
 fn number(value: u64) -> AttributeValue {
@@ -302,24 +347,29 @@ fn has_expired(item: &Item) -> bool {
     expiry(item).is_none_or(|expires_at| expires_at <= now())
 }
 
-fn read<T: DeserializeOwned>(item: &Item) -> Result<T, StoreError> {
-    decode(item).map_err(|error| {
-        error!(error = format!("{error:#}"), "could not read a saved item");
-        StoreError::Failed
-    })
+fn format(item: &Item) -> Option<&str> {
+    item.get("format")?.as_n().ok().map(String::as_str)
 }
 
-fn decode<T: DeserializeOwned>(item: &Item) -> anyhow::Result<T> {
-    let format = item.get("format").and_then(|format| format.as_n().ok());
-    ensure!(
-        format.is_some_and(|format| format == CONTENT_FORMAT),
-        "unknown format {format:?}"
-    );
+fn read<T: DeserializeOwned>(item: &Item, expected_format: &str) -> Result<T, StoreError> {
     let content = item
         .get("content")
-        .and_then(|content| content.as_s().ok())
-        .context("no content")?;
-    serde_json::from_str(content).context("the content does not match the protocol")
+        .filter(|_| format(item) == Some(expected_format));
+    parsed("content", content.and_then(|content| content.as_s().ok()))
+}
+
+fn parsed<T: DeserializeOwned>(attribute: &str, json: Option<&String>) -> Result<T, StoreError> {
+    let value = json
+        .context("missing, not text, or in another format")
+        .and_then(|json| serde_json::from_str(json).context("not as the protocol describes"));
+    value.map_err(|error| {
+        error!(
+            attribute,
+            error = format!("{error:#}"),
+            "could not read a saved item"
+        );
+        StoreError::Failed
+    })
 }
 
 fn failed<E: ProvideErrorMetadata>(action: &str, error: &SdkError<E>) -> StoreError {
@@ -338,7 +388,9 @@ pub(crate) mod tests {
 
     use serde_json::{Value, json};
 
-    use crate::clients::tests::aws_answered_by;
+    use crate::{
+        auth::tests::user, clients::tests::aws_answered_by, conversation::tests::with_version,
+    };
 
     use super::*;
 
@@ -364,6 +416,26 @@ pub(crate) mod tests {
         fn aws(&self) -> aws_config::SdkConfig {
             let fixture = self.clone();
             aws_answered_by(move |operation, request| fixture.reply(operation, request))
+        }
+
+        /// Saves a conversation as if Brook had recorded every message in it.
+        pub(crate) async fn record(&self, subject: &str, conversation: Value) {
+            let conversation: Conversation = serde_json::from_value(conversation).unwrap();
+            let fingerprints = Fingerprints::of_every_message(&conversation);
+            self.store()
+                .save(&user(subject), conversation, &fingerprints)
+                .await
+                .unwrap();
+        }
+
+        pub(crate) async fn saved_with_fingerprints(
+            &self,
+            subject: &str,
+            id: &Value,
+        ) -> SavedConversation {
+            let id = id.as_str().unwrap().parse().unwrap();
+            let saved = self.store().get_with_fingerprints(&user(subject), id).await;
+            saved.unwrap()
         }
 
         pub(crate) fn set_everywhere(&self, attribute: &str, value: Value) {
@@ -444,5 +516,36 @@ pub(crate) mod tests {
                 other => panic!("Brook has no permission for {other}"),
             }
         }
+    }
+
+    #[tokio::test]
+    async fn counts_the_fingerprints_toward_the_size_of_a_saved_conversation() {
+        let store = DynamoDbFixture::default().store();
+        let with_answer_of = |bytes: usize| -> Conversation {
+            let mut conversation = with_version(0);
+            conversation["messages"][3]["text"] = json!("x".repeat(bytes));
+            serde_json::from_value(conversation).unwrap()
+        };
+        let fingerprints = Fingerprints::of_every_message(&with_answer_of(0));
+        let saved_bytes = |conversation: &Conversation| {
+            let mut saved = conversation.clone();
+            saved.version += 1;
+            json(&saved).unwrap().len() + json(&fingerprints).unwrap().len()
+        };
+        let max_bytes = CONVERSATION_SETTINGS.saved_conversation.max_bytes;
+        let room = max_bytes - saved_bytes(&with_answer_of(0));
+
+        let too_long = store
+            .save(
+                &user("test-subject"),
+                with_answer_of(room + 1),
+                &fingerprints,
+            )
+            .await;
+        assert!(matches!(too_long, Err(StoreError::TooLong)));
+        let longest = store
+            .save(&user("test-subject"), with_answer_of(room), &fingerprints)
+            .await;
+        assert_eq!(longest.unwrap(), 1);
     }
 }

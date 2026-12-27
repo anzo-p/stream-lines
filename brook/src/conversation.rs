@@ -1,14 +1,24 @@
-use std::{collections::HashMap, time::Duration};
+use std::{collections::HashMap, sync::LazyLock, time::Duration};
 
 use serde::{Deserialize, Serialize};
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+use time::{
+    OffsetDateTime, PrimitiveDateTime,
+    format_description::{self, OwnedFormatItem, well_known::Rfc3339},
+};
 use uuid::Uuid;
 
 use crate::config::{CONVERSATION_SETTINGS, failure_codes};
 
 pub(crate) const KEPT_AFTER_LAST_SAVE: Duration = Duration::from_secs(90 * 24 * 60 * 60);
 
-#[derive(Deserialize, Serialize)]
+static UTC_TIME: LazyLock<OwnedFormatItem> = LazyLock::new(|| {
+    format_description::parse_owned::<2>(
+        "[year]-[month]-[day]T[hour]:[minute]:[second][optional [.[subsecond]]]Z",
+    )
+    .expect("the form of a UTC time is valid")
+});
+
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Conversation {
     pub(crate) id: Uuid,
@@ -57,8 +67,7 @@ pub(crate) enum Role {
     Assistant,
 }
 
-/// A question or an answer, as one of the messages that a model reads.
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Turn {
     pub(crate) role: Role,
@@ -105,7 +114,7 @@ pub(crate) enum AddedAnswer {
     Added,
     AlreadyAnswered,
     NoQuestion,
-    TooLong,
+    IdOfAnotherMessage,
 }
 
 #[derive(Serialize)]
@@ -128,8 +137,10 @@ impl Conversation {
         if self.title.trim().is_empty() {
             return Err("The conversation needs a title");
         }
-        if OffsetDateTime::parse(&self.updated_at, &Rfc3339).is_err() {
-            return Err("updatedAt must be a date and time, such as 2026-12-20T12:30:00Z");
+        if !is_utc_time(&self.updated_at) {
+            return Err(
+                "updatedAt must be a UTC time with seconds from 00 to 59, such as 2026-12-20T12:30:00Z",
+            );
         }
         let mut roles = HashMap::new();
         for message in &self.messages {
@@ -151,9 +162,9 @@ impl Conversation {
             let is_answer = message.role == Role::Assistant;
             match &message.answered_at {
                 Some(time) if is_answer => {
-                    if OffsetDateTime::parse(time, &Rfc3339).is_err() {
+                    if !is_utc_time(time) {
                         return Err(
-                            "answeredAt must be a date and time, such as 2026-12-20T12:30:00Z",
+                            "answeredAt must be a UTC time with seconds from 00 to 59, such as 2026-12-20T12:30:00Z",
                         );
                     }
                 }
@@ -186,14 +197,14 @@ impl Conversation {
         if already_answered {
             return AddedAnswer::AlreadyAnswered;
         }
+        let failed_answer = self.messages.iter().position(|old| old.id == answer.id);
+        if failed_answer.is_some_and(|index| self.messages[index].parent_id != Some(question_id)) {
+            return AddedAnswer::IdOfAnotherMessage;
+        }
         if self.shown_message_id == question_id {
             self.shown_message_id = answer.id;
         }
-        let now = OffsetDateTime::now_utc()
-            .replace_nanosecond(0)
-            .expect("zero nanoseconds are valid")
-            .format(&Rfc3339)
-            .expect("the current time has an RFC 3339 form");
+        let now = utc_time_now();
         self.updated_at = now.clone();
         let message = Message {
             id: answer.id,
@@ -204,15 +215,34 @@ impl Conversation {
             failure: answer.failure,
             answered_at: Some(now),
         };
-        match self.messages.iter_mut().find(|old| old.id == message.id) {
-            Some(failed_answer) => *failed_answer = message,
+        match failed_answer {
+            Some(index) => self.messages[index] = message,
             None => self.messages.push(message),
         }
-        let bytes = serde_json::to_vec(self).map_or(usize::MAX, |json| json.len());
-        if bytes > CONVERSATION_SETTINGS.saved_conversation.max_bytes {
-            return AddedAnswer::TooLong;
-        }
         AddedAnswer::Added
+    }
+
+    pub(crate) fn copied(
+        id: Uuid,
+        mode: Mode,
+        equity_research_model: Option<String>,
+        shared_by: String,
+        branch: Vec<Message>,
+    ) -> Self {
+        let first_question = branch.first().expect("a shared answer has its question");
+        let answer = branch.last().expect("a shared answer has its answer");
+        Self {
+            id,
+            version: 0,
+            title: title_of(&first_question.text),
+            mode,
+            equity_research_model,
+            shared_by: Some(shared_by),
+            updated_at: utc_time_now(),
+            list_position: None,
+            shown_message_id: answer.id,
+            messages: branch,
+        }
     }
 
     pub(crate) fn into_summary(self) -> ConversationSummary {
@@ -235,21 +265,80 @@ impl Conversation {
         self.equity_research_model.as_deref()
     }
 
-    pub(crate) fn branch_to_finished_answer(&self, answer_id: Uuid) -> Option<Vec<Message>> {
+    pub(crate) fn messages(&self) -> &[Message] {
+        &self.messages
+    }
+
+    pub(crate) fn messages_mut(&mut self) -> &mut [Message] {
+        &mut self.messages
+    }
+
+    pub(crate) fn message(&self, id: Uuid) -> Option<&Message> {
+        self.messages.iter().find(|message| message.id == id)
+    }
+
+    /// The messages from the first question down to this one.
+    pub(crate) fn branch_to(&self, message_id: Uuid) -> Option<Vec<&Message>> {
         let by_id: HashMap<Uuid, &Message> = self
             .messages
             .iter()
             .map(|message| (message.id, message))
             .collect();
-        let answer = by_id.get(&answer_id).filter(|answer| {
-            answer.role == Role::Assistant && answer.failure.is_none() && !answer.text.is_empty()
-        })?;
-        let mut branch = vec![(*answer).clone()];
+        let mut branch = vec![*by_id.get(&message_id)?];
         while let Some(parent_id) = branch.last()?.parent_id {
-            branch.push((*by_id.get(&parent_id)?).clone());
+            let parents_loop = branch.len() == self.messages.len();
+            if parents_loop {
+                return None;
+            }
+            branch.push(by_id.get(&parent_id)?);
         }
         branch.reverse();
         Some(branch)
+    }
+
+    pub(crate) fn branch_to_finished_answer(&self, answer_id: Uuid) -> Option<Vec<&Message>> {
+        let branch = self.branch_to(answer_id)?;
+        branch.last()?.is_finished_answer().then_some(branch)
+    }
+}
+
+impl Message {
+    pub(crate) fn id(&self) -> Uuid {
+        self.id
+    }
+
+    pub(crate) fn role(&self) -> Role {
+        self.role
+    }
+
+    pub(crate) fn text(&self) -> &str {
+        &self.text
+    }
+
+    pub(crate) fn is_finished_answer(&self) -> bool {
+        self.role == Role::Assistant && self.failure.is_none() && !self.text.is_empty()
+    }
+}
+
+fn is_utc_time(text: &str) -> bool {
+    let year_has_no_sign = text.starts_with(|c: char| c.is_ascii_digit());
+    year_has_no_sign && PrimitiveDateTime::parse(text, &*UTC_TIME).is_ok()
+}
+
+fn utc_time_now() -> String {
+    OffsetDateTime::now_utc()
+        .replace_nanosecond(0)
+        .expect("zero nanoseconds are valid")
+        .format(&Rfc3339)
+        .expect("the current time has an RFC 3339 form")
+}
+
+fn title_of(question: &str) -> String {
+    let max_words = CONVERSATION_SETTINGS.titles.max_words;
+    let words: Vec<&str> = question.split_whitespace().collect();
+    match words.get(..max_words) {
+        Some(first_words) if words.len() > max_words => format!("{}…", first_words.join(" ")),
+        _ => words.join(" "),
     }
 }
 
@@ -440,10 +529,79 @@ pub(crate) mod tests {
             other.add_answer(answer_ids.conversation_id, answer.clone()),
             AddedAnswer::NoQuestion
         );
-        answer.text = "x".repeat(CONVERSATION_SETTINGS.saved_conversation.max_bytes);
+        let first_question_id = other.messages[0].id;
+        let mut taken_id = Answer::new(first_question_id);
+        taken_id.text = answer.text;
         assert_eq!(
-            other.add_answer(answer_ids.question_id, answer),
-            AddedAnswer::TooLong
+            other.add_answer(answer_ids.question_id, taken_id),
+            AddedAnswer::IdOfAnotherMessage
         );
+        assert!(other.messages[0].role == Role::User);
+    }
+
+    #[test]
+    fn takes_times_only_in_utc_with_seconds_from_00_to_59() {
+        let pointers = ["/updatedAt", "/messages/3/answeredAt"];
+        let at = |pointer: &str, time: &str| {
+            let mut conversation = example();
+            *conversation.pointer_mut(pointer).unwrap() = json!(time);
+            check(conversation)
+        };
+        for time in [
+            "2026-12-20T12:30:00Z",
+            "2026-12-27T14:29:07.123Z",
+            "2026-12-31T23:59:59.999999999Z",
+        ] {
+            for pointer in pointers {
+                assert_eq!(at(pointer, time), Ok(()), "{pointer} {time}");
+            }
+        }
+        for time in [
+            "2026-12-31T23:59:60Z",
+            "2026-12-31T23:59:60.5Z",
+            "2026-12-20T12:30:00+00:00",
+            "2026-12-20T14:30:00+02:00",
+            "2026-12-20T12:30:00z",
+            "2026-12-20 12:30:00Z",
+            "2026-12-20T12:30Z",
+            "2026-12-20T12:30:00.Z",
+            "2026-02-30T12:30:00Z",
+            "+2026-12-20T12:30:00Z",
+            "-2026-12-20T12:30:00Z",
+            "2026-12-20T12:30:00Z ",
+        ] {
+            for pointer in pointers {
+                assert!(at(pointer, time).is_err(), "{pointer} {time}");
+            }
+        }
+    }
+
+    #[test]
+    fn titles_a_copy_with_the_first_words_of_its_first_question() {
+        let messages: Vec<Message> = serde_json::from_value(example()["messages"].clone()).unwrap();
+        let max_words = CONVERSATION_SETTINGS.titles.max_words;
+        let many_words: Vec<String> = (1..=max_words + 1).map(|n| format!("w{n}")).collect();
+        let long_question = many_words.join(" ");
+        let long_title = format!("{}…", many_words[..max_words].join(" "));
+        for (question, title) in [
+            (
+                "How did Apple do in November?",
+                "How did Apple do in November?",
+            ),
+            ("  How did\n Apple do? ", "How did Apple do?"),
+            (long_question.as_str(), long_title.as_str()),
+        ] {
+            let mut branch = messages[2..].to_vec();
+            branch[0].text = question.to_owned();
+            let copy = Conversation::copied(
+                Uuid::from_u128(1),
+                Mode::EquityResearch,
+                None,
+                "sharer@example.com".into(),
+                branch,
+            );
+            assert_eq!(copy.title, title);
+            assert_eq!(copy.validate(), Ok(()));
+        }
     }
 }

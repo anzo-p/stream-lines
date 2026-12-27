@@ -13,9 +13,10 @@ use uuid::Uuid;
 use crate::{
     app_error::AppError,
     auth::AuthenticatedUser,
-    clients::dynamodb::ConversationStore,
+    clients::dynamodb::{ConversationStore, SavedConversation},
     config::CONVERSATION_SETTINGS,
     conversation::{Conversation, ConversationSummary},
+    fingerprints::Fingerprints,
 };
 
 use super::error_response::HttpError;
@@ -75,7 +76,7 @@ async fn save(
 ) -> Result<Json<Saved>, HttpError> {
     let store = configured(store)?;
     let id = valid(id)?;
-    let Json(conversation) = payload.map_err(|rejection| {
+    let Json(mut conversation) = payload.map_err(|rejection| {
         if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE {
             AppError::ConversationTooLong(CONVERSATION_SETTINGS.saved_conversation.max_bytes).into()
         } else {
@@ -88,8 +89,27 @@ async fn save(
     conversation
         .validate()
         .map_err(AppError::InvalidConversation)?;
+    let fingerprints = if conversation.version == 0 {
+        Fingerprints::default()
+    } else {
+        let SavedConversation {
+            conversation: saved,
+            fingerprints,
+        } = store
+            .get_with_fingerprints(&user, id)
+            .await
+            .map_err(AppError::from)?;
+        if saved.version != conversation.version {
+            return Err(AppError::ConversationOutdated.into());
+        }
+        let kept = fingerprints.put_back_recorded(&saved, &mut conversation);
+        conversation
+            .validate()
+            .map_err(AppError::InvalidConversation)?;
+        kept
+    };
     let version = store
-        .save(&user, conversation)
+        .save(&user, conversation, &fingerprints)
         .await
         .map_err(AppError::from)?;
     Ok(Json(Saved { version }))
@@ -220,6 +240,36 @@ mod tests {
         assert_eq!(brook.get(TOKEN, LIST).await.1, json!({"conversations": []}));
         assert_eq!(brook.put(TOKEN, &with_version(1)).await.0, 404);
         assert_eq!(brook.put(TOKEN, &with_version(0)).await.0, 200);
+    }
+
+    #[tokio::test]
+    async fn keeps_what_brook_recorded_as_brook_recorded_it() {
+        let table = DynamoDbFixture::default();
+        let brook = Brook::with(Some(table.store()));
+        table.record("test-subject", with_version(0)).await;
+        let mut changed = with_version(1);
+        changed["messages"][3]["text"] = json!("Apple's shares rose 40% in November 2026.");
+        changed["messages"][3]["answeredAt"] = json!("2026-12-20T12:30:00.123Z");
+        changed["title"] = json!("Apple in November");
+
+        assert_eq!(
+            brook.put(TOKEN, &changed).await,
+            (200, json!({"version": 2}))
+        );
+
+        let (_, saved) = brook.get(TOKEN, &address(&example())).await;
+        assert_eq!(saved["messages"], example()["messages"]);
+        assert_eq!(saved["title"], "Apple in November");
+        let saved = table
+            .saved_with_fingerprints("test-subject", &example()["id"])
+            .await;
+        let id = saved.conversation.id;
+        let messages = saved.conversation.messages();
+        assert!(
+            messages
+                .iter()
+                .all(|message| saved.fingerprints.recorded(id, message))
+        );
     }
 
     #[tokio::test]

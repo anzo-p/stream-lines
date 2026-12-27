@@ -8,7 +8,8 @@ use crate::{
         dynamodb::StoreError,
         tug::{PreferencesError, TugError},
     },
-    config::failure_codes,
+    config::{CONVERSATION_SETTINGS, failure_codes},
+    shared_answer::NotShareable,
 };
 
 #[derive(Clone)]
@@ -26,6 +27,7 @@ pub(crate) enum AppError {
     ConversationOutdated,
     ConversationsNotConfigured,
     NotShareable,
+    NotRecorded,
     EmailNotVerified,
     SharedAnswerNotFound,
     NotSharedByYou,
@@ -92,6 +94,10 @@ impl AppError {
             Self::NotShareable => (
                 "not_shareable",
                 "Only a finished answer of equity research can be shared",
+            ),
+            Self::NotRecorded => (
+                "not_recorded",
+                "Only an answer recorded as the agent gave it can be shared, after questions and answers recorded the same way",
             ),
             Self::EmailNotVerified => (
                 "email_not_verified",
@@ -220,7 +226,19 @@ impl From<StoreError> for AppError {
             StoreError::NotFound => Self::ConversationNotFound,
             StoreError::Outdated => Self::ConversationOutdated,
             StoreError::NotYours => Self::NotSharedByYou,
+            StoreError::TooLong => {
+                Self::ConversationTooLong(CONVERSATION_SETTINGS.saved_conversation.max_bytes)
+            }
             StoreError::Failed => Self::UpstreamError("Could not reach the saved conversations"),
+        }
+    }
+}
+
+impl From<NotShareable> for AppError {
+    fn from(refusal: NotShareable) -> Self {
+        match refusal {
+            NotShareable::NotAFinishedAnswerOfEquityResearch => Self::NotShareable,
+            NotShareable::NotRecordedByBrook => Self::NotRecorded,
         }
     }
 }

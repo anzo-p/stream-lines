@@ -51,6 +51,7 @@ function matches(statement, request) {
     const value = TextTransformations.reduce(transformed, valueOf(FieldToMatch, request));
     if (PositionalConstraint === 'EXACTLY') return value === SearchString;
     if (PositionalConstraint === 'STARTS_WITH') return value.startsWith(SearchString);
+    if (PositionalConstraint === 'ENDS_WITH') return value.endsWith(SearchString);
     throw new Error(`The test cannot match ${PositionalConstraint}`);
   }
   throw new Error(`The test cannot read ${Object.keys(statement)}`);

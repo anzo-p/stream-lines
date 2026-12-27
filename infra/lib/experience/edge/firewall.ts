@@ -4,6 +4,7 @@ import { Construct } from 'constructs';
 const conversationsRoute = '/v1/conversations';
 const preferencesRoute = '/v1/equity-research/preferences';
 const sharedAnswersRoute = '/v1/shared-answers';
+const copyOfSharedAnswerEnding = '/copy';
 export const brookPublicRoutes = [
   '/v1/language-model',
   '/v1/equity-research',
@@ -23,7 +24,7 @@ const visibility = (metricName: string): wafv2.CfnWebACL.VisibilityConfigPropert
 
 const matches = (
   fieldToMatch: wafv2.CfnWebACL.FieldToMatchProperty,
-  positionalConstraint: 'EXACTLY' | 'STARTS_WITH',
+  positionalConstraint: 'EXACTLY' | 'STARTS_WITH' | 'ENDS_WITH',
   searchString: string,
   transformation: 'NONE' | 'LOWERCASE' = 'NONE'
 ): wafv2.CfnWebACL.StatementProperty => ({
@@ -58,14 +59,35 @@ const listOfConversations: wafv2.CfnWebACL.StatementProperty = {
   andStatement: { statements: [isMethod('GET'), matches({ uriPath: {} }, 'EXACTLY', conversationsRoute)] }
 };
 
-const useOfOne = (route: string, methods: string[]): wafv2.CfnWebACL.StatementProperty => ({
+const useOfOne = (
+  route: string,
+  methods: string[],
+  ...alsoTrue: wafv2.CfnWebACL.StatementProperty[]
+): wafv2.CfnWebACL.StatementProperty => ({
   andStatement: {
     statements: [
       { orStatement: { statements: methods.map(isMethod) } },
-      matches({ uriPath: {} }, 'STARTS_WITH', `${route}/`)
+      matches({ uriPath: {} }, 'STARTS_WITH', `${route}/`),
+      ...alsoTrue
     ]
   }
 });
+
+const toCopyOfSharedAnswer = matches({ uriPath: {} }, 'ENDS_WITH', copyOfSharedAnswerEnding);
+
+const useOfOneSharedAnswer = useOfOne(sharedAnswersRoute, ['GET', 'DELETE'], {
+  notStatement: { statement: toCopyOfSharedAnswer }
+});
+
+const copyOfOneSharedAnswer: wafv2.CfnWebACL.StatementProperty = {
+  andStatement: {
+    statements: [
+      isMethod('POST'),
+      matches({ uriPath: {} }, 'STARTS_WITH', `${sharedAnswersRoute}/`),
+      toCopyOfSharedAnswer
+    ]
+  }
+};
 
 const readsOfBridge = (bridgeDomainName: string): wafv2.CfnWebACL.StatementProperty => ({
   andStatement: {
@@ -134,7 +156,8 @@ export class Firewall extends Construct {
                     listOfConversations,
                     useOfOne(conversationsRoute, ['GET', 'PUT', 'DELETE']),
                     postTo(sharedAnswersRoute),
-                    useOfOne(sharedAnswersRoute, ['GET', 'DELETE']),
+                    useOfOneSharedAnswer,
+                    copyOfOneSharedAnswer,
                     readsOfBridge(bridgeDomainName)
                   ]
                 }

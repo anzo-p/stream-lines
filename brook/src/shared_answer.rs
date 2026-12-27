@@ -8,6 +8,7 @@ use uuid::Uuid;
 use crate::{
     auth::AuthenticatedUser,
     conversation::{Conversation, Message, Mode},
+    fingerprints::Fingerprints,
 };
 
 /// What Brook keeps of a shared answer: the same for everyone who reads it.
@@ -18,7 +19,6 @@ pub(crate) struct SharedAnswer {
     mode: Mode,
     #[serde(skip_serializing_if = "Option::is_none")]
     equity_research_model: Option<String>,
-    // Answers shared before Brook kept the earlier messages have none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     earlier_messages: Vec<Message>,
     question: Message,
@@ -35,20 +35,32 @@ pub(crate) struct SharedAnswerView {
     pub(crate) shared: SharedAnswer,
 }
 
+#[derive(Debug, PartialEq)]
+pub(crate) enum NotShareable {
+    NotAFinishedAnswerOfEquityResearch,
+    NotRecordedByBrook,
+}
+
 impl SharedAnswer {
-    /// None unless the answer is a finished one of equity research.
-    pub(crate) fn from_conversation(
+    pub(crate) fn from_recorded(
         conversation: &Conversation,
+        fingerprints: &Fingerprints,
         answer_id: Uuid,
         shared_by: String,
-    ) -> Option<Self> {
-        if conversation.mode() != Mode::EquityResearch {
-            return None;
+    ) -> Result<Self, NotShareable> {
+        let branch = conversation
+            .branch_to_finished_answer(answer_id)
+            .filter(|_| conversation.mode() == Mode::EquityResearch)
+            .ok_or(NotShareable::NotAFinishedAnswerOfEquityResearch)?;
+        let recorded = |message: &&Message| fingerprints.recorded(conversation.id, message);
+        if !branch.iter().all(recorded) {
+            return Err(NotShareable::NotRecordedByBrook);
         }
-        let mut branch = conversation.branch_to_finished_answer(answer_id)?;
-        let answer = branch.pop()?;
-        let question = branch.pop()?;
-        Some(Self {
+        let mut branch: Vec<Message> = branch.into_iter().cloned().collect();
+        let (Some(answer), Some(question)) = (branch.pop(), branch.pop()) else {
+            return Err(NotShareable::NotAFinishedAnswerOfEquityResearch);
+        };
+        Ok(Self {
             shared_by,
             mode: conversation.mode(),
             equity_research_model: conversation.equity_research_model().map(str::to_owned),
@@ -56,6 +68,19 @@ impl SharedAnswer {
             question,
             answer,
         })
+    }
+
+    /// A conversation of the reader's own, under the shared answer's ID.
+    pub(crate) fn into_conversation(self, id: Uuid) -> Conversation {
+        let mut branch = self.earlier_messages;
+        branch.extend([self.question, self.answer]);
+        Conversation::copied(
+            id,
+            self.mode,
+            self.equity_research_model,
+            self.shared_by,
+            branch,
+        )
     }
 }
 
@@ -80,15 +105,22 @@ mod tests {
 
     use super::*;
 
+    fn id(message: &Value) -> Uuid {
+        message["id"].as_str().unwrap().parse().unwrap()
+    }
+
     #[test]
     fn copies_what_the_protocols_example_shows() {
         let wanted = api_contract::example("AnswerToShare");
         let shown = api_contract::example("SharedAnswer");
         let conversation: Conversation = serde_json::from_value(example()).unwrap();
+        let fingerprints = Fingerprints::of_every_message(&conversation);
         let answer_id = wanted["answerId"].as_str().unwrap().parse().unwrap();
         let shared_by = shown["sharedBy"].as_str().unwrap().to_owned();
 
-        let shared = SharedAnswer::from_conversation(&conversation, answer_id, shared_by).unwrap();
+        let shared =
+            SharedAnswer::from_recorded(&conversation, &fingerprints, answer_id, shared_by)
+                .unwrap();
         let view = SharedAnswerView {
             id: shown["id"].as_str().unwrap().parse().unwrap(),
             shared_by_you: false,
@@ -122,10 +154,13 @@ mod tests {
         conversation["messages"] = json!(messages);
         let conversation: Conversation = serde_json::from_value(conversation).unwrap();
         assert_eq!(conversation.validate(), Ok(()));
-        let answer_id = shown["answer"]["id"].as_str().unwrap().parse().unwrap();
+        let fingerprints = Fingerprints::of_every_message(&conversation);
+        let answer_id = id(&shown["answer"]);
         let shared_by = shown["sharedBy"].as_str().unwrap().to_owned();
 
-        let shared = SharedAnswer::from_conversation(&conversation, answer_id, shared_by).unwrap();
+        let shared =
+            SharedAnswer::from_recorded(&conversation, &fingerprints, answer_id, shared_by)
+                .unwrap();
         let view = SharedAnswerView {
             id: shown["id"].as_str().unwrap().parse().unwrap(),
             shared_by_you: false,
@@ -135,7 +170,59 @@ mod tests {
     }
 
     #[test]
-    fn reads_an_answer_shared_before_brook_kept_the_earlier_messages() {
+    fn shares_only_a_branch_that_brook_recorded() {
+        let conversation: Conversation = serde_json::from_value(example()).unwrap();
+        let messages = conversation.messages();
+        let share = |recorded: &[Message]| {
+            let mut fingerprints = Fingerprints::default();
+            for message in recorded {
+                fingerprints.add(conversation.id, message);
+            }
+            let shared_by = "sharer@example.com".to_owned();
+            SharedAnswer::from_recorded(&conversation, &fingerprints, messages[3].id(), shared_by)
+                .map(|_| ())
+        };
+
+        assert_eq!(share(&messages[2..]), Ok(()));
+        for unrecorded_branch in [&messages[3..], &messages[..2], &[]] {
+            assert_eq!(
+                share(unrecorded_branch),
+                Err(NotShareable::NotRecordedByBrook)
+            );
+        }
+    }
+
+    #[test]
+    fn becomes_a_conversation_of_the_readers_own() {
+        let conversation: Conversation = serde_json::from_value(example()).unwrap();
+        let fingerprints = Fingerprints::of_every_message(&conversation);
+        let messages = example()["messages"].as_array().unwrap().clone();
+        let shared_by = "sharer@example.com".to_owned();
+        let shared =
+            SharedAnswer::from_recorded(&conversation, &fingerprints, id(&messages[3]), shared_by)
+                .unwrap();
+        let copy_id = Uuid::from_u128(7);
+
+        let copy = shared.into_conversation(copy_id);
+
+        assert_eq!(copy.validate(), Ok(()));
+        let copy = serde_json::to_value(copy).unwrap();
+        let mut expected = example();
+        let fields = expected.as_object_mut().unwrap();
+        fields.remove("listPosition");
+        fields.extend([
+            ("id".into(), json!(copy_id)),
+            ("version".into(), json!(0)),
+            ("title".into(), messages[2]["text"].clone()),
+            ("sharedBy".into(), json!("sharer@example.com")),
+            ("updatedAt".into(), copy["updatedAt"].clone()),
+            ("messages".into(), json!(messages[2..])),
+        ]);
+        assert_eq!(copy, expected);
+    }
+
+    #[test]
+    fn reads_an_answer_to_a_first_question() {
         let mut kept = api_contract::example("SharedAnswer");
         let fields = kept.as_object_mut().unwrap();
         fields.remove("id");

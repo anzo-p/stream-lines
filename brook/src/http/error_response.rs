@@ -37,6 +37,7 @@ impl From<AppError> for HttpError {
             | AppError::QuestionTooLong { .. }
             | AppError::InvalidConversation(_)
             | AppError::NotShareable
+            | AppError::NotRecorded
             | AppError::UnsupportedEquityResearchModel => StatusCode::BAD_REQUEST,
             AppError::ConversationTooLong(_) => StatusCode::PAYLOAD_TOO_LARGE,
             AppError::ConversationNotFound | AppError::SharedAnswerNotFound => {

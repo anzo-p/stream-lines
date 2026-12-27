@@ -25,7 +25,12 @@ import {
 	type SentConversation
 } from './conversations.ts';
 import { deletePreferences } from './preferences.ts';
-import { getSharedAnswer, shareAnswer, stopSharingAnswer } from './shared-answers.ts';
+import {
+	getSharedAnswer,
+	keepSharedAnswer,
+	shareAnswer,
+	stopSharingAnswer
+} from './shared-answers.ts';
 import { streamOf } from '../testing/stream-of.ts';
 
 const schemas = conversationsApi.components.schemas;
@@ -52,6 +57,7 @@ function describedBrook() {
 		'POST /v1/shared-answers': () => Response.json({ ...sharedAnswer, sharedByYou: true }),
 		'GET /v1/shared-answers/{id}': () => Response.json(sharedAnswer),
 		'DELETE /v1/shared-answers/{id}': () => new Response(null, { status: 204 }),
+		'POST /v1/shared-answers/{id}/copy': () => Response.json(conversation),
 		'POST /v1/titles': () => Response.json(schemas.Title.examples[0])
 	};
 	const made: string[] = [];
@@ -109,6 +115,7 @@ describe('Brook API', () => {
 		const [answerToShare] = schemas.AnswerToShare.examples;
 		expect(await shareAnswer(answerToShare, 'token', signal)).toMatchObject({ sharedByYou: true });
 		expect(await getSharedAnswer(sharedAnswer.id, 'token', signal)).toEqual(sharedAnswer);
+		expect(await keepSharedAnswer(sharedAnswer.id, 'token', signal)).toEqual(conversation);
 		await stopSharingAnswer(sharedAnswer.id, 'token', signal);
 
 		expect(made.sort()).toEqual([...describedCalls].sort());

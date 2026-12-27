@@ -6,6 +6,7 @@ mod auth;
 mod clients;
 mod config;
 mod conversation;
+mod fingerprints;
 mod http;
 mod reply_stream;
 mod shared_answer;
