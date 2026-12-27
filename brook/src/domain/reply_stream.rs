@@ -67,7 +67,7 @@ pub(crate) mod tests {
 
     fn schema() -> Value {
         serde_json::from_str(include_str!(
-            "../../protocol/conversations/reply-stream.v1.schema.json"
+            "../../../protocol/conversations/reply-stream.v1.schema.json"
         ))
         .expect("the reply events schema is JSON")
     }

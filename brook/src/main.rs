@@ -1,15 +1,10 @@
-mod answer_recorder;
 #[cfg(test)]
 mod api_contract;
-mod app_error;
 mod auth;
 mod clients;
 mod config;
-mod conversation;
-mod fingerprints;
+mod domain;
 mod http;
-mod reply_stream;
-mod shared_answer;
 
 use std::io::{IsTerminal, stdout};
 
@@ -25,7 +20,7 @@ use crate::{
         bedrock::LanguageModel,
         cognito::UserDirectory,
         dynamodb::{ConversationStore, SharedAnswerStore},
-        tug::EquityResearchAgent,
+        tug::{EquityResearchAgent, TugRuntime},
     },
     config::{CONVERSATION_SETTINGS, Config},
     http::{ConversationAccess, Sharing},
@@ -67,7 +62,7 @@ async fn main() -> Result<()> {
             .build();
         EquityResearchAgent::new(
             aws_sdk_bedrockagentcore::Client::from_conf(agentcore),
-            tug.runtime,
+            TugRuntime::new(tug.runtime_arn, &aws),
             tug.session_key,
             tug.preferences_memory_id,
         )

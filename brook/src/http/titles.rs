@@ -6,11 +6,10 @@ use axum::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    app_error::AppError, auth::AuthenticatedUser, clients::bedrock::LanguageModel,
-    config::CONVERSATION_SETTINGS,
+    auth::AuthenticatedUser, clients::bedrock::LanguageModel, config::CONVERSATION_SETTINGS,
 };
 
-use super::error_response::HttpError;
+use super::errors::{AppError, HttpError};
 
 pub(super) fn router(language_model: LanguageModel) -> Router {
     Router::new()

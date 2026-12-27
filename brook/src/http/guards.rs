@@ -7,9 +7,9 @@ use axum::{
     response::Response,
 };
 
-use crate::{app_error::AppError, auth::Authorizer};
+use crate::auth::Authorizer;
 
-use super::error_response::HttpError;
+use super::errors::{AppError, HttpError};
 
 pub(crate) struct ConversationAccess {
     pub(crate) authorizer: Authorizer,

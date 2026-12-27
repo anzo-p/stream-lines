@@ -39,6 +39,10 @@ pub(crate) fn example(name: &str) -> Value {
     schema(name)["examples"][0].take()
 }
 
+pub(crate) fn turns_test_data() -> Value {
+    schema("EquityResearchQuestion")["properties"]["turns"]["x-test-data"].take()
+}
+
 pub(crate) fn conversations_api_operation(method: &str, path: &str) -> Value {
     let mut api = conversations_api();
     let template = api["paths"]
@@ -174,6 +178,17 @@ fn the_examples_fit_their_shapes_and_unknown_fields_do_not() {
             }
         }
     }
+}
+
+#[test]
+fn the_turns_test_data_fits_its_shapes() {
+    let test_data = turns_test_data();
+    for message in test_data["messages"].as_array().unwrap() {
+        let shape = "#/components/schemas/Message";
+        assert_eq!(fits(CONVERSATIONS_API, shape, message), Ok(()));
+    }
+    let shape = "#/components/schemas/EquityResearchQuestion/properties/turns";
+    assert_eq!(fits(CONVERSATIONS_API, shape, &test_data["turns"]), Ok(()));
 }
 
 #[test]

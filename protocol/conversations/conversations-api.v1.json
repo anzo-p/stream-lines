@@ -704,7 +704,80 @@
         "properties": {
           "prompt": { "$ref": "./equity-research-agent-api.v1.json#/components/schemas/Question/properties/prompt" },
           "model": { "$ref": "./equity-research-agent-api.v1.json#/components/schemas/Question/properties/model" },
-          "turns": { "$ref": "./equity-research-agent-api.v1.json#/components/schemas/Question/properties/turns" },
+          "turns": {
+            "$ref": "./equity-research-agent-api.v1.json#/components/schemas/Question/properties/turns",
+            "description": "The questions and finished answers before the question on its branch, oldest first. A failed or empty answer is left out with its question. The oldest may be left out to stay within the limits. Brook records Tug's answer only when these are the newest finished questions and answers on the saved branch, each one recorded by Brook.",
+            "x-test-data": {
+              "description": "Test data that fits the schemas: the messages before a question, each one a Message, and the turns made from them. Brook's tests and Bridge's tests both check that their own rule makes these turns from these messages.",
+              "messages": [
+                {
+                  "id": "5a1e0f20-1b2c-4d3e-8f40-0a1b2c3d4e01",
+                  "parentId": null,
+                  "role": "user",
+                  "text": "How did Apple do in November?"
+                },
+                {
+                  "id": "5a1e0f20-1b2c-4d3e-8f40-0a1b2c3d4e02",
+                  "parentId": "5a1e0f20-1b2c-4d3e-8f40-0a1b2c3d4e01",
+                  "role": "assistant",
+                  "text": "Apple (AAPL) closed November at $239.58, up 4.12% from $230.10.",
+                  "answeredAt": "2026-12-20T12:30:00Z"
+                },
+                {
+                  "id": "5a1e0f20-1b2c-4d3e-8f40-0a1b2c3d4e03",
+                  "parentId": "5a1e0f20-1b2c-4d3e-8f40-0a1b2c3d4e02",
+                  "role": "user",
+                  "text": "And in October?"
+                },
+                {
+                  "id": "5a1e0f20-1b2c-4d3e-8f40-0a1b2c3d4e04",
+                  "parentId": "5a1e0f20-1b2c-4d3e-8f40-0a1b2c3d4e03",
+                  "role": "assistant",
+                  "text": "",
+                  "failure": { "code": "busy", "message": "Tug is busy" },
+                  "answeredAt": "2026-12-20T12:31:00Z"
+                },
+                {
+                  "id": "5a1e0f20-1b2c-4d3e-8f40-0a1b2c3d4e05",
+                  "parentId": "5a1e0f20-1b2c-4d3e-8f40-0a1b2c3d4e04",
+                  "role": "user",
+                  "text": "How did Microsoft do in November?"
+                },
+                {
+                  "id": "5a1e0f20-1b2c-4d3e-8f40-0a1b2c3d4e06",
+                  "parentId": "5a1e0f20-1b2c-4d3e-8f40-0a1b2c3d4e05",
+                  "role": "assistant",
+                  "text": "",
+                  "answeredAt": "2026-12-20T12:32:00Z"
+                },
+                {
+                  "id": "5a1e0f20-1b2c-4d3e-8f40-0a1b2c3d4e07",
+                  "parentId": "5a1e0f20-1b2c-4d3e-8f40-0a1b2c3d4e06",
+                  "role": "user",
+                  "text": "How did Microsoft do in November?"
+                },
+                {
+                  "id": "5a1e0f20-1b2c-4d3e-8f40-0a1b2c3d4e08",
+                  "parentId": "5a1e0f20-1b2c-4d3e-8f40-0a1b2c3d4e07",
+                  "role": "assistant",
+                  "text": "Microsoft (MSFT) closed November at $422.54, down 1.20% from $427.67.",
+                  "answeredAt": "2026-12-20T12:33:00Z"
+                }
+              ],
+              "turns": [
+                { "role": "user", "content": "How did Apple do in November?" },
+                {
+                  "role": "assistant",
+                  "content": "Apple (AAPL) closed November at $239.58, up 4.12% from $230.10."
+                },
+                { "role": "user", "content": "How did Microsoft do in November?" },
+                {
+                  "role": "assistant",
+                  "content": "Microsoft (MSFT) closed November at $422.54, down 1.20% from $427.67."
+                }
+              ]
+            }
+          },
           "answerIds": { "$ref": "#/components/schemas/AnswerIds" }
         },
         "required": ["prompt"],

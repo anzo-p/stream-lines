@@ -1,6 +1,7 @@
+mod answer_recorder;
 mod conversations;
 mod equity_research;
-mod error_response;
+mod errors;
 mod guards;
 mod language_model;
 mod reply_stream;
@@ -84,7 +85,7 @@ pub(crate) mod tests {
         api_contract::{assert_reply_fits_api, conversations_api},
         auth::tests::{TOKEN, fixed_key},
         clients::dynamodb::tests::DynamoDbFixture,
-        conversation::tests::example,
+        domain::conversation::tests::example,
     };
 
     use super::{guards::tests::language_model, shared_answers::tests::sharing, *};
@@ -108,6 +109,13 @@ pub(crate) mod tests {
             conversations: Option<ConversationStore>,
         ) -> Self {
             Self::of(Some(agent), conversations, None)
+        }
+
+        pub(crate) fn answering_and_sharing(
+            agent: EquityResearchAgent,
+            table: &DynamoDbFixture,
+        ) -> Self {
+            Self::of(Some(agent), Some(table.store()), Some(sharing(table)))
         }
 
         pub(crate) fn titling(language_model: LanguageModel) -> Self {

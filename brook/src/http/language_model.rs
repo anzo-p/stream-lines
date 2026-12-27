@@ -7,16 +7,17 @@ use axum::{
 use serde::Deserialize;
 
 use crate::{
-    answer_recorder::AnswerRecorder,
-    app_error::AppError,
     auth::AuthenticatedUser,
     clients::{bedrock::LanguageModel, dynamodb::ConversationStore},
     config::CONVERSATION_SETTINGS,
-    conversation::{AnswerIds, Turn},
+    domain::conversation::{AnswerIds, Turn},
 };
 
 use super::{
-    error_response::HttpError, reply_stream::ReplyStream, turns::check_turns_and_question,
+    answer_recorder::AnswerRecorder,
+    errors::{AppError, HttpError},
+    reply_stream::ReplyStream,
+    turns::check_turns_and_question,
 };
 
 pub(super) fn router(language_model: LanguageModel, store: Option<ConversationStore>) -> Router {

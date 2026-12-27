@@ -6,7 +6,7 @@ use tracing::{info, warn};
 
 use crate::{
     config::failure_codes,
-    reply_stream::{Failure, ReplyStreamEvent},
+    domain::reply_stream::{Failure, ReplyStreamEvent},
 };
 
 use super::{TugError, log_failure};

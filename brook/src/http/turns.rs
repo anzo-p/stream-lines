@@ -1,8 +1,9 @@
 use crate::{
-    app_error::AppError,
     config::{CONVERSATION_SETTINGS, TurnLimits},
-    conversation::{Role, Turn},
+    domain::conversation::{Role, Turn},
 };
+
+use super::errors::AppError;
 
 pub(super) fn check_turns_and_question(
     messages: &[Turn],

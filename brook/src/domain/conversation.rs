@@ -397,6 +397,20 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn makes_the_turns_of_the_protocols_test_data() {
+        let test_data = api_contract::turns_test_data();
+        let messages: Vec<Message> = serde_json::from_value(test_data["messages"].clone()).unwrap();
+        let branch: Vec<&Message> = messages.iter().collect();
+
+        let turns: Vec<Value> = finished_pairs(&branch)
+            .into_iter()
+            .map(|message| json!({"role": message.role(), "content": message.text()}))
+            .collect();
+
+        assert_eq!(json!(turns), test_data["turns"]);
+    }
+
+    #[test]
     fn keeps_every_field_of_the_protocols_examples() {
         let examples = api_contract::schema("Conversation")["examples"].take();
         for example in examples.as_array().unwrap() {

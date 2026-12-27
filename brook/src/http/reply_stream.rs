@@ -9,15 +9,15 @@ use axum::{
 use tokio::sync::mpsc;
 
 use crate::{
-    answer_recorder::AnswerRecorder,
-    app_error::AppError,
     clients::{bedrock::ConverseStream, tug::TugReplyStream},
     config::CONVERSATION_SETTINGS,
-    conversation::MessageFailure,
-    reply_stream::ReplyStreamEvent,
+    domain::{conversation::MessageFailure, reply_stream::ReplyStreamEvent},
 };
 
-use super::error_response::HttpError;
+use super::{
+    answer_recorder::AnswerRecorder,
+    errors::{AppError, HttpError},
+};
 
 pub(super) enum ReplyStream {
     LanguageModel(ConverseStream),
