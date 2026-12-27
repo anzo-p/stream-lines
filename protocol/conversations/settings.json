@@ -72,7 +72,7 @@
       "ergo": {
         "status": "inUse",
         "modelId": "global.amazon.ergo-1.0",
-        "maxTokens": 16384,
+        "maxTokens": 32768,
         "callsPerMinute": 9,
         "cachePrompt": true
       },
