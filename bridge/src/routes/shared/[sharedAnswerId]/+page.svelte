@@ -118,8 +118,8 @@
 				<Confirmation
 					message="This is a preview of a conversation shared with you. When you later continue the conversation, it becomes your own."
 					failure={keepFailure}
-					cancelCaption="Ignore"
-					confirmCaption="Keep"
+					cancelCaption="Ignore it"
+					confirmCaption="Save it"
 					confirmColor="send"
 					confirming={keeping}
 					oncancel={() => void goto(resolve('/'))}
