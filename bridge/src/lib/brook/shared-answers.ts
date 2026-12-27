@@ -1,5 +1,6 @@
 import type { components } from '../protocol/conversations-api.ts';
 import { request } from './client.ts';
+import type { SentConversation } from './conversations.ts';
 
 type Shapes = components['schemas'];
 
@@ -24,6 +25,15 @@ export async function getSharedAnswer(
 ): Promise<SharedAnswer> {
 	const response = await request('GET', pathOf(id), token, signal);
 	return (await response.json()) as SharedAnswer;
+}
+
+export async function keepSharedAnswer(
+	id: string,
+	token: string,
+	signal: AbortSignal
+): Promise<SentConversation> {
+	const response = await request('POST', `${pathOf(id)}/copy`, token, signal);
+	return (await response.json()) as SentConversation;
 }
 
 export async function stopSharingAnswer(id: string, token: string, signal: AbortSignal) {

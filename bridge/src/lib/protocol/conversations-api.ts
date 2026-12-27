@@ -356,7 +356,10 @@ export interface paths {
                 default: components["responses"]["Refused"];
             };
         };
-        /** Save a conversation */
+        /**
+         * Save a conversation
+         * @description Brook keeps each question and answer that it recorded as it recorded them. The caller's copy of one does not replace it, even if it differs.
+         */
         put: {
             parameters: {
                 query?: never;
@@ -403,7 +406,7 @@ export interface paths {
                         "application/json": components["schemas"]["error"];
                     };
                 };
-                /** @description `conversation_too_long`: over `savedConversation.maxBytes` in settings.json. */
+                /** @description `conversation_too_long`: over `savedConversation.maxBytes` in settings.json, with Brook's record of the messages it recorded, at about 100 bytes a message. */
                 413: {
                     headers: {
                         [name: string]: unknown;
@@ -455,7 +458,7 @@ export interface paths {
         put?: never;
         /**
          * Share an answer
-         * @description Copies a finished answer of equity research, and its question, from one of the caller's saved conversations. Sharing the same answer again gives the same ID, and keeps it shared for another 90 days.
+         * @description Copies a finished answer of equity research, and its question, from one of the caller's saved conversations. Brook must have recorded the answer and every message before it on its branch. Sharing the same answer again gives the same ID, and keeps it shared for another 90 days.
          */
         post: {
             parameters: {
@@ -482,7 +485,7 @@ export interface paths {
                         "application/json": components["schemas"]["SharedAnswer"];
                     };
                 };
-                /** @description `not_shareable`: the answer failed, has not finished, is not in the conversation, or is not of equity research. */
+                /** @description `not_shareable`: the answer failed, has not finished, is not in the conversation, or is not of equity research. `not_recorded`: Brook did not record the answer, or a message before it on its branch. */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -550,7 +553,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
-                /** @description `shared_answer_not_found`: never shared, no longer shared, or expired. */
+                /** @description `shared_answer_not_found`: never shared, no longer shared, expired, or shared before Brook recorded what it shares. */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -599,6 +602,72 @@ export interface paths {
                 default: components["responses"]["Refused"];
             };
         };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/shared-answers/{id}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Keep a shared answer
+         * @description Saves the shared answer, with its question and the messages before them, as a conversation of the caller's own, under the shared answer's ID. Brook records every message in it, so the caller can ask on from it and share its answers. A caller who kept it before gets that conversation as it is now. The call has no body, so its body hash is that of an empty body.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description The SHA-256 of the body, as hex. CloudFront needs it to sign the call, and refuses a call without it. */
+                    "x-amz-content-sha256": components["parameters"]["BodyHash"];
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The caller's conversation. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Conversation"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                /** @description `shared_answer_not_found`: never shared, no longer shared, expired, or shared before Brook recorded what it shares. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["error"];
+                    };
+                };
+                /** @description `conversation_too_long`: over `savedConversation.maxBytes` in settings.json, with Brook's record of the messages it recorded, at about 100 bytes a message. */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["error"];
+                    };
+                };
+                default: components["responses"]["Refused"];
+            };
+        };
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -701,7 +770,10 @@ export interface components {
             equityResearchModel?: components["schemas"]["model"];
             /** @description Who shared the answer that this conversation is a copy of, until the user asks anything in it. */
             sharedBy?: components["schemas"]["SharedAnswer"]["sharedBy"];
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description In UTC, with seconds from 00 to 59.
+             */
             updatedAt: string;
             /** @description Where the conversation sits in its user's list: a higher one comes first. Bridge gives a new conversation one above all others, and another when the user drags it. Without it, the list goes by updatedAt. */
             listPosition?: number;
@@ -728,11 +800,8 @@ export interface components {
             /** @description The status lines shown while the answer was worked on. */
             progress?: string[];
             failure?: components["schemas"]["error"];
-            /**
-             * Format: date-time
-             * @description When the answer ended, whether it finished or failed. Every answer has it, and no question does.
-             */
-            answeredAt?: string;
+            /** @description When the answer ended, whether it finished or failed. Every answer has it, and no question does. */
+            answeredAt?: components["schemas"]["Conversation"]["updatedAt"];
         };
         Failure: components["schemas"]["error"];
         /**
@@ -793,7 +862,7 @@ export interface components {
             answerId: components["schemas"]["Message"]["id"];
         };
         /**
-         * @description A question and its answer, with the questions and answers before them on their branch, copied from a saved conversation of the user who shared them. Later questions and other branches stay out. Any signed-in user with its ID can read it, until the user who shared it stops sharing it, or 90 days after the last share.
+         * @description A question and its answer, with the questions and answers before them on their branch, copied from a saved conversation of the user who shared them. Brook recorded every one of these messages. Later questions and other branches stay out. Any signed-in user with its ID can read it, until the user who shared it stops sharing it, or 90 days after the last share.
          * @example {
          *       "id": "5e8f3ca2-7b4d-8c16-9d39-e2f0a7b61e55",
          *       "sharedBy": "friend@example.com",
@@ -963,7 +1032,7 @@ export interface components {
             questionId: components["schemas"]["AnswerIds"]["questionId"];
         };
         /**
-         * @description Identifies the answer to a question, before there is one. When a question carries these IDs, Brook saves the answer under them once it has all of it, even if Bridge has left. Bridge saves the question itself. Brook adds nothing to a question that already has an answer, or one with the failure `stopped`.
+         * @description Identifies the answer to a question, before there is one. When a question carries these IDs, Brook saves the answer under them once it has all of it, even if Bridge has left. Bridge saves the question itself. Brook adds nothing to a question that already has an answer, or one with the failure `stopped`. In equity research, Brook also records the question and the answer, if the saved question is the prompt and the turns are the newest finished answers before it, with their questions, as Brook recorded them. Only recorded answers can be shared.
          * @example {
          *       "conversationId": "0b9f6a52-7c1e-4d38-8a44-5e2f9d1c7b10",
          *       "questionId": "3c6f1a80-5b2d-4e94-8a17-d0f9e6b5c333",

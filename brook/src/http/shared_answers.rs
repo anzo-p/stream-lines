@@ -15,8 +15,10 @@ use crate::{
     auth::AuthenticatedUser,
     clients::{
         cognito::UserDirectory,
-        dynamodb::{ConversationStore, SharedAnswerStore},
+        dynamodb::{ConversationStore, SavedConversation, SharedAnswerStore, StoreError},
     },
+    conversation::Conversation,
+    fingerprints::Fingerprints,
     shared_answer::{SharedAnswer, SharedAnswerView, shared_answer_id},
 };
 
@@ -34,6 +36,7 @@ pub(super) fn router(sharing: Option<Sharing>) -> Router {
     Router::new()
         .route("/v1/shared-answers", post(share))
         .route("/v1/shared-answers/{id}", get(read).delete(stop))
+        .route("/v1/shared-answers/{id}/copy", post(copy))
         .with_state(sharing)
 }
 
@@ -60,9 +63,12 @@ async fn share(
             "Expected a JSON body with conversationId and answerId",
         )
     })?;
-    let conversation = sharing
+    let SavedConversation {
+        conversation,
+        fingerprints,
+    } = sharing
         .conversations
-        .get(&user, wanted.conversation_id)
+        .get_with_fingerprints(&user, wanted.conversation_id)
         .await
         .map_err(AppError::from)?;
     let shared_by = sharing
@@ -70,8 +76,9 @@ async fn share(
         .verified_email(&user)
         .await
         .map_err(AppError::from)?;
-    let shared = SharedAnswer::from_conversation(&conversation, wanted.answer_id, shared_by)
-        .ok_or(AppError::NotShareable)?;
+    let shared =
+        SharedAnswer::from_recorded(&conversation, &fingerprints, wanted.answer_id, shared_by)
+            .map_err(AppError::from)?;
     let id = shared_answer_id(&user, wanted.conversation_id, wanted.answer_id);
     sharing
         .shared_answers
@@ -103,6 +110,48 @@ async fn read(
         shared_by_you: sharer == user.subject,
         shared,
     }))
+}
+
+/// Keeps a shared answer as a conversation of the reader's own, under the shared answer's ID. A
+/// reader who kept it before gets that conversation as it is now.
+async fn copy(
+    State(sharing): SharingState,
+    Extension(user): User,
+    id: SharedAnswerId,
+) -> Result<Json<Conversation>, HttpError> {
+    let sharing = configured(sharing)?;
+    let id = valid(id)?;
+    let conversation = match sharing.conversations.get(&user, id).await {
+        Err(StoreError::NotFound) => keep(&sharing, &user, id).await?,
+        kept_before => kept_before.map_err(AppError::from)?,
+    };
+    Ok(Json(conversation))
+}
+
+async fn keep(
+    sharing: &Sharing,
+    user: &AuthenticatedUser,
+    id: Uuid,
+) -> Result<Conversation, AppError> {
+    let (_, shared) = sharing
+        .shared_answers
+        .get(id)
+        .await?
+        .ok_or(AppError::SharedAnswerNotFound)?;
+    let mut copy = shared.into_conversation(id);
+    let fingerprints = Fingerprints::of_every_message(&copy);
+    match sharing
+        .conversations
+        .save(user, copy.clone(), &fingerprints)
+        .await
+    {
+        Ok(version) => {
+            copy.version = version;
+            Ok(copy)
+        }
+        Err(StoreError::Outdated) => Ok(sharing.conversations.get(user, id).await?),
+        Err(error) => Err(error.into()),
+    }
 }
 
 async fn stop(
@@ -145,12 +194,12 @@ pub(super) mod tests {
     const SHARE: &str = "/v1/shared-answers";
     const SHARER: &str = "sharer@example.com";
     const FRIEND: &str = "friend@example.com";
+    const SHARER_SUBJECT: &str = "test-subject";
+    const FRIEND_SUBJECT: &str = "another-test-subject";
 
     pub(crate) fn sharing(table: &DynamoDbFixture) -> Sharing {
-        let users = CognitoFixture::with_users([
-            ("test-subject", SHARER),
-            ("another-test-subject", FRIEND),
-        ]);
+        let users =
+            CognitoFixture::with_users([(SHARER_SUBJECT, SHARER), (FRIEND_SUBJECT, FRIEND)]);
         Sharing {
             conversations: table.store(),
             shared_answers: table.shared_answers(),
@@ -170,6 +219,13 @@ pub(super) mod tests {
         }
     }
 
+    /// Brook, sharing from a table that has the sharer's conversation as Brook recorded it.
+    async fn brook_with_recorded_conversation() -> (Brook, DynamoDbFixture) {
+        let table = DynamoDbFixture::default();
+        table.record(SHARER_SUBJECT, with_version(0)).await;
+        (Brook::sharing_with(&table), table)
+    }
+
     fn path_of(shared: &Value) -> String {
         format!("{SHARE}/{}", shared["id"].as_str().unwrap())
     }
@@ -180,8 +236,7 @@ pub(super) mod tests {
 
     #[tokio::test]
     async fn shares_a_finished_answer_that_any_signed_in_user_can_read() {
-        let brook = Brook::sharing_with(&DynamoDbFixture::default());
-        brook.put(TOKEN, &with_version(0)).await;
+        let (brook, table) = brook_with_recorded_conversation().await;
 
         let (status, shared) = brook.share(TOKEN, &answer_id()).await;
         let mut expected = api_contract::example("SharedAnswer");
@@ -197,7 +252,7 @@ pub(super) mod tests {
         );
         assert_eq!(brook.share(TOKEN, &answer_id()).await.1["id"], shared["id"]);
 
-        brook.put(OTHER_USER_TOKEN, &with_version(0)).await;
+        table.record(FRIEND_SUBJECT, with_version(0)).await;
         let (_, same_answer_of_another) = brook.share(OTHER_USER_TOKEN, &answer_id()).await;
         assert_eq!(same_answer_of_another["sharedBy"], FRIEND);
         assert_ne!(same_answer_of_another["id"], shared["id"]);
@@ -205,8 +260,7 @@ pub(super) mod tests {
 
     #[tokio::test]
     async fn refuses_what_is_not_a_finished_answer_of_equity_research() {
-        let brook = Brook::sharing_with(&DynamoDbFixture::default());
-        brook.put(TOKEN, &with_version(0)).await;
+        let (brook, _) = brook_with_recorded_conversation().await;
         let messages = example()["messages"].clone();
         let (failed, question) = (&messages[1]["id"], &messages[0]["id"]);
         let unknown = json!("9f9f9f9f-0000-4000-8000-000000000000");
@@ -235,16 +289,82 @@ pub(super) mod tests {
     }
 
     #[tokio::test]
+    async fn refuses_an_answer_that_brook_did_not_record() {
+        let brook = Brook::sharing_with(&DynamoDbFixture::default());
+        brook.put(TOKEN, &with_version(0)).await;
+
+        let (status, reply) = brook.share(TOKEN, &answer_id()).await;
+        assert_eq!(
+            (status, reply["code"].as_str()),
+            (400, Some("not_recorded"))
+        );
+    }
+
+    #[tokio::test]
+    async fn keeps_a_shared_answer_as_a_conversation_of_the_readers_own() {
+        let (brook, _) = brook_with_recorded_conversation().await;
+        let (_, shared) = brook.share(TOKEN, &answer_id()).await;
+        let copy = format!("{}/copy", path_of(&shared));
+
+        let (status, kept) = brook.call(OTHER_USER_TOKEN, Method::POST, &copy, "").await;
+
+        assert_eq!(status, 200);
+        let messages = example()["messages"].as_array().unwrap()[2..].to_vec();
+        let as_shared = json!({
+            "id": shared["id"],
+            "version": 1,
+            "sharedBy": SHARER,
+            "shownMessageId": answer_id(),
+            "messages": messages,
+        });
+        for (field, value) in as_shared.as_object().unwrap() {
+            assert_eq!(&kept[field], value, "{field}");
+        }
+        let at = format!("/v1/conversations/{}", shared["id"].as_str().unwrap());
+        assert_eq!(brook.get(OTHER_USER_TOKEN, &at).await, (200, kept.clone()));
+        assert_eq!(
+            brook.call(OTHER_USER_TOKEN, Method::POST, &copy, "").await,
+            (200, kept.clone())
+        );
+
+        let wanted = json!({"conversationId": shared["id"], "answerId": answer_id()});
+        let (status, shared_on) = brook.post(OTHER_USER_TOKEN, SHARE, &wanted).await;
+        assert_eq!((status, &shared_on["sharedBy"]), (200, &json!(FRIEND)));
+        assert_eq!(shared_on["answer"], shared["answer"]);
+    }
+
+    #[tokio::test]
+    async fn no_longer_serves_answers_shared_before_brook_recorded_them() {
+        let (brook, table) = brook_with_recorded_conversation().await;
+        let (_, shared) = brook.share(TOKEN, &answer_id()).await;
+        table.set_everywhere("format", json!({"N": "1"}));
+        let never_shared = format!("{SHARE}/9f9f9f9f-0000-4000-8000-000000000000");
+
+        for path in [path_of(&shared), never_shared] {
+            let read = brook.get(OTHER_USER_TOKEN, &path).await;
+            let copy = format!("{path}/copy");
+            let kept = brook.call(OTHER_USER_TOKEN, Method::POST, &copy, "").await;
+            for (status, reply) in [read, kept] {
+                assert_eq!(
+                    (status, reply["code"].as_str()),
+                    (404, Some("shared_answer_not_found")),
+                    "{path}"
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn shares_only_for_a_user_whose_email_is_verified() {
         let table = DynamoDbFixture::default();
-        let users = CognitoFixture::with_users([("test-subject", SHARER)])
-            .with_unverified_email("test-subject");
+        let users = CognitoFixture::with_users([(SHARER_SUBJECT, SHARER)])
+            .with_unverified_email(SHARER_SUBJECT);
         let unverified = Sharing {
             users: users.directory(),
             ..sharing(&table)
         };
         let brook = Brook::serving(Some(table.store()), Some(unverified));
-        brook.put(TOKEN, &with_version(0)).await;
+        table.record(SHARER_SUBJECT, with_version(0)).await;
 
         let (status, reply) = brook.share(TOKEN, &answer_id()).await;
         assert_eq!(
@@ -255,8 +375,7 @@ pub(super) mod tests {
 
     #[tokio::test]
     async fn lets_only_the_user_who_shared_it_stop_sharing_it() {
-        let brook = Brook::sharing_with(&DynamoDbFixture::default());
-        brook.put(TOKEN, &with_version(0)).await;
+        let (brook, _) = brook_with_recorded_conversation().await;
         let (_, shared) = brook.share(TOKEN, &answer_id()).await;
         let path = path_of(&shared);
 
@@ -287,7 +406,7 @@ pub(super) mod tests {
     async fn hides_expired_shared_answers_that_dynamodb_still_has() {
         let table = DynamoDbFixture::default();
         let brook = Brook::sharing_with(&table);
-        brook.put(TOKEN, &with_version(0)).await;
+        table.record(SHARER_SUBJECT, with_version(0)).await;
         let (_, shared) = brook.share(TOKEN, &answer_id()).await;
         table.set_everywhere("expiresAt", json!({"N": "1"}));
 

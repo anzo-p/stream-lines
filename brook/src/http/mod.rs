@@ -246,6 +246,6 @@ pub(crate) mod tests {
                 calls += 1;
             }
         }
-        assert_eq!(calls, 13);
+        assert_eq!(calls, 14);
     }
 }

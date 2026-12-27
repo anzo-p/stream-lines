@@ -135,10 +135,9 @@ export async function request(
 ): Promise<Response> {
 	const headers: Record<string, string> = { accept, authorization: `Bearer ${token}` };
 	const json = body === undefined ? undefined : JSON.stringify(body);
-	if (json !== undefined) {
-		headers['content-type'] = 'application/json';
-		headers['x-amz-content-sha256'] = await sha256Hex(json);
-	}
+	if (json !== undefined) headers['content-type'] = 'application/json';
+	const cloudFrontSignsTheBody = method === 'POST' || method === 'PUT';
+	if (cloudFrontSignsTheBody) headers['x-amz-content-sha256'] = await sha256Hex(json ?? '');
 	const response = await fetch(path, {
 		method,
 		headers,
