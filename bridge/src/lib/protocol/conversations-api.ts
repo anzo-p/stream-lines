@@ -1020,6 +1020,7 @@ export interface components {
         EquityResearchQuestion: {
             prompt: components["schemas"]["prompt"];
             model?: components["schemas"]["model"];
+            /** @description The questions and finished answers before the question on its branch, oldest first. A failed or empty answer is left out with its question. The oldest may be left out to stay within the limits. Brook records Tug's answer only when these are the newest finished questions and answers on the saved branch, each one recorded by Brook. */
             turns?: components["schemas"]["turns"];
             answerIds?: components["schemas"]["AnswerIds"];
         };

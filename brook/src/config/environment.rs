@@ -5,8 +5,6 @@ use aws_config::SdkConfig;
 use aws_lc_rs::{hmac, rand::SystemRandom};
 use axum::http::HeaderName;
 
-use crate::clients::tug::TugRuntime;
-
 const DEFAULT_LISTEN_ADDRESS: &str = "127.0.0.1:8080";
 
 pub(crate) struct Config {
@@ -31,8 +29,13 @@ pub(crate) struct SharingSettings {
     pub(crate) user_pool_id: String,
 }
 
+pub(crate) enum TugRuntimeArn {
+    Fixed(String),
+    InParameter(String),
+}
+
 pub(crate) struct TugSettings {
-    pub(crate) runtime: TugRuntime,
+    pub(crate) runtime_arn: TugRuntimeArn,
     pub(crate) session_key: hmac::Key,
     pub(crate) preferences_memory_id: Option<String>,
 }
@@ -56,9 +59,9 @@ impl Config {
             scope: required_env("BROOK_JWT_SCOPE")?,
             local_public_key: local_jwt_public_key(on_lambda)?,
         };
-        let tug = match tug_runtime(aws)? {
-            Some(runtime) => Some(TugSettings {
-                runtime,
+        let tug = match tug_runtime_arn()? {
+            Some(runtime_arn) => Some(TugSettings {
+                runtime_arn,
                 session_key: tug_session_key(aws, on_lambda).await?,
                 preferences_memory_id: optional_env("BROOK_PREFERENCES_MEMORY_ID")?,
             }),
@@ -111,12 +114,11 @@ fn local_jwt_public_key(on_lambda: bool) -> Result<Option<Vec<u8>>> {
     }
 }
 
-fn tug_runtime(aws: &SdkConfig) -> Result<Option<TugRuntime>> {
-    if let Some(runtime_arn) = optional_env("TUG_RUNTIME_ARN")? {
-        return Ok(Some(TugRuntime::Fixed(runtime_arn.into())));
+fn tug_runtime_arn() -> Result<Option<TugRuntimeArn>> {
+    if let Some(arn) = optional_env("TUG_RUNTIME_ARN")? {
+        return Ok(Some(TugRuntimeArn::Fixed(arn)));
     }
-    Ok(optional_env("TUG_RUNTIME_ARN_PARAMETER")?
-        .map(|name| TugRuntime::from_parameter(aws_sdk_ssm::Client::new(aws), name)))
+    Ok(optional_env("TUG_RUNTIME_ARN_PARAMETER")?.map(TugRuntimeArn::InParameter))
 }
 
 async fn tug_session_key(aws: &SdkConfig, on_lambda: bool) -> Result<hmac::Key> {

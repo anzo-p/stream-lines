@@ -11,7 +11,6 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::{
-    app_error::AppError,
     auth::AuthenticatedUser,
     clients::{
         cognito::UserDirectory,
@@ -19,12 +18,17 @@ use crate::{
             ConversationStore, SavedConversation, SharedAnswerStore, StoreError, StoredSharedAnswer,
         },
     },
-    conversation::Conversation,
-    fingerprints::Fingerprints,
-    shared_answer::{SharedAnswer, SharedAnswerView, shared_answer_id},
+    domain::{
+        conversation::Conversation,
+        fingerprints::Fingerprints,
+        shared_answer::{SharedAnswer, SharedAnswerView, shared_answer_id},
+    },
 };
 
-use super::error_response::HttpError;
+use super::{
+    Services,
+    errors::{AppError, HttpError},
+};
 
 #[derive(Clone)]
 pub(crate) struct Sharing {
@@ -33,12 +37,11 @@ pub(crate) struct Sharing {
     pub(crate) users: UserDirectory,
 }
 
-pub(super) fn router(sharing: Option<Sharing>) -> Router {
+pub(super) fn router() -> Router<Services> {
     Router::new()
         .route("/v1/shared-answers", post(share))
         .route("/v1/shared-answers/{id}", get(read).delete(stop))
         .route("/v1/shared-answers/{id}/copy", post(copy))
-        .with_state(sharing)
 }
 
 #[derive(Deserialize)]
@@ -186,8 +189,11 @@ pub(super) mod tests {
     use crate::{
         api_contract,
         auth::tests::{OTHER_USER_TOKEN, TOKEN},
-        clients::{cognito::tests::CognitoFixture, dynamodb::tests::DynamoDbFixture},
-        conversation::tests::{example, with_version},
+        clients::{
+            cognito::tests::CognitoFixture, dynamodb::tests::DynamoDbFixture,
+            tug::tests::TugFixture,
+        },
+        domain::conversation::tests::{example, with_version},
         http::tests::Brook,
     };
 
@@ -416,6 +422,60 @@ pub(super) mod tests {
         for message in &saved.conversation.messages()[..4] {
             assert!(saved.fingerprints.recorded(id, message));
         }
+    }
+
+    #[tokio::test]
+    async fn shares_on_an_answer_that_tug_gave_in_a_kept_copy() {
+        let (table, tug) = (DynamoDbFixture::default(), TugFixture::default());
+        let brook = Brook::answering_and_sharing(tug.agent(), &table);
+        table.record_all(SHARER_SUBJECT, with_version(0)).await;
+        let (_, shared) = brook.share(TOKEN, &answer_id()).await;
+        let copy = format!("{}/copy", path_of(&shared));
+        let (_, mut kept) = brook.call(OTHER_USER_TOKEN, Method::POST, &copy, "").await;
+        let follow_up = json!({
+            "id": "7b000000-0000-4000-8000-000000000001",
+            "parentId": shared["answer"]["id"],
+            "role": "user",
+            "text": "And in December?",
+        });
+        kept["messages"]
+            .as_array_mut()
+            .unwrap()
+            .push(follow_up.clone());
+        kept["shownMessageId"] = follow_up["id"].clone();
+        assert_eq!(brook.put(OTHER_USER_TOKEN, &kept).await.0, 200);
+        let tugs_answer_id = json!("7b000000-0000-4000-8000-000000000002");
+        let question = json!({
+            "prompt": follow_up["text"],
+            "turns": [
+                {"role": "user", "content": shared["question"]["text"]},
+                {"role": "assistant", "content": shared["answer"]["text"]},
+            ],
+            "answerIds": {
+                "conversationId": shared["id"],
+                "questionId": follow_up["id"],
+                "answerId": tugs_answer_id,
+            },
+        });
+        let (status, _) = brook
+            .call_for_text(
+                OTHER_USER_TOKEN,
+                Method::POST,
+                "/v1/equity-research",
+                question.to_string(),
+            )
+            .await;
+        assert_eq!(status, 200);
+
+        let wanted = json!({"conversationId": shared["id"], "answerId": tugs_answer_id});
+        let (status, shared_on) = brook.post(OTHER_USER_TOKEN, SHARE, &wanted).await;
+
+        assert_eq!((status, &shared_on["sharedBy"]), (200, &json!(FRIEND)));
+        assert_eq!(shared_on["question"]["text"], follow_up["text"]);
+        assert_eq!(
+            shared_on["earlierMessages"],
+            json!([shared["question"], shared["answer"]])
+        );
     }
 
     #[tokio::test]

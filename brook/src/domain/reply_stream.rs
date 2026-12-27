@@ -55,7 +55,8 @@ pub(crate) struct Done {
     pub(crate) conversation_version: Option<u64>,
 }
 
-#[derive(Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Failure {
     pub(crate) code: Cow<'static, str>,
     pub(crate) message: Cow<'static, str>,
@@ -67,7 +68,7 @@ pub(crate) mod tests {
 
     fn schema() -> Value {
         serde_json::from_str(include_str!(
-            "../../protocol/conversations/reply-stream.v1.schema.json"
+            "../../../protocol/conversations/reply-stream.v1.schema.json"
         ))
         .expect("the reply events schema is JSON")
     }

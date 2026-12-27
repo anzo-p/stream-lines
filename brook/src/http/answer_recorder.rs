@@ -10,17 +10,17 @@ use uuid::Uuid;
 use crate::{
     auth::AuthenticatedUser,
     clients::dynamodb::{ConversationStore, SavedConversation, StoreError},
-    conversation::{
-        AddedAnswer, Answer, AnswerIds, Conversation, MessageFailure, Turn, finished_pairs,
+    domain::{
+        conversation::{AddedAnswer, Answer, AnswerIds, Conversation, Turn, finished_pairs},
+        fingerprints::Fingerprints,
+        reply_stream::{Failure, ReplyStreamEvent},
     },
-    fingerprints::Fingerprints,
-    reply_stream::ReplyStreamEvent,
 };
 
 const ATTEMPTS: usize = 5;
 const PAUSE_BETWEEN_ATTEMPTS: Duration = Duration::from_millis(300);
 
-pub(crate) struct AnswerRecorder {
+pub(super) struct AnswerRecorder {
     store: ConversationStore,
     user: AuthenticatedUser,
     answer_ids: AnswerIds,
@@ -28,13 +28,13 @@ pub(crate) struct AnswerRecorder {
     sent_to_tug: Option<SentToTug>,
 }
 
-pub(crate) struct SentToTug {
-    pub(crate) prompt: String,
-    pub(crate) turns: Vec<Turn>,
+pub(super) struct SentToTug {
+    pub(super) prompt: String,
+    pub(super) turns: Vec<Turn>,
 }
 
 impl AnswerRecorder {
-    pub(crate) fn new(
+    pub(super) fn new(
         store: ConversationStore,
         user: AuthenticatedUser,
         answer_ids: AnswerIds,
@@ -49,12 +49,12 @@ impl AnswerRecorder {
         }
     }
 
-    pub(crate) fn fingerprinting(mut self, sent_to_tug: SentToTug) -> Self {
+    pub(super) fn fingerprinting(mut self, sent_to_tug: SentToTug) -> Self {
         self.sent_to_tug = Some(sent_to_tug);
         self
     }
 
-    pub(crate) fn note(&mut self, event: &ReplyStreamEvent) {
+    pub(super) fn note(&mut self, event: &ReplyStreamEvent) {
         match event {
             ReplyStreamEvent::Progress(progress) => {
                 self.answer.progress.push(progress.message.clone())
@@ -64,7 +64,7 @@ impl AnswerRecorder {
         }
     }
 
-    pub(crate) async fn save(&mut self, failure: Option<MessageFailure>) -> Option<u64> {
+    pub(super) async fn save(&mut self, failure: Option<Failure>) -> Option<u64> {
         self.answer.failure = failure;
         for attempt in 1..=ATTEMPTS {
             match self.try_to_save().await {

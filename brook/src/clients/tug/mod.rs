@@ -21,7 +21,7 @@ use uuid::Uuid;
 use crate::{
     auth::AuthenticatedUser,
     config::{CONVERSATION_SETTINGS, failure_codes},
-    conversation::Turn,
+    domain::conversation::Turn,
 };
 
 pub(crate) use self::preferences::PreferencesError;
@@ -67,8 +67,7 @@ impl EquityResearchAgent {
         model: Option<&str>,
         question_id: Option<Uuid>,
     ) -> Result<TugReplyStream, TugError> {
-        let started = Instant::now();
-        let deadline = started + CONVERSATION_SETTINGS.tug_patience();
+        let invocation = Invocation::starting_now(user, CONVERSATION_SETTINGS.tug_patience());
         let actor_id = actor_id(&self.session_key, user);
         let prompt = TugPrompt {
             prompt,
@@ -77,16 +76,10 @@ impl EquityResearchAgent {
             actor_id: &actor_id,
             question_id,
         };
-        let output = timeout_at(deadline, self.invoke_runtime(user, &prompt, EVENT_STREAM))
-            .await
-            .unwrap_or(Err(TugError::Timeout))
-            .inspect_err(|error| log_failure(&user.subject, started, None, error))?;
-        Ok(TugReplyStream::new(
-            output,
-            user.subject.clone(),
-            started,
-            deadline,
-        ))
+        let output = invocation
+            .by_deadline(self.invoke_runtime(user, &prompt, EVENT_STREAM))
+            .await?;
+        Ok(TugReplyStream::new(output, invocation))
     }
 
     pub(crate) async fn suggest(
@@ -94,18 +87,17 @@ impl EquityResearchAgent {
         user: &AuthenticatedUser,
         draft: &str,
     ) -> Result<QuestionSuggestions, TugError> {
-        let started = Instant::now();
-        let deadline = started + CONVERSATION_SETTINGS.question_helper_patience();
-        let suggestions = timeout_at(deadline, async {
-            let output = self.invoke_runtime(user, &TugDraft { draft }, JSON).await?;
-            QuestionSuggestions::read(output.response).await
-        })
-        .await
-        .unwrap_or(Err(TugError::Timeout))
-        .inspect_err(|error| log_failure(&user.subject, started, None, error))?;
+        let invocation =
+            Invocation::starting_now(user, CONVERSATION_SETTINGS.question_helper_patience());
+        let suggestions = invocation
+            .by_deadline(async {
+                let output = self.invoke_runtime(user, &TugDraft { draft }, JSON).await?;
+                QuestionSuggestions::read(output.response).await
+            })
+            .await?;
         info!(
             user = user.subject.as_str(),
-            elapsed_ms = started.elapsed().as_millis(),
+            elapsed_ms = invocation.elapsed_ms(),
             "Tug suggested questions"
         );
         Ok(suggestions)
@@ -116,19 +108,18 @@ impl EquityResearchAgent {
         user: &AuthenticatedUser,
         question_id: Uuid,
     ) -> Result<(), TugError> {
-        let started = Instant::now();
-        let result: TugStopResult = timeout_at(started + STOP_PATIENCE, async {
-            let output = self
-                .invoke_runtime(user, &TugStop { stop: question_id }, JSON)
-                .await?;
-            read_json_reply(output.response, MAX_STOP_REPLY_BYTES).await
-        })
-        .await
-        .unwrap_or(Err(TugError::Timeout))
-        .inspect_err(|error| log_failure(&user.subject, started, None, error))?;
+        let invocation = Invocation::starting_now(user, STOP_PATIENCE);
+        let result: TugStopResult = invocation
+            .by_deadline(async {
+                let output = self
+                    .invoke_runtime(user, &TugStop { stop: question_id }, JSON)
+                    .await?;
+                read_json_reply(output.response, MAX_STOP_REPLY_BYTES).await
+            })
+            .await?;
         info!(
             user = user.subject.as_str(),
-            elapsed_ms = started.elapsed().as_millis(),
+            elapsed_ms = invocation.elapsed_ms(),
             was_in_progress = result.stopped,
             "Tug was told to stop an answer"
         );
@@ -207,14 +198,45 @@ async fn read_json_reply<T: DeserializeOwned>(
     serde_json::from_slice(&reply).map_err(|_| TugError::InvalidReply)
 }
 
-fn log_failure(user: &str, started: Instant, response_headers_ms: Option<u128>, error: &TugError) {
-    warn!(
-        user,
-        elapsed_ms = started.elapsed().as_millis(),
-        response_headers_ms,
-        error_code = error.code(),
-        "Tug invocation failed"
-    );
+struct Invocation {
+    user: String,
+    started: Instant,
+    deadline: Instant,
+}
+
+impl Invocation {
+    fn starting_now(user: &AuthenticatedUser, patience: Duration) -> Self {
+        let started = Instant::now();
+        Self {
+            user: user.subject.clone(),
+            started,
+            deadline: started + patience,
+        }
+    }
+
+    async fn by_deadline<T>(
+        &self,
+        reply: impl Future<Output = Result<T, TugError>>,
+    ) -> Result<T, TugError> {
+        timeout_at(self.deadline, reply)
+            .await
+            .unwrap_or(Err(TugError::Timeout))
+            .inspect_err(|error| self.log_failure(None, error))
+    }
+
+    fn elapsed_ms(&self) -> u128 {
+        self.started.elapsed().as_millis()
+    }
+
+    fn log_failure(&self, response_headers_ms: Option<u128>, error: &TugError) {
+        warn!(
+            user = self.user.as_str(),
+            elapsed_ms = self.elapsed_ms(),
+            response_headers_ms,
+            error_code = error.code(),
+            "Tug invocation failed"
+        );
+    }
 }
 
 pub(crate) enum TugError {
@@ -279,24 +301,281 @@ struct TugStopResult {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::{collections::VecDeque, sync::Mutex};
 
     use aws_sdk_bedrockagentcore::{
-        config::{BehaviorVersion, Credentials, Region},
+        config::{BehaviorVersion, Config, Credentials, Region},
         primitives::SdkBody,
     };
     use aws_smithy_runtime_api::client::{
         http::{HttpConnector, HttpConnectorFuture, SharedHttpConnector, http_client_fn},
         orchestrator::{HttpRequest, HttpResponse},
     };
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     use super::*;
-    use crate::{auth::tests::user, reply_stream::ReplyStreamEvent};
+    use crate::{
+        api_contract::assert_tug_request_fits_api,
+        auth::tests::user,
+        domain::reply_stream::{ReplyStreamEvent, tests::event_example},
+    };
 
     const OLD_ARN: &str = "arn:aws:bedrock-agentcore:eu-north-1:123456789012:runtime/tug-old";
     const NEW_ARN: &str = "arn:aws:bedrock-agentcore:eu-north-1:123456789012:runtime/tug-new";
+    const MEMORY_ID: &str = "equity_research_preferences-a1B2c3D4e5";
+
+    pub(crate) fn example_events() -> Vec<Value> {
+        vec![
+            event_example("progress", &["message"]),
+            event_example("delta", &["text"]),
+            event_example("done", &[]),
+        ]
+    }
+
+    pub(crate) fn server_sent(events: &[Value]) -> String {
+        events
+            .iter()
+            .map(|event| {
+                let name = event["event"].as_str().expect("each event has a name");
+                format!("event: {name}\ndata: {}\n\n", event["data"])
+            })
+            .collect()
+    }
+
+    #[derive(Clone, Debug)]
+    pub(crate) struct TugCall {
+        uri: String,
+        session: Option<String>,
+        body: Value,
+    }
+
+    #[derive(Clone, Debug, Default)]
+    pub(crate) struct TugFixture {
+        calls: Arc<Mutex<Vec<TugCall>>>,
+        starting: bool,
+        json_reply: Option<(u16, Value)>,
+        deletes_fail: bool,
+        endless: bool,
+    }
+
+    impl HttpConnector for TugFixture {
+        fn call(&self, request: HttpRequest) -> HttpConnectorFuture {
+            let uri = request.uri().to_owned();
+            let body: Value =
+                serde_json::from_slice(request.body().bytes().expect("Brook sends JSON")).unwrap();
+            let session = request
+                .headers()
+                .get("x-amzn-bedrock-agentcore-runtime-session-id")
+                .map(str::to_owned);
+            let first = {
+                let mut calls = self.calls.lock().unwrap();
+                calls.push(TugCall {
+                    uri: uri.clone(),
+                    session: session.clone(),
+                    body: body.clone(),
+                });
+                calls.len() == 1
+            };
+            let response = if uri.contains("/runtimes/") {
+                assert!(session.is_some(), "Brook supplies a session ID");
+                assert_tug_request_fits_api(&body);
+                if self.starting && first {
+                    let mut conflict = reply(
+                        409,
+                        "application/json",
+                        r#"{"message":"Session is starting"}"#.into(),
+                    );
+                    conflict
+                        .headers_mut()
+                        .insert("x-amzn-errortype", "RetryableConflictException");
+                    conflict
+                } else if request.headers().get("accept") == Some("application/json") {
+                    let (status, json_reply) =
+                        self.json_reply.clone().expect("Tug has a JSON reply");
+                    let mut response = reply(status, "application/json", json_reply.to_string());
+                    if status != 200 {
+                        response
+                            .headers_mut()
+                            .insert("x-amzn-errortype", "RuntimeClientError");
+                    }
+                    response
+                } else {
+                    assert_eq!(
+                        request.headers().get("accept"),
+                        Some("text/event-stream"),
+                        "Brook asks Tug to stream an answer"
+                    );
+                    reply(200, "text/event-stream; charset=utf-8", answer_to(&body))
+                }
+            } else {
+                assert!(uri.contains(&format!("/memories/{MEMORY_ID}/")), "{uri}");
+                reply(
+                    200,
+                    "application/json",
+                    self.memory_reply(&uri, &body).to_string(),
+                )
+            };
+            HttpConnectorFuture::ready(Ok(response))
+        }
+    }
+
+    impl TugFixture {
+        pub(crate) fn starting_up() -> Self {
+            Self {
+                starting: true,
+                ..Default::default()
+            }
+        }
+
+        pub(crate) fn failing_deletes() -> Self {
+            Self {
+                deletes_fail: true,
+                ..Default::default()
+            }
+        }
+
+        pub(crate) fn listing_endlessly() -> Self {
+            Self {
+                endless: true,
+                ..Default::default()
+            }
+        }
+
+        pub(crate) fn agent(&self) -> EquityResearchAgent {
+            self.agent_keeping_preferences_in(Some(MEMORY_ID.into()))
+        }
+
+        pub(crate) fn agent_without_preferences(&self) -> EquityResearchAgent {
+            self.agent_keeping_preferences_in(None)
+        }
+
+        fn agent_keeping_preferences_in(
+            &self,
+            preferences_memory_id: Option<String>,
+        ) -> EquityResearchAgent {
+            let connector = self.clone();
+            let client = aws_sdk_bedrockagentcore::Client::from_conf(
+                Config::builder()
+                    .behavior_version(BehaviorVersion::latest())
+                    .region(Region::new("eu-north-1"))
+                    .credentials_provider(Credentials::new(
+                        "fixture-key",
+                        "fixture-secret",
+                        None,
+                        None,
+                        "test",
+                    ))
+                    .http_client(http_client_fn(move |_, _| {
+                        SharedHttpConnector::new(connector.clone())
+                    }))
+                    .build(),
+            );
+            EquityResearchAgent::new(
+                client,
+                TugRuntime::Fixed(
+                    "arn:aws:bedrock-agentcore:eu-north-1:123456789012:runtime/tug_test-a1b2c3d4e5"
+                        .into(),
+                ),
+                hmac::Key::new(hmac::HMAC_SHA256, &[1; 32]),
+                preferences_memory_id,
+            )
+        }
+
+        pub(crate) fn replying(status: u16, json_reply: Value) -> Self {
+            Self {
+                json_reply: Some((status, json_reply)),
+                ..Default::default()
+            }
+        }
+
+        pub(crate) fn calls(&self) -> Vec<TugCall> {
+            self.calls.lock().unwrap().clone()
+        }
+
+        pub(crate) fn sent_to(&self, path_end: &str) -> Vec<Value> {
+            let calls = self.calls();
+            let to_path = calls
+                .into_iter()
+                .filter(|call| call.uri.ends_with(path_end));
+            to_path.map(|call| call.body).collect()
+        }
+
+        pub(crate) fn session_of_each_call(&self) -> Vec<String> {
+            self.calls()
+                .into_iter()
+                .filter_map(|call| call.session)
+                .collect()
+        }
+
+        fn memory_reply(&self, uri: &str, sent: &Value) -> Value {
+            if uri.ends_with("/memoryRecords/batchDelete") {
+                let status = if self.deletes_fail {
+                    "FAILED"
+                } else {
+                    "SUCCEEDED"
+                };
+                let records: Vec<Value> = sent["records"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|record| json!({"memoryRecordId": record["memoryRecordId"], "status": status}))
+                    .collect();
+                let (succeeded, failed) = if self.deletes_fail {
+                    (json!([]), json!(records))
+                } else {
+                    (json!(records), json!([]))
+                };
+                return json!({"successfulRecords": succeeded, "failedRecords": failed});
+            }
+            let page = if sent.get("nextToken").is_some() {
+                "2"
+            } else {
+                "1"
+            };
+            let mut reply = json!({"memoryRecordSummaries": [{
+                "memoryRecordId": record_id(page),
+                "content": {"text": "Prefers answers as tables"},
+                "memoryStrategyId": "preferences-a1B2c3D4e5",
+                "namespaces": [sent["namespace"]],
+                "createdAt": 1_766_404_800,
+            }]});
+            if page == "1" || self.endless {
+                reply["nextToken"] = json!("page-2");
+            }
+            reply
+        }
+    }
+
+    fn reply(status: u16, content_type: &'static str, body: String) -> HttpResponse {
+        let mut response = HttpResponse::new(status.try_into().unwrap(), SdkBody::from(body));
+        response.headers_mut().insert("content-type", content_type);
+        response
+    }
+
+    pub(crate) fn record_id(page: &str) -> String {
+        format!("mem-{page}-{}", "a".repeat(34))
+    }
+
+    fn answer_to(question: &Value) -> String {
+        let progress = "event: progress\ndata: {\"message\": \"Asking the model\"}\n\n";
+        let failure = |code: &str| {
+            format!("event: error\ndata: {{\"code\": \"{code}\", \"message\": \"detail\"}}\n\n")
+        };
+        match question["model"].as_str() {
+            Some("with-an-unknown-event") => {
+                let mut events = example_events();
+                events.insert(1, json!({"event": "chart", "data": {"rows": []}}));
+                server_sent(&events)
+            }
+            Some("opus") => progress.to_owned() + &failure("model_unavailable"),
+            Some("stopped") => progress.to_owned() + &failure("stopped"),
+            Some("unknown") => failure("unsupported_model"),
+            Some("broken") => failure("equity_research_failed"),
+            Some("cut-off") => progress.to_owned(),
+            _ => server_sent(&example_events()),
+        }
+    }
 
     #[derive(Clone, Debug)]
     struct ParameterStoreFixture(Arc<Mutex<VecDeque<&'static str>>>);

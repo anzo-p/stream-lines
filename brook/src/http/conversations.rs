@@ -11,24 +11,27 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::{
-    app_error::AppError,
     auth::AuthenticatedUser,
     clients::dynamodb::{ConversationStore, SavedConversation},
     config::CONVERSATION_SETTINGS,
-    conversation::{Conversation, ConversationSummary},
-    fingerprints::Fingerprints,
+    domain::{
+        conversation::{Conversation, ConversationSummary},
+        fingerprints::Fingerprints,
+    },
 };
 
-use super::error_response::HttpError;
+use super::{
+    Services,
+    errors::{AppError, HttpError},
+};
 
-pub(super) fn router(store: Option<ConversationStore>) -> Router {
+pub(super) fn router() -> Router<Services> {
     Router::new()
         .route("/v1/conversations", get(list))
         .route("/v1/conversations/{id}", get(read).put(save).delete(remove))
         .layer(DefaultBodyLimit::max(
             CONVERSATION_SETTINGS.saved_conversation.max_bytes,
         ))
-        .with_state(store)
 }
 
 #[derive(Serialize)]
@@ -144,7 +147,7 @@ mod tests {
     use crate::{
         auth::tests::{OTHER_USER_TOKEN, REFRESHED_TOKEN, TOKEN},
         clients::dynamodb::tests::DynamoDbFixture,
-        conversation::tests::{example, with_version},
+        domain::conversation::tests::{example, with_version},
         http::tests::{Brook, address},
     };
 

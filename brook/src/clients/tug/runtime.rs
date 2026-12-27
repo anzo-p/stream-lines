@@ -3,9 +3,11 @@ use std::{
     time::Duration,
 };
 
+use aws_config::SdkConfig;
 use tokio::time::Instant;
 
 use super::TugError;
+use crate::config::TugRuntimeArn;
 
 const RUNTIME_ARN_MAX_AGE: Duration = Duration::from_secs(60);
 
@@ -22,7 +24,16 @@ pub struct RuntimeParameter {
 }
 
 impl TugRuntime {
-    pub fn from_parameter(client: aws_sdk_ssm::Client, name: String) -> Self {
+    pub(crate) fn new(arn: TugRuntimeArn, aws: &SdkConfig) -> Self {
+        match arn {
+            TugRuntimeArn::Fixed(arn) => Self::Fixed(arn.into()),
+            TugRuntimeArn::InParameter(name) => {
+                Self::from_parameter(aws_sdk_ssm::Client::new(aws), name)
+            }
+        }
+    }
+
+    pub(super) fn from_parameter(client: aws_sdk_ssm::Client, name: String) -> Self {
         Self::Parameter(Arc::new(RuntimeParameter {
             client,
             name,

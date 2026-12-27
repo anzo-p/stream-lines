@@ -5,11 +5,11 @@ use aws_lc_rs::digest;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{
-    auth::AuthenticatedUser,
+use super::{
     conversation::{Conversation, Message, Mode, finished_pairs, linked_in_order},
     fingerprints::Fingerprints,
 };
+use crate::auth::AuthenticatedUser;
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -102,7 +102,8 @@ pub(crate) fn shared_answer_id(
 mod tests {
     use serde_json::{Value, json};
 
-    use crate::{api_contract, auth::tests::user, conversation::tests::example};
+    use crate::domain::conversation::tests::example;
+    use crate::{api_contract, auth::tests::user};
 
     use super::*;
 

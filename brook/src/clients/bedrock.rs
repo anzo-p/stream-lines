@@ -15,8 +15,10 @@ use tracing::{info, warn};
 use crate::{
     auth::AuthenticatedUser,
     config::CONVERSATION_SETTINGS,
-    conversation::{Role, Turn},
-    reply_stream::{Delta, Done, ReplyStreamEvent},
+    domain::{
+        conversation::{Role, Turn},
+        reply_stream::{Delta, Done, ReplyStreamEvent},
+    },
 };
 
 #[derive(Clone)]

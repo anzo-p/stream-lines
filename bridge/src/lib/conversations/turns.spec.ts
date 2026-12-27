@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import conversationsApi from '../../../../protocol/conversations/conversations-api.v1.json';
 import type { Turn } from '../brook/client.ts';
+import type { SentConversation } from '../brook/conversations.ts';
 import { equityResearchLimits, languageModelLimits } from '../protocol/settings.ts';
 import type { Message } from './message-tree.ts';
 import { completedTurns, recentTurns } from './turns.ts';
+import { messageIn } from './wire.ts';
 
 const message = (role: Message['role'], text: string, failed = false): Message => ({
 	id: text,
@@ -16,6 +19,14 @@ const message = (role: Message['role'], text: string, failed = false): Message =
 });
 
 describe('completedTurns', () => {
+	it('makes the turns of the test data in the protocol', () => {
+		const testData =
+			conversationsApi.components.schemas.EquityResearchQuestion.properties.turns['x-test-data'];
+		const messages = testData.messages as SentConversation['messages'];
+
+		expect(completedTurns(messages.map(messageIn))).toEqual(testData.turns as Turn[]);
+	});
+
 	it('leaves out questions whose answer failed, so the roles alternate', () => {
 		expect(
 			completedTurns([

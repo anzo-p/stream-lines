@@ -1,15 +1,10 @@
-mod answer_recorder;
 #[cfg(test)]
 mod api_contract;
-mod app_error;
 mod auth;
 mod clients;
 mod config;
-mod conversation;
-mod fingerprints;
+mod domain;
 mod http;
-mod reply_stream;
-mod shared_answer;
 
 use std::io::{IsTerminal, stdout};
 
@@ -25,10 +20,10 @@ use crate::{
         bedrock::LanguageModel,
         cognito::UserDirectory,
         dynamodb::{ConversationStore, SharedAnswerStore},
-        tug::EquityResearchAgent,
+        tug::{EquityResearchAgent, TugRuntime},
     },
     config::{CONVERSATION_SETTINGS, Config},
-    http::{ConversationAccess, Sharing},
+    http::{ConversationAccess, Services, Sharing},
 };
 
 #[tokio::main]
@@ -67,7 +62,7 @@ async fn main() -> Result<()> {
             .build();
         EquityResearchAgent::new(
             aws_sdk_bedrockagentcore::Client::from_conf(agentcore),
-            tug.runtime,
+            TugRuntime::new(tug.runtime_arn, &aws),
             tug.session_key,
             tug.preferences_memory_id,
         )
@@ -84,6 +79,12 @@ async fn main() -> Result<()> {
             shared_answers: SharedAnswerStore::new(&aws, settings.shared_answers_table),
             users: UserDirectory::new(&aws, settings.user_pool_id),
         });
+    let services = Services {
+        language_model,
+        equity_research_agent,
+        conversations,
+        sharing,
+    };
 
     let listener = TcpListener::bind(config.listen_address)
         .await
@@ -91,21 +92,12 @@ async fn main() -> Result<()> {
     info!(
         address = %listener.local_addr()?,
         region = %config.region,
-        tug_configured = equity_research_agent.is_some(),
-        conversations_configured = conversations.is_some(),
-        sharing_configured = sharing.is_some(),
+        tug_configured = services.equity_research_agent.is_some(),
+        conversations_configured = services.conversations.is_some(),
+        sharing_configured = services.sharing.is_some(),
         "Brook listening"
     );
-    http::serve(
-        listener,
-        language_model,
-        equity_research_agent,
-        conversations,
-        sharing,
-        access,
-        shutdown_signal(),
-    )
-    .await?;
+    http::serve(listener, services, access, shutdown_signal()).await?;
     Ok(())
 }
 

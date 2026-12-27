@@ -7,7 +7,7 @@ use aws_lc_rs::digest;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::conversation::{Conversation, Message};
+use super::conversation::{Conversation, Message};
 
 #[derive(Clone, Default, Deserialize, Serialize)]
 pub(crate) struct Fingerprints(BTreeMap<Uuid, String>);
@@ -61,7 +61,7 @@ fn fingerprint(conversation_id: Uuid, message: &Message) -> String {
 mod tests {
     use serde_json::{Value, json};
 
-    use crate::conversation::tests::example;
+    use crate::domain::conversation::tests::example;
 
     use super::*;
 

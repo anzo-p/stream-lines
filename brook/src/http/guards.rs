@@ -7,9 +7,9 @@ use axum::{
     response::Response,
 };
 
-use crate::{app_error::AppError, auth::Authorizer};
+use crate::auth::Authorizer;
 
-use super::error_response::HttpError;
+use super::errors::{AppError, HttpError};
 
 pub(crate) struct ConversationAccess {
     pub(crate) authorizer: Authorizer,
@@ -71,7 +71,7 @@ pub(super) mod tests {
     use crate::{
         auth::tests::{TOKEN, fixed_key},
         clients::bedrock::LanguageModel,
-        http::router,
+        http::{Services, router},
     };
 
     use super::*;
@@ -105,10 +105,7 @@ pub(super) mod tests {
     #[tokio::test]
     async fn reads_the_token_only_from_the_configured_header() {
         let app = router(
-            language_model(),
-            None,
-            None,
-            None,
+            Services::only(language_model()),
             access_with_token_in("x-viewer-authorization"),
         );
         let bearer = format!("Bearer {TOKEN}");
@@ -134,10 +131,7 @@ pub(super) mod tests {
     #[tokio::test]
     async fn marks_every_reply_as_data() {
         let app = router(
-            language_model(),
-            None,
-            None,
-            None,
+            Services::only(language_model()),
             access_with_token_in("authorization"),
         );
         let health = axum::http::Request::get("/healthz").body(Body::empty());

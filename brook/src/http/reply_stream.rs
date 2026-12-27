@@ -9,15 +9,12 @@ use axum::{
 use tokio::sync::mpsc;
 
 use crate::{
-    answer_recorder::AnswerRecorder,
-    app_error::AppError,
     clients::{bedrock::ConverseStream, tug::TugReplyStream},
     config::CONVERSATION_SETTINGS,
-    conversation::MessageFailure,
-    reply_stream::ReplyStreamEvent,
+    domain::reply_stream::{Failure, ReplyStreamEvent},
 };
 
-use super::error_response::HttpError;
+use super::{answer_recorder::AnswerRecorder, errors::AppError};
 
 pub(super) enum ReplyStream {
     LanguageModel(ConverseStream),
@@ -52,12 +49,7 @@ impl ReplyStream {
                         }
                         Ok(event) => recorder.note(event),
                         Err(error) => {
-                            let (code, message) = error.clone().details();
-                            let failure = MessageFailure {
-                                code: code.into(),
-                                message: message.into(),
-                            };
-                            recorder.save(Some(failure)).await;
+                            recorder.save(Some(Failure::from(error.clone()))).await;
                         }
                     }
                 }
@@ -80,7 +72,7 @@ fn server_sent(mut received: Events) -> Response {
             let event = match event {
                 Ok(ReplyStreamEvent::Unknown) => continue,
                 Ok(event) => event,
-                Err(error) => ReplyStreamEvent::Error(HttpError::from(error).into_payload()),
+                Err(error) => ReplyStreamEvent::Error(Failure::from(error)),
             };
             yield event
                 .name_and_data()

@@ -1,6 +1,7 @@
+mod answer_recorder;
 mod conversations;
 mod equity_research;
-mod error_response;
+mod errors;
 mod guards;
 mod language_model;
 mod reply_stream;
@@ -10,7 +11,13 @@ mod turns;
 
 use std::{future::Future, io, sync::Arc};
 
-use axum::{Router, extract::DefaultBodyLimit, http::StatusCode, middleware, routing::get};
+use axum::{
+    Router,
+    extract::{DefaultBodyLimit, FromRef},
+    http::StatusCode,
+    middleware,
+    routing::get,
+};
 use tokio::net::TcpListener;
 
 pub(crate) use guards::ConversationAccess;
@@ -21,48 +28,60 @@ use crate::{
     config::CONVERSATION_SETTINGS,
 };
 
+#[derive(Clone)]
+pub(crate) struct Services {
+    pub(crate) language_model: LanguageModel,
+    pub(crate) equity_research_agent: Option<EquityResearchAgent>,
+    pub(crate) conversations: Option<ConversationStore>,
+    pub(crate) sharing: Option<Sharing>,
+}
+
+impl FromRef<Services> for LanguageModel {
+    fn from_ref(services: &Services) -> Self {
+        services.language_model.clone()
+    }
+}
+
+impl FromRef<Services> for Option<EquityResearchAgent> {
+    fn from_ref(services: &Services) -> Self {
+        services.equity_research_agent.clone()
+    }
+}
+
+impl FromRef<Services> for Option<ConversationStore> {
+    fn from_ref(services: &Services) -> Self {
+        services.conversations.clone()
+    }
+}
+
+impl FromRef<Services> for Option<Sharing> {
+    fn from_ref(services: &Services) -> Self {
+        services.sharing.clone()
+    }
+}
+
 pub(crate) async fn serve(
     listener: TcpListener,
-    language_model: LanguageModel,
-    equity_research_agent: Option<EquityResearchAgent>,
-    conversations: Option<ConversationStore>,
-    sharing: Option<Sharing>,
+    services: Services,
     access: ConversationAccess,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> io::Result<()> {
-    axum::serve(
-        listener,
-        router(
-            language_model,
-            equity_research_agent,
-            conversations,
-            sharing,
-            access,
-        ),
-    )
-    .with_graceful_shutdown(shutdown)
-    .await
+    axum::serve(listener, router(services, access))
+        .with_graceful_shutdown(shutdown)
+        .await
 }
 
-fn router(
-    language_model: LanguageModel,
-    equity_research_agent: Option<EquityResearchAgent>,
-    conversations: Option<ConversationStore>,
-    sharing: Option<Sharing>,
-    access: ConversationAccess,
-) -> Router {
-    let api = language_model::router(language_model.clone(), conversations.clone())
-        .merge(titles::router(language_model))
-        .merge(equity_research::router(
-            equity_research_agent,
-            conversations.clone(),
-        ))
-        .merge(conversations::router(conversations))
-        .merge(shared_answers::router(sharing))
+fn router(services: Services, access: ConversationAccess) -> Router {
+    let api = language_model::router()
+        .merge(titles::router())
+        .merge(equity_research::router())
+        .merge(conversations::router())
+        .merge(shared_answers::router())
         .route_layer(middleware::from_fn_with_state(
             Arc::new(access),
             guards::require_conversation_access,
-        ));
+        ))
+        .with_state(services);
     api.layer(DefaultBodyLimit::max(
         CONVERSATION_SETTINGS.max_request_bytes(),
     ))
@@ -84,10 +103,21 @@ pub(crate) mod tests {
         api_contract::{assert_reply_fits_api, conversations_api},
         auth::tests::{TOKEN, fixed_key},
         clients::dynamodb::tests::DynamoDbFixture,
-        conversation::tests::example,
+        domain::conversation::tests::example,
     };
 
     use super::{guards::tests::language_model, shared_answers::tests::sharing, *};
+
+    impl Services {
+        pub(crate) fn only(language_model: LanguageModel) -> Self {
+            Self {
+                language_model,
+                equity_research_agent: None,
+                conversations: None,
+                sharing: None,
+            }
+        }
+    }
 
     pub(crate) struct Brook(Router);
 
@@ -110,8 +140,15 @@ pub(crate) mod tests {
             Self::of(Some(agent), conversations, None)
         }
 
+        pub(crate) fn answering_and_sharing(
+            agent: EquityResearchAgent,
+            table: &DynamoDbFixture,
+        ) -> Self {
+            Self::of(Some(agent), Some(table.store()), Some(sharing(table)))
+        }
+
         pub(crate) fn titling(language_model: LanguageModel) -> Self {
-            Self::built(language_model, None, None, None)
+            Self::built(Services::only(language_model))
         }
 
         fn of(
@@ -119,26 +156,20 @@ pub(crate) mod tests {
             conversations: Option<ConversationStore>,
             sharing: Option<Sharing>,
         ) -> Self {
-            Self::built(language_model(), agent, conversations, sharing)
+            Self::built(Services {
+                equity_research_agent: agent,
+                conversations,
+                sharing,
+                ..Services::only(language_model())
+            })
         }
 
-        fn built(
-            language_model: LanguageModel,
-            agent: Option<EquityResearchAgent>,
-            conversations: Option<ConversationStore>,
-            sharing: Option<Sharing>,
-        ) -> Self {
+        fn built(services: Services) -> Self {
             let access = ConversationAccess {
                 authorizer: fixed_key(),
                 token_header: header::AUTHORIZATION,
             };
-            Self(router(
-                language_model,
-                agent,
-                conversations,
-                sharing,
-                access,
-            ))
+            Self(router(services, access))
         }
 
         pub(crate) async fn send_unchecked(
