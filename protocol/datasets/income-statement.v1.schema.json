@@ -23,7 +23,7 @@
     "fiscalDateEnding": {
       "type": "string",
       "format": "date",
-      "description": "Last day of the fiscal year or quarter. Fiscal years do not always end in December. This is not the date the statement was published."
+      "description": "Last day of the fiscal year or quarter. Fiscal years do not always end in December."
     },
     "reportedCurrency": {
       "type": ["string", "null"],
