@@ -510,23 +510,26 @@ pub(crate) mod tests {
 
         fn memory_reply(&self, uri: &str, sent: &Value) -> Value {
             if uri.ends_with("/memoryRecords/batchDelete") {
-                let status = if self.deletes_fail {
-                    "FAILED"
-                } else {
-                    "SUCCEEDED"
-                };
-                let records: Vec<Value> = sent["records"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|record| json!({"memoryRecordId": record["memoryRecordId"], "status": status}))
-                    .collect();
-                let (succeeded, failed) = if self.deletes_fail {
-                    (json!([]), json!(records))
-                } else {
-                    (json!(records), json!([]))
-                };
-                return json!({"successfulRecords": succeeded, "failedRecords": failed});
+                let mut reply = json!({"successfulRecords": [], "failedRecords": []});
+                for record in sent["records"].as_array().unwrap() {
+                    let id = &record["memoryRecordId"];
+                    let namespace = record["namespace"].as_str().unwrap_or_default();
+                    let normalized = namespace.starts_with('/') && namespace.ends_with('/');
+                    if self.deletes_fail || !normalized {
+                        reply["failedRecords"].as_array_mut().unwrap().push(json!({
+                            "memoryRecordId": id,
+                            "status": "FAILED",
+                            "errorCode": 400,
+                            "errorMessage": format!("namespace '{namespace}' is not normalized"),
+                        }));
+                    } else {
+                        reply["successfulRecords"]
+                            .as_array_mut()
+                            .unwrap()
+                            .push(json!({"memoryRecordId": id, "status": "SUCCEEDED"}));
+                    }
+                }
+                return reply;
             }
             let page = if sent.get("nextToken").is_some() {
                 "2"
