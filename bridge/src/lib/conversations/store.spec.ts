@@ -10,7 +10,6 @@ import {
 	type AnswerIds
 } from '../brook/client.ts';
 import { putConversation, type SentConversation } from '../brook/conversations.ts';
-import type { SharedAnswer } from '../brook/shared-answers.ts';
 import { answerPatienceMs } from '../protocol/settings.ts';
 import type { Conversation } from './store.svelte.ts';
 import { messagesIn, toSent } from './wire.ts';
@@ -49,6 +48,13 @@ const brook = vi.hoisted(() => ({
 	failWith: null as string | null
 }));
 const kept = brook.kept as Map<string, SentConversation>;
+const [friendsCopy] = conversationsApi.components.schemas.Conversation.examples.slice(
+	1
+) as SentConversation[];
+const copiedByBrook = (copy = friendsCopy) => {
+	kept.set(copy.id, structuredClone(copy));
+	return structuredClone(copy);
+};
 vi.mock('../brook/conversations.ts', async (original) => {
 	const { BrookError } = await import('../brook/client.ts');
 	const { expectToFit } = await import('../testing/api-contract.ts');
@@ -533,74 +539,65 @@ describe('syncing', () => {
 });
 
 describe('answers that others share', () => {
-	const schemas = conversationsApi.components.schemas;
-	const shared = schemas.SharedAnswer.examples[0] as SharedAnswer;
-	const [friendsCopy] = schemas.Conversation.examples.slice(1) as SentConversation[];
-
-	it('keeps one copy, marked with who shared it, until the user asks in it', async () => {
+	it('takes the copy Brook saved as it is, marked with who shared it, until the user asks in it', async () => {
 		const { conversations, sync } = await browser().open();
 
-		conversations.receive(shared);
-		conversations.receive(shared);
+		conversations.addSaved(copiedByBrook());
+		conversations.addSaved(copiedByBrook());
 		await sync();
 
+		expect(conversations.sharedWithYou.map(({ id }) => id)).toEqual([friendsCopy.id]);
 		expect(conversations.all).toHaveLength(1);
-		expect(kept.get(shared.id)).toEqual({
-			...withTimesAsBridgeWritesThem(friendsCopy),
-			updatedAt: expect.any(String) as string,
-			listPosition: expect.any(Number) as number
-		});
+		expect(kept.get(friendsCopy.id)).toEqual(friendsCopy);
 
-		conversations.open(shared.id);
+		conversations.open(friendsCopy.id);
 		await conversations.send('And in December?');
 		await sync();
 
+		const [, turns] = vi.mocked(askEquityResearchAgent).mock.calls.at(-1)!;
+		expect(turns.map(({ content }) => content)).toEqual(shown(friendsCopy));
 		expect(conversations.active?.sharedBy).toBeUndefined();
-		expect(kept.get(shared.id)?.sharedBy).toBeUndefined();
-		expect(shown(kept.get(shared.id))?.slice(2)).toEqual([
+		expect(kept.get(friendsCopy.id)?.sharedBy).toBeUndefined();
+		expect(shown(kept.get(friendsCopy.id))?.slice(2)).toEqual([
 			'And in December?',
 			'answer to And in December?'
 		]);
 	});
 
-	it('keeps the branch of a shared follow-up, so questions in it go on from there', async () => {
-		const followUp = schemas.SharedAnswer.examples[1] as SharedAnswer;
-		const branch = [...followUp.earlierMessages!, followUp.question, followUp.answer];
-		const { conversations } = await browser().open();
-
-		conversations.receive(followUp);
-
-		const copy = conversations.all[0];
-		expect(copy.title).toBe(branch[0].text);
-		expect(shown(copy)).toEqual(branch.map(({ text }) => text));
-
-		conversations.open(followUp.id);
-		await conversations.send('And in December?');
-
-		const [prompt, turns] = vi.mocked(askEquityResearchAgent).mock.calls.at(-1)!;
-		expect(prompt).toBe('And in December?');
-		expect(turns.map(({ content }) => content)).toEqual(branch.map(({ text }) => text));
-	});
-
 	it('drops a model that Bridge does not offer', async () => {
 		const { conversations } = await browser().open();
 
-		conversations.receive({ ...shared, equityResearchModel: 'opus' });
+		conversations.addSaved(copiedByBrook({ ...friendsCopy, equityResearchModel: 'opus' }));
 
 		expect(conversations.all[0].equityResearchModel).toBeUndefined();
+	});
+
+	it('keeps a copy again that the user deleted before Brook heard of it', async () => {
+		const { conversations, sync } = await browser().open();
+		conversations.addSaved(copiedByBrook());
+		brook.failWith = 'brook_unavailable';
+		conversations.remove(friendsCopy.id);
+		await vi.waitFor(() => expect(conversations.syncProblem).not.toBe(''));
+		brook.failWith = null;
+
+		conversations.addSaved(copiedByBrook());
+		await sync();
+
+		expect(conversations.all.map(({ id }) => id)).toEqual([friendsCopy.id]);
+		expect(kept.has(friendsCopy.id)).toBe(true);
 	});
 
 	it('shows the mark in other browsers, and takes it away there once the user asks', async () => {
 		const [a, b] = [browser(), browser()];
 		const first = await a.open();
-		first.conversations.receive(shared);
+		first.conversations.addSaved(copiedByBrook());
 		await first.sync();
 
 		const second = await b.open();
 		await second.sync();
-		expect(second.conversations.all[0].sharedBy).toBe(shared.sharedBy);
+		expect(second.conversations.all[0].sharedBy).toBe(friendsCopy.sharedBy);
 
-		first.conversations.open(shared.id);
+		first.conversations.open(friendsCopy.id);
 		await first.conversations.retry(first.conversations.active!.messages[1]);
 		await first.sync();
 		await second.sync();
@@ -610,7 +607,6 @@ describe('answers that others share', () => {
 });
 
 describe('ordering the list', () => {
-	const shared = conversationsApi.components.schemas.SharedAnswer.examples[0] as SharedAnswer;
 	const titles = (listed: Conversation[]) => listed.map(({ title }) => title);
 	const idOf = (conversations: { all: Conversation[] }, title: string) =>
 		conversations.all.find((conversation) => conversation.title === title)!.id;
@@ -666,17 +662,17 @@ describe('ordering the list', () => {
 
 	it('never moves a shared conversation, and lists it at the top once the user asks in it', async () => {
 		const { conversations } = await withThree();
-		conversations.receive(shared);
+		conversations.addSaved(copiedByBrook());
 		const own = idOf(conversations, 'two');
 
-		await conversations.move(shared.id, own, 'above');
-		await conversations.move(own, shared.id, 'above');
+		await conversations.move(friendsCopy.id, own, 'above');
+		await conversations.move(own, friendsCopy.id, 'above');
 		expect(titles(conversations.yours)).toEqual(['three', 'two', 'one']);
-		expect(conversations.sharedWithYou.map(({ id }) => id)).toEqual([shared.id]);
+		expect(conversations.sharedWithYou.map(({ id }) => id)).toEqual([friendsCopy.id]);
 
-		conversations.open(shared.id);
+		conversations.open(friendsCopy.id);
 		await conversations.send('And in December?');
-		expect(conversations.yours[0].id).toBe(shared.id);
+		expect(conversations.yours[0].id).toBe(friendsCopy.id);
 		expect(conversations.sharedWithYou).toEqual([]);
 	});
 

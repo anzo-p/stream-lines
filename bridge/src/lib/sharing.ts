@@ -1,6 +1,8 @@
 import { resolve } from '$app/paths';
+import type { SentConversation } from './brook/conversations.ts';
 import {
 	getSharedAnswer,
+	keepSharedAnswer,
 	shareAnswer,
 	stopSharingAnswer,
 	type SharedAnswer
@@ -18,6 +20,10 @@ export async function share(
 
 export async function openShared(id: string, signal: AbortSignal): Promise<SharedAnswer> {
 	return getSharedAnswer(id, await requireAccessToken(signal), signal);
+}
+
+export async function keepShared(id: string, signal: AbortSignal): Promise<SentConversation> {
+	return keepSharedAnswer(id, await requireAccessToken(signal), signal);
 }
 
 export async function stopSharing(id: string, signal: AbortSignal) {
