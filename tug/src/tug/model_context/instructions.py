@@ -37,6 +37,7 @@ ANSWER = (
     "Use full precision for calculations and rankings. Display percentages to two decimal places "
     "unless the user requests a different precision. "
     "If the corrected query still fails or returns no data, report the outcome and avoid inventing results. "
+    "Keep the answer within about 1,000 words, tables included, and give the main results first. "
     "Write the answer as text in Markdown. Use a Markdown table when it compares several numbers, "
     "such as across companies or periods. Use no HTML, SVG or images. "
     "Name the measures and tables you used, but don't repeat their definitions or formulas "
