@@ -1,6 +1,12 @@
 import DOMPurify, { type Config } from 'dompurify';
 import type { KatexOptions } from 'katex';
-import type { Token, TokenizerAndRendererExtension, Tokens } from 'marked';
+import {
+	Tokenizer,
+	type Token,
+	type TokenizerAndRendererExtension,
+	type TokenizerObject,
+	type Tokens
+} from 'marked';
 import { withoutInvisibleCharacters } from './helpers.ts';
 import { katexRenderer, type RenderToString } from './katex.svelte.ts';
 
@@ -19,10 +25,10 @@ const MAX_FORMULA_CHARACTERS = 1000;
 const MAX_DRAWN_FORMULAS_PER_ANSWER = 100;
 const MAX_CACHED_FORMULAS = 500;
 const MAX_LENGTH_EM = 3;
+const MAX_CHARACTERS_SEARCHED_FOR_NEXT_BLOCK_FORMULA = 2000;
 
 const BLOCK_FORMULA_OPENING = /^ {0,3}(\\\[|\$\$)/;
 const BLOCK_FORMULA_AFTER_LINE_BREAK = /\n {0,3}(?:\\\[|\$\$)/;
-const INLINE_FORMULA_OPENING = /\\[([]/;
 const BLOCK_CLOSING_DELIMITERS: Partial<Record<string, string>> = { '\\[': '\\]', $$: '$$' };
 const INLINE_CLOSING_DELIMITERS: Partial<Record<string, string>> = { '\\(': '\\)', '\\[': '\\]' };
 
@@ -88,36 +94,13 @@ export const formulaExtensions: TokenizerAndRendererExtension[] = [
 	{
 		name: 'blockFormula',
 		level: 'block',
-		start(src) {
-			const lineBreak = BLOCK_FORMULA_AFTER_LINE_BREAK.exec(src);
-			return lineBreak ? lineBreak.index + 1 : undefined;
-		},
-		tokenizer(src) {
-			const opening = BLOCK_FORMULA_OPENING.exec(src);
-			const closing = opening ? BLOCK_CLOSING_DELIMITERS[opening[1]] : undefined;
-			if (!opening || !closing) return undefined;
-			const texStart = opening[0].length;
-			const texEnd = findTexEnd(src, texStart, closing);
-			if (texEnd === undefined) return undefined;
-			const afterClosing = texEnd + closing.length;
-			const nextLine = startOfNextLine(src, afterClosing);
-			if (src.slice(afterClosing, nextLine).trim()) return undefined;
-			return formulaToken(
-				'blockFormula',
-				src.slice(0, nextLine),
-				src.slice(texStart, texEnd),
-				true
-			);
-		},
+		start: nextBlockFormulaLine,
+		tokenizer: blockFormulaAt,
 		renderer: placeholderOf
 	},
 	{
 		name: 'inlineFormula',
 		level: 'inline',
-		start(src) {
-			const opening = src.search(INLINE_FORMULA_OPENING);
-			return opening < 0 ? undefined : opening;
-		},
 		tokenizer(src) {
 			const opening = src.slice(0, 2);
 			const closing = INLINE_CLOSING_DELIMITERS[opening];
@@ -131,6 +114,12 @@ export const formulaExtensions: TokenizerAndRendererExtension[] = [
 		renderer: placeholderOf
 	}
 ];
+
+export const underlinedHeadingsEndAtFormulas: TokenizerObject = {
+	lheading(src) {
+		return Tokenizer.prototype.lheading.call(this, src.slice(0, nextBlockFormulaLine(src)));
+	}
+};
 
 export function isFormulaToken(token: Token): token is FormulaToken {
 	return token.type === 'blockFormula' || token.type === 'inlineFormula';
@@ -159,6 +148,25 @@ export function replacePlaceholdersWithFormulas(
 		);
 	}
 	return page.body.innerHTML;
+}
+
+function nextBlockFormulaLine(src: string): number | undefined {
+	const searched = src.slice(0, MAX_CHARACTERS_SEARCHED_FOR_NEXT_BLOCK_FORMULA);
+	const lineBreak = BLOCK_FORMULA_AFTER_LINE_BREAK.exec(searched);
+	return lineBreak ? lineBreak.index + 1 : undefined;
+}
+
+function blockFormulaAt(src: string): FormulaToken | undefined {
+	const opening = BLOCK_FORMULA_OPENING.exec(src);
+	const closing = opening ? BLOCK_CLOSING_DELIMITERS[opening[1]] : undefined;
+	if (!opening || !closing) return undefined;
+	const texStart = opening[0].length;
+	const texEnd = findTexEnd(src, texStart, closing);
+	if (texEnd === undefined) return undefined;
+	const afterClosing = texEnd + closing.length;
+	const nextLine = startOfNextLine(src, afterClosing);
+	if (src.slice(afterClosing, nextLine).trim()) return undefined;
+	return formulaToken('blockFormula', src.slice(0, nextLine), src.slice(texStart, texEnd), true);
 }
 
 function findTexEnd(src: string, texStart: number, closing: string): number | undefined {

@@ -127,4 +127,9 @@
 		--tw-prose-th-borders: var(--color-zinc-300);
 		--tw-prose-td-borders: var(--color-zinc-200);
 	}
+
+	& .math-block {
+		background-color: color-mix(in oklab, currentColor 8%, transparent);
+		color: inherit;
+	}
 }

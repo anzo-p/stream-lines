@@ -2,6 +2,7 @@
 	import type { Snippet } from 'svelte';
 	import type { Side } from '#lib/conversations/list-order.ts';
 	import { conversations, type Conversation } from '#lib/conversations/store.svelte.ts';
+	import { withoutInvisibleCharacters } from '#lib/helpers.ts';
 	import ConfirmButton from './ConfirmButton.svelte';
 	import Icon from './Icon.svelte';
 	import { resolve } from '$app/paths';
@@ -52,6 +53,8 @@
 </script>
 
 {#snippet listed(conversation: Conversation, movable: boolean)}
+	{const title = $derived(withoutInvisibleCharacters(conversation.title))}
+	{const sharedBy = $derived(withoutInvisibleCharacters(conversation.sharedBy ?? ''))}
 	<li
 		class={['group relative', { 'opacity-50': conversation.id === draggedId }]}
 		draggable={movable}
@@ -75,22 +78,22 @@
 			aria-current={conversation.id === conversations.activeId ? 'page' : undefined}
 			class="block w-full truncate rounded-lg px-3 py-2 pr-8 text-left text-sm group-hover:bg-zinc-200 aria-[current=page]:bg-zinc-200 aria-[current=page]:shadow-[inset_3px_0_0_var(--color-gold)] dark:group-hover:bg-zinc-800 dark:aria-[current=page]:bg-zinc-800"
 		>
-			{conversation.title}
-			{#if conversation.sharedBy}
+			{title}
+			{#if sharedBy}
 				<span class="flex gap-1 text-xs text-zinc-500">
 					from
 					<span
 						class="min-w-0 flex-1 overflow-hidden [mask-image:linear-gradient(to_left,transparent,black_1.5rem)]"
-						title={conversation.sharedBy}
+						title={sharedBy}
 					>
-						{conversation.sharedBy}
+						{sharedBy}
 					</span>
 				</span>
 			{/if}
 		</a>
 		<div class="absolute inset-y-0 right-1 flex items-center">
 			<ConfirmButton
-				label="Delete {conversation.title}"
+				label="Delete {title}"
 				message="This conversation will be removed permanently."
 				confirmCaption="Delete"
 				placement="below"

@@ -42,8 +42,13 @@ export function messageIn(message: SentConversation['messages'][number]): Messag
 		progress: message.progress ?? [],
 		failure: message.failure ?? null,
 		pending: false,
-		answeredAt: message.answeredAt ? Date.parse(message.answeredAt) : null
+		answeredAt: readableTime(message.answeredAt)
 	};
+}
+
+function readableTime(text: string | undefined): number | null {
+	const time = text ? Date.parse(text) : NaN;
+	return Number.isNaN(time) ? null : time;
 }
 
 export function notLoaded({

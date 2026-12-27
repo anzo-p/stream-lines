@@ -6,6 +6,7 @@ type Shapes = components['schemas'];
 export type SharedAnswer = Shapes['SharedAnswer'];
 
 const path = '/v1/shared-answers';
+const pathOf = (id: string) => `${path}/${encodeURIComponent(id)}`;
 
 export async function shareAnswer(
 	answer: Shapes['AnswerToShare'],
@@ -21,10 +22,10 @@ export async function getSharedAnswer(
 	token: string,
 	signal: AbortSignal
 ): Promise<SharedAnswer> {
-	const response = await request('GET', `${path}/${id}`, token, signal);
+	const response = await request('GET', pathOf(id), token, signal);
 	return (await response.json()) as SharedAnswer;
 }
 
 export async function stopSharingAnswer(id: string, token: string, signal: AbortSignal) {
-	await request('DELETE', `${path}/${id}`, token, signal);
+	await request('DELETE', pathOf(id), token, signal);
 }
