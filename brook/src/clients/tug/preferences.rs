@@ -22,10 +22,12 @@ impl EquityResearchAgent {
             .preferences_memory_id
             .as_deref()
             .ok_or(PreferencesError::NotConfigured)?;
-        let namespace = CONVERSATION_SETTINGS
-            .preferences
-            .namespace
-            .replace("{actorId}", &actor_id(&self.session_key, user));
+        let namespace = normalized(
+            &CONVERSATION_SETTINGS
+                .preferences
+                .namespace
+                .replace("{actorId}", &actor_id(&self.session_key, user)),
+        );
         let failed = |error_code: &str| {
             warn!(
                 user = user.subject.as_str(),
@@ -69,8 +71,16 @@ impl EquityResearchAgent {
                 .send()
                 .await
                 .map_err(|error| failed(error.code().unwrap_or("transport")))?;
-            if !deleted.failed_records().is_empty() {
-                return Err(failed("records_not_deleted"));
+            if let Some(refused) = deleted.failed_records().first() {
+                warn!(
+                    user = user.subject.as_str(),
+                    error_code = "records_not_deleted",
+                    refused_records = deleted.failed_records().len(),
+                    agentcore_code = refused.error_code(),
+                    agentcore_message = refused.error_message(),
+                    "Could not forget preferences"
+                );
+                return Err(PreferencesError::Failed);
             }
         }
         let more_left_for_the_next_request = next_token.is_some();
@@ -84,4 +94,9 @@ impl EquityResearchAgent {
         );
         Ok(())
     }
+}
+
+// AgentCore refuses to delete a record unless its namespace has one leading and one trailing slash.
+fn normalized(namespace: &str) -> String {
+    format!("/{}/", namespace.trim_matches('/'))
 }

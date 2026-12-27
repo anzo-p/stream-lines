@@ -316,10 +316,13 @@ mod tests {
             tug.sent_to("/batchDelete"),
         );
         let actor_id = asked[0]["actorId"].as_str().unwrap();
-        let namespace = CONVERSATION_SETTINGS
-            .preferences
-            .namespace
-            .replace("{actorId}", actor_id);
+        let namespace = format!(
+            "{}/",
+            CONVERSATION_SETTINGS
+                .preferences
+                .namespace
+                .replace("{actorId}", actor_id)
+        );
         assert_eq!(
             listed[..2],
             [
