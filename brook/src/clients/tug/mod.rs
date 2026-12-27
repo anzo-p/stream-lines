@@ -67,8 +67,7 @@ impl EquityResearchAgent {
         model: Option<&str>,
         question_id: Option<Uuid>,
     ) -> Result<TugReplyStream, TugError> {
-        let started = Instant::now();
-        let deadline = started + CONVERSATION_SETTINGS.tug_patience();
+        let invocation = Invocation::starting_now(user, CONVERSATION_SETTINGS.tug_patience());
         let actor_id = actor_id(&self.session_key, user);
         let prompt = TugPrompt {
             prompt,
@@ -77,16 +76,10 @@ impl EquityResearchAgent {
             actor_id: &actor_id,
             question_id,
         };
-        let output = timeout_at(deadline, self.invoke_runtime(user, &prompt, EVENT_STREAM))
-            .await
-            .unwrap_or(Err(TugError::Timeout))
-            .inspect_err(|error| log_failure(&user.subject, started, None, error))?;
-        Ok(TugReplyStream::new(
-            output,
-            user.subject.clone(),
-            started,
-            deadline,
-        ))
+        let output = invocation
+            .by_deadline(self.invoke_runtime(user, &prompt, EVENT_STREAM))
+            .await?;
+        Ok(TugReplyStream::new(output, invocation))
     }
 
     pub(crate) async fn suggest(
@@ -94,18 +87,17 @@ impl EquityResearchAgent {
         user: &AuthenticatedUser,
         draft: &str,
     ) -> Result<QuestionSuggestions, TugError> {
-        let started = Instant::now();
-        let deadline = started + CONVERSATION_SETTINGS.question_helper_patience();
-        let suggestions = timeout_at(deadline, async {
-            let output = self.invoke_runtime(user, &TugDraft { draft }, JSON).await?;
-            QuestionSuggestions::read(output.response).await
-        })
-        .await
-        .unwrap_or(Err(TugError::Timeout))
-        .inspect_err(|error| log_failure(&user.subject, started, None, error))?;
+        let invocation =
+            Invocation::starting_now(user, CONVERSATION_SETTINGS.question_helper_patience());
+        let suggestions = invocation
+            .by_deadline(async {
+                let output = self.invoke_runtime(user, &TugDraft { draft }, JSON).await?;
+                QuestionSuggestions::read(output.response).await
+            })
+            .await?;
         info!(
             user = user.subject.as_str(),
-            elapsed_ms = started.elapsed().as_millis(),
+            elapsed_ms = invocation.elapsed_ms(),
             "Tug suggested questions"
         );
         Ok(suggestions)
@@ -116,19 +108,18 @@ impl EquityResearchAgent {
         user: &AuthenticatedUser,
         question_id: Uuid,
     ) -> Result<(), TugError> {
-        let started = Instant::now();
-        let result: TugStopResult = timeout_at(started + STOP_PATIENCE, async {
-            let output = self
-                .invoke_runtime(user, &TugStop { stop: question_id }, JSON)
-                .await?;
-            read_json_reply(output.response, MAX_STOP_REPLY_BYTES).await
-        })
-        .await
-        .unwrap_or(Err(TugError::Timeout))
-        .inspect_err(|error| log_failure(&user.subject, started, None, error))?;
+        let invocation = Invocation::starting_now(user, STOP_PATIENCE);
+        let result: TugStopResult = invocation
+            .by_deadline(async {
+                let output = self
+                    .invoke_runtime(user, &TugStop { stop: question_id }, JSON)
+                    .await?;
+                read_json_reply(output.response, MAX_STOP_REPLY_BYTES).await
+            })
+            .await?;
         info!(
             user = user.subject.as_str(),
-            elapsed_ms = started.elapsed().as_millis(),
+            elapsed_ms = invocation.elapsed_ms(),
             was_in_progress = result.stopped,
             "Tug was told to stop an answer"
         );
@@ -207,14 +198,45 @@ async fn read_json_reply<T: DeserializeOwned>(
     serde_json::from_slice(&reply).map_err(|_| TugError::InvalidReply)
 }
 
-fn log_failure(user: &str, started: Instant, response_headers_ms: Option<u128>, error: &TugError) {
-    warn!(
-        user,
-        elapsed_ms = started.elapsed().as_millis(),
-        response_headers_ms,
-        error_code = error.code(),
-        "Tug invocation failed"
-    );
+struct Invocation {
+    user: String,
+    started: Instant,
+    deadline: Instant,
+}
+
+impl Invocation {
+    fn starting_now(user: &AuthenticatedUser, patience: Duration) -> Self {
+        let started = Instant::now();
+        Self {
+            user: user.subject.clone(),
+            started,
+            deadline: started + patience,
+        }
+    }
+
+    async fn by_deadline<T>(
+        &self,
+        reply: impl Future<Output = Result<T, TugError>>,
+    ) -> Result<T, TugError> {
+        timeout_at(self.deadline, reply)
+            .await
+            .unwrap_or(Err(TugError::Timeout))
+            .inspect_err(|error| self.log_failure(None, error))
+    }
+
+    fn elapsed_ms(&self) -> u128 {
+        self.started.elapsed().as_millis()
+    }
+
+    fn log_failure(&self, response_headers_ms: Option<u128>, error: &TugError) {
+        warn!(
+            user = self.user.as_str(),
+            elapsed_ms = self.elapsed_ms(),
+            response_headers_ms,
+            error_code = error.code(),
+            "Tug invocation failed"
+        );
+    }
 }
 
 pub(crate) enum TugError {

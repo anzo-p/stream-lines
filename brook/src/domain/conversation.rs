@@ -7,6 +7,7 @@ use time::{
 };
 use uuid::Uuid;
 
+use super::reply_stream::Failure;
 use crate::config::{CONVERSATION_SETTINGS, failure_codes};
 
 pub(crate) const KEPT_AFTER_LAST_SAVE: Duration = Duration::from_secs(90 * 24 * 60 * 60);
@@ -54,7 +55,7 @@ pub(crate) struct Message {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     progress: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    failure: Option<MessageFailure>,
+    failure: Option<Failure>,
     #[serde(skip_serializing_if = "Option::is_none")]
     answered_at: Option<String>,
 }
@@ -73,13 +74,6 @@ pub(crate) struct Turn {
     pub(crate) content: String,
 }
 
-#[derive(Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct MessageFailure {
-    pub(crate) code: String,
-    pub(crate) message: String,
-}
-
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct AnswerIds {
@@ -93,7 +87,7 @@ pub(crate) struct Answer {
     id: Uuid,
     pub(crate) text: String,
     pub(crate) progress: Vec<String>,
-    pub(crate) failure: Option<MessageFailure>,
+    pub(crate) failure: Option<Failure>,
 }
 
 impl Answer {

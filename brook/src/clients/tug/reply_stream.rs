@@ -1,7 +1,7 @@
 use aws_sdk_bedrockagentcore::{
     operation::invoke_agent_runtime::InvokeAgentRuntimeOutput, primitives::ByteStream,
 };
-use tokio::time::{Instant, timeout_at};
+use tokio::time::timeout_at;
 use tracing::{info, warn};
 
 use crate::{
@@ -9,59 +9,47 @@ use crate::{
     domain::reply_stream::{Failure, ReplyStreamEvent},
 };
 
-use super::{TugError, log_failure};
+use super::{Invocation, TugError};
 
 const MAX_REPLY_BYTES: usize = 64 * 1024;
 
 pub(crate) struct TugReplyStream {
     body: ByteStream,
     unread: Vec<u8>,
-    user: String,
-    started: Instant,
+    invocation: Invocation,
     response_headers_ms: u128,
-    deadline: Instant,
 }
 
 impl TugReplyStream {
-    pub(super) fn new(
-        output: InvokeAgentRuntimeOutput,
-        user: String,
-        started: Instant,
-        deadline: Instant,
-    ) -> Self {
+    pub(super) fn new(output: InvokeAgentRuntimeOutput, invocation: Invocation) -> Self {
         Self {
             body: output.response,
             unread: Vec::new(),
-            user,
-            started,
-            response_headers_ms: started.elapsed().as_millis(),
-            deadline,
+            response_headers_ms: invocation.elapsed_ms(),
+            invocation,
         }
     }
 
     pub(crate) async fn next_event(&mut self) -> Result<ReplyStreamEvent, TugError> {
-        let result = timeout_at(self.deadline, self.read_event())
+        let result = timeout_at(self.invocation.deadline, self.read_event())
             .await
             .unwrap_or(Err(TugError::Timeout));
         match &result {
             Ok(ReplyStreamEvent::Done(_)) => info!(
-                user = self.user.as_str(),
-                elapsed_ms = self.started.elapsed().as_millis(),
+                user = self.invocation.user.as_str(),
+                elapsed_ms = self.invocation.elapsed_ms(),
                 response_headers_ms = self.response_headers_ms,
                 "Tug invocation completed"
             ),
             Ok(_) => {}
             Err(TugError::Stopped) => info!(
-                user = self.user.as_str(),
-                elapsed_ms = self.started.elapsed().as_millis(),
+                user = self.invocation.user.as_str(),
+                elapsed_ms = self.invocation.elapsed_ms(),
                 "Tug stopped the answer"
             ),
-            Err(error) => log_failure(
-                &self.user,
-                self.started,
-                Some(self.response_headers_ms),
-                error,
-            ),
+            Err(error) => self
+                .invocation
+                .log_failure(Some(self.response_headers_ms), error),
         }
         result
     }

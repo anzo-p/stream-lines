@@ -14,16 +14,15 @@ use crate::{
 };
 
 use super::{
+    Services,
     answer_recorder::AnswerRecorder,
     errors::{AppError, HttpError},
     reply_stream::ReplyStream,
     turns::check_turns_and_question,
 };
 
-pub(super) fn router(language_model: LanguageModel, store: Option<ConversationStore>) -> Router {
-    Router::new()
-        .route("/v1/language-model", post(reply))
-        .with_state((language_model, store))
+pub(super) fn router() -> Router<Services> {
+    Router::new().route("/v1/language-model", post(reply))
 }
 
 #[derive(Deserialize)]
@@ -35,7 +34,8 @@ struct LanguageModelQuestion {
 }
 
 async fn reply(
-    State((language_model, store)): State<(LanguageModel, Option<ConversationStore>)>,
+    State(language_model): State<LanguageModel>,
+    State(store): State<Option<ConversationStore>>,
     Extension(user): Extension<AuthenticatedUser>,
     payload: Result<Json<LanguageModelQuestion>, JsonRejection>,
 ) -> Result<Response, HttpError> {
@@ -58,8 +58,10 @@ async fn reply(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use serde_json::json;
+
+    use super::*;
+    use crate::domain::reply_stream::Failure;
 
     #[test]
     fn reads_the_question_of_the_protocol() {
@@ -180,7 +182,7 @@ mod tests {
                 &CONVERSATION_SETTINGS.language_model_limits,
             )
             .unwrap_err();
-            assert_eq!(error.details().0, code);
+            assert_eq!(Failure::from(error).code, code);
         }
     }
 }

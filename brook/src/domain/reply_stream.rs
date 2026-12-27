@@ -55,7 +55,8 @@ pub(crate) struct Done {
     pub(crate) conversation_version: Option<u64>,
 }
 
-#[derive(Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Failure {
     pub(crate) code: Cow<'static, str>,
     pub(crate) message: Cow<'static, str>,

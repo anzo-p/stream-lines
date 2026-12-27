@@ -1,5 +1,3 @@
-use std::borrow::Cow;
-
 use axum::{
     Json,
     extract::rejection::JsonRejection,
@@ -55,112 +53,120 @@ pub(super) enum AppError {
     InvalidUpstreamReply(&'static str),
 }
 
-impl AppError {
-    pub(super) fn details(self) -> (&'static str, Cow<'static, str>) {
+impl From<AppError> for Failure {
+    fn from(error: AppError) -> Self {
         let codes = failure_codes();
-        let (code, message) = match self {
-            Self::InvalidRequest(message) => ("invalid_request", message),
-            Self::InvalidMessages(message) => ("invalid_messages", message),
-            Self::InvalidPrompt(max_chars) => {
-                return (
-                    "invalid_prompt",
-                    format!("Provide a nonempty prompt of at most {max_chars} characters").into(),
-                );
+        let (code, message) = match error {
+            AppError::InvalidRequest(message) => ("invalid_request", message),
+            AppError::InvalidMessages(message) => ("invalid_messages", message),
+            AppError::InvalidPrompt(max_chars) => {
+                return Self {
+                    code: "invalid_prompt".into(),
+                    message: format!("Provide a nonempty prompt of at most {max_chars} characters")
+                        .into(),
+                };
             }
-            Self::QuestionTooLong {
+            AppError::QuestionTooLong {
                 max_messages,
                 max_chars,
             } => {
-                return (
-                    "question_too_long",
+                return Self {
+                    code: "question_too_long".into(),
+                    message:
                     format!(
                         "Send at most {max_messages} messages and {max_chars} characters. Leave out the oldest ones"
                     )
                     .into(),
-                );
+                };
             }
-            Self::InvalidConversation(message) => ("invalid_conversation", message),
-            Self::ConversationTooLong(max_bytes) => {
-                return (
-                    codes.conversation_too_long.as_str(),
-                    format!("A saved conversation can take at most {max_bytes} bytes").into(),
-                );
+            AppError::InvalidConversation(message) => ("invalid_conversation", message),
+            AppError::ConversationTooLong(max_bytes) => {
+                return Self {
+                    code: codes.conversation_too_long.as_str().into(),
+                    message: format!("A saved conversation can take at most {max_bytes} bytes")
+                        .into(),
+                };
             }
-            Self::ConversationNotFound => (
+            AppError::ConversationNotFound => (
                 codes.conversation_not_found.as_str(),
                 "There is no such conversation. It may have been deleted or expired",
             ),
-            Self::ConversationOutdated => (
+            AppError::ConversationOutdated => (
                 codes.conversation_outdated.as_str(),
                 "The conversation has changed elsewhere. Load it again",
             ),
-            Self::ConversationsNotConfigured => (
+            AppError::ConversationsNotConfigured => (
                 "conversations_not_configured",
                 "Conversations are not saved here",
             ),
-            Self::NotShareable => (
+            AppError::NotShareable => (
                 "not_shareable",
                 "Only a finished answer of equity research can be shared",
             ),
-            Self::NotRecorded => (
+            AppError::NotRecorded => (
                 "not_recorded",
                 "Only an answer recorded as the agent gave it can be shared, after questions and answers recorded the same way",
             ),
-            Self::EmailNotVerified => (
+            AppError::EmailNotVerified => (
                 "email_not_verified",
                 "Only a user with a verified email address can share an answer",
             ),
-            Self::SharedAnswerNotFound => (
+            AppError::SharedAnswerNotFound => (
                 codes.shared_answer_not_found.as_str(),
                 "This answer is not shared now. Sharing may have stopped, or expired",
             ),
-            Self::NotSharedByYou => (
+            AppError::NotSharedByYou => (
                 "not_shared_by_you",
                 "Only the user who shared the answer can stop sharing it",
             ),
-            Self::SharingNotConfigured => ("sharing_not_configured", "Answers are not shared here"),
-            Self::Unauthorized => (
+            AppError::SharingNotConfigured => {
+                ("sharing_not_configured", "Answers are not shared here")
+            }
+            AppError::Unauthorized => (
                 codes.unauthorized.as_str(),
                 "Missing or invalid bearer token",
             ),
-            Self::InsufficientScope(scope) => {
-                return (
-                    "insufficient_scope",
-                    format!("The {scope} scope is required").into(),
-                );
+            AppError::InsufficientScope(scope) => {
+                return Self {
+                    code: "insufficient_scope".into(),
+                    message: format!("The {scope} scope is required").into(),
+                };
             }
-            Self::Busy(message) => ("busy", message),
-            Self::EquityResearchNotConfigured => (
+            AppError::Busy(message) => ("busy", message),
+            AppError::EquityResearchNotConfigured => (
                 "equity_research_not_configured",
                 "Equity research is not available here",
             ),
-            Self::EquityResearchOffline => (
+            AppError::EquityResearchOffline => (
                 "equity_research_offline",
                 "The equity research agent is not running. Try again later",
             ),
-            Self::UnsupportedEquityResearchModel => (
+            AppError::UnsupportedEquityResearchModel => (
                 codes.unsupported_model.as_str(),
                 "Choose an equity research model in use",
             ),
-            Self::EquityResearchModelUnavailable => (
+            AppError::EquityResearchModelUnavailable => (
                 codes.model_unavailable.as_str(),
                 "The selected model is unavailable. Choose another model",
             ),
-            Self::AnswerStopped => (codes.stopped.as_str(), "Stopped"),
-            Self::PreferencesNotConfigured => (
+            AppError::AnswerStopped => (codes.stopped.as_str(), "Stopped"),
+            AppError::PreferencesNotConfigured => (
                 "preferences_not_configured",
                 "Preferences are not kept here",
             ),
-            Self::EncodeError => ("encode_error", "Could not encode the Tug request"),
-            Self::UpstreamTimeout(message) => ("upstream_timeout", message),
-            Self::UpstreamError(message) => ("upstream_error", message),
-            Self::UpstreamIncomplete => (
+            AppError::EncodeError => ("encode_error", "Could not encode the Tug request"),
+            AppError::UpstreamTimeout(message) => ("upstream_timeout", message),
+            AppError::UpstreamError(message) => ("upstream_error", message),
+            AppError::UpstreamIncomplete => (
                 "upstream_incomplete",
                 "Bedrock closed the stream before completing the response",
             ),
-            Self::InvalidUpstreamReply(message) => ("upstream_invalid", message),
+            AppError::InvalidUpstreamReply(message) => ("upstream_invalid", message),
         };
-        (code, message.into())
+        Self {
+            code: code.into(),
+            message: message.into(),
+        }
     }
 }
 
@@ -282,14 +288,6 @@ impl HttpError {
             error: AppError::InvalidRequest(message),
         }
     }
-
-    pub(super) fn into_payload(self) -> Failure {
-        let (code, message) = self.error.details();
-        Failure {
-            code: code.into(),
-            message,
-        }
-    }
 }
 
 impl From<AppError> for HttpError {
@@ -332,7 +330,7 @@ impl From<AppError> for HttpError {
 impl IntoResponse for HttpError {
     fn into_response(self) -> Response {
         let status = self.status;
-        let mut response = (status, Json(self.into_payload())).into_response();
+        let mut response = (status, Json(Failure::from(self.error))).into_response();
         if status == StatusCode::UNAUTHORIZED {
             response
                 .headers_mut()
@@ -352,7 +350,7 @@ mod tests {
         let error = HttpError::from(AppError::InvalidPrompt(123));
         assert_eq!(error.status, StatusCode::BAD_REQUEST);
         assert_eq!(
-            serde_json::to_value(error.into_payload()).unwrap(),
+            serde_json::to_value(Failure::from(error.error)).unwrap(),
             json!({"code": "invalid_prompt", "message": "Provide a nonempty prompt of at most 123 characters"}),
         );
     }

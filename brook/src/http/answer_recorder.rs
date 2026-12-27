@@ -11,11 +11,9 @@ use crate::{
     auth::AuthenticatedUser,
     clients::dynamodb::{ConversationStore, SavedConversation, StoreError},
     domain::{
-        conversation::{
-            AddedAnswer, Answer, AnswerIds, Conversation, MessageFailure, Turn, finished_pairs,
-        },
+        conversation::{AddedAnswer, Answer, AnswerIds, Conversation, Turn, finished_pairs},
         fingerprints::Fingerprints,
-        reply_stream::ReplyStreamEvent,
+        reply_stream::{Failure, ReplyStreamEvent},
     },
 };
 
@@ -66,7 +64,7 @@ impl AnswerRecorder {
         }
     }
 
-    pub(super) async fn save(&mut self, failure: Option<MessageFailure>) -> Option<u64> {
+    pub(super) async fn save(&mut self, failure: Option<Failure>) -> Option<u64> {
         self.answer.failure = failure;
         for attempt in 1..=ATTEMPTS {
             match self.try_to_save().await {

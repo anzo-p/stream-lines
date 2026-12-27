@@ -25,7 +25,10 @@ use crate::{
     },
 };
 
-use super::errors::{AppError, HttpError};
+use super::{
+    Services,
+    errors::{AppError, HttpError},
+};
 
 #[derive(Clone)]
 pub(crate) struct Sharing {
@@ -34,12 +37,11 @@ pub(crate) struct Sharing {
     pub(crate) users: UserDirectory,
 }
 
-pub(super) fn router(sharing: Option<Sharing>) -> Router {
+pub(super) fn router() -> Router<Services> {
     Router::new()
         .route("/v1/shared-answers", post(share))
         .route("/v1/shared-answers/{id}", get(read).delete(stop))
         .route("/v1/shared-answers/{id}/copy", post(copy))
-        .with_state(sharing)
 }
 
 #[derive(Deserialize)]

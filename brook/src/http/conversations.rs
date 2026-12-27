@@ -20,16 +20,18 @@ use crate::{
     },
 };
 
-use super::errors::{AppError, HttpError};
+use super::{
+    Services,
+    errors::{AppError, HttpError},
+};
 
-pub(super) fn router(store: Option<ConversationStore>) -> Router {
+pub(super) fn router() -> Router<Services> {
     Router::new()
         .route("/v1/conversations", get(list))
         .route("/v1/conversations/{id}", get(read).put(save).delete(remove))
         .layer(DefaultBodyLimit::max(
             CONVERSATION_SETTINGS.saved_conversation.max_bytes,
         ))
-        .with_state(store)
 }
 
 #[derive(Serialize)]

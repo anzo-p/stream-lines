@@ -19,25 +19,22 @@ use crate::{
 };
 
 use super::{
+    Services,
     answer_recorder::{AnswerRecorder, SentToTug},
     errors::{AppError, HttpError},
     reply_stream::ReplyStream,
     turns::check_turns_and_question,
 };
 
-pub(super) fn router(
-    agent: Option<EquityResearchAgent>,
-    store: Option<ConversationStore>,
-) -> Router {
+pub(super) fn router() -> Router<Services> {
     Router::new()
         .route("/v1/equity-research", post(reply))
         .route("/v1/equity-research/suggestions", post(suggest))
         .route("/v1/equity-research/stop", post(stop))
         .route("/v1/equity-research/preferences", delete(forget))
-        .with_state((agent, store))
 }
 
-type AgentState = State<(Option<EquityResearchAgent>, Option<ConversationStore>)>;
+type Agent = State<Option<EquityResearchAgent>>;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -51,7 +48,8 @@ struct EquityResearchQuestion {
 }
 
 async fn reply(
-    State((agent, store)): AgentState,
+    State(agent): Agent,
+    State(store): State<Option<ConversationStore>>,
     Extension(user): Extension<AuthenticatedUser>,
     payload: Result<Json<EquityResearchQuestion>, JsonRejection>,
 ) -> Result<Response, HttpError> {
@@ -105,7 +103,7 @@ struct QuestionDraft {
 }
 
 async fn suggest(
-    State((agent, _)): AgentState,
+    State(agent): Agent,
     Extension(user): Extension<AuthenticatedUser>,
     payload: Result<Json<QuestionDraft>, JsonRejection>,
 ) -> Result<Json<QuestionSuggestions>, HttpError> {
@@ -129,7 +127,7 @@ struct AnswerStop {
 }
 
 async fn stop(
-    State((agent, _)): AgentState,
+    State(agent): Agent,
     Extension(user): Extension<AuthenticatedUser>,
     payload: Result<Json<AnswerStop>, JsonRejection>,
 ) -> Result<StatusCode, HttpError> {
@@ -145,7 +143,7 @@ async fn stop(
 }
 
 async fn forget(
-    State((agent, _)): AgentState,
+    State(agent): Agent,
     Extension(user): Extension<AuthenticatedUser>,
 ) -> Result<StatusCode, HttpError> {
     let agent = agent.ok_or(AppError::EquityResearchNotConfigured)?;
