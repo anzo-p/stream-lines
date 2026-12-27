@@ -173,7 +173,7 @@
 			<div
 				class="prose prose-sm max-w-none overflow-x-auto text-answer prose-zinc dark:prose-invert prose-a:text-greenback prose-table:my-2 prose-thead:border-gold not-dark:prose-thead:border-b-2 prose-th:px-3 prose-td:px-3 [&_td_strong]:font-normal"
 			>
-				<!-- eslint-disable-next-line svelte/no-at-html-tags -- renderMarkdown keeps only formatting tags -->
+				<!-- eslint-disable-next-line svelte/no-at-html-tags -- renderMarkdown keeps only formatting and math tags -->
 				{@html html}
 			</div>
 		{/if}

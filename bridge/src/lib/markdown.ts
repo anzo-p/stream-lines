@@ -1,16 +1,31 @@
-import DOMPurify from 'dompurify';
-import { marked } from 'marked';
+import DOMPurify, { type Config } from 'dompurify';
+import { Marked, type TokensList } from 'marked';
+import {
+	formulaExtensions,
+	isFormulaToken,
+	putPlaceholders,
+	replacePlaceholdersWithFormulas,
+	type FormulaToken
+} from './formulas.ts';
+import { withoutInvisibleCharacters } from './helpers.ts';
 
-const ALLOWED_TAGS = [
-	...['p', 'br', 'hr', 'strong', 'em', 'del', 'code', 'pre', 'blockquote', 'a'],
-	...['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li'],
-	...['table', 'thead', 'tbody', 'tr', 'th', 'td']
-];
-const ALLOWED_ATTRS = ['href', 'align'];
+const MARKDOWN_CONFIG = {
+	ALLOWED_TAGS: [
+		...['p', 'br', 'hr', 'strong', 'em', 'del', 'code', 'pre', 'blockquote', 'a'],
+		...['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li'],
+		...['table', 'thead', 'tbody', 'tr', 'th', 'td']
+	],
+	ALLOWED_ATTR: ['href', 'align'],
+	ALLOW_ARIA_ATTR: false,
+	ALLOW_DATA_ATTR: false
+} satisfies Config;
 
-const INVISIBLE_OR_REORDERING_CHARACTERS_TO_FILTER_OUT =
-	// u200D, the zero-width joiner for emojis allowed
-	/[\u00AD\u200B\u200C\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF\u{E0000}-\u{E007F}]/gu;
+const markdown = new Marked({
+	async: false,
+	gfm: true,
+	breaks: true,
+	extensions: formulaExtensions
+});
 
 // Links open only on https, in a new tab, and show where they lead when their text does not.
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {
@@ -35,7 +50,16 @@ function httpsHost(href: string): string | null {
 }
 
 export function renderMarkdown(text: string): string {
-	const visible = text.replace(INVISIBLE_OR_REORDERING_CHARACTERS_TO_FILTER_OUT, '');
-	const html = marked.parse(visible, { async: false, gfm: true, breaks: true });
-	return DOMPurify.sanitize(html, { ALLOWED_TAGS, ALLOWED_ATTR: ALLOWED_ATTRS });
+	const tokens = markdown.lexer(withoutInvisibleCharacters(text));
+	const placeholders = putPlaceholders(formulaTokens(tokens));
+	const html = DOMPurify.sanitize(markdown.parser(tokens), MARKDOWN_CONFIG);
+	return placeholders.formulas.length ? replacePlaceholdersWithFormulas(html, placeholders) : html;
+}
+
+function formulaTokens(tokens: TokensList): FormulaToken[] {
+	const formulas: FormulaToken[] = [];
+	void markdown.walkTokens(tokens, (token) => {
+		if (isFormulaToken(token)) formulas.push(token);
+	});
+	return formulas;
 }

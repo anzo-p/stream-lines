@@ -49,6 +49,41 @@
 	white-space: nowrap;
 }
 
+/* A formula in an answer, in a box of its own like code. The box clips whatever the formula draws outside it, and keeps
+   the formula's text direction from reaching the text around it. Containment needs a block or an inline-block. */
+.math-block,
+.math-inline {
+	contain: content;
+	overflow: auto;
+	unicode-bidi: isolate;
+	border-radius: 0.375rem;
+}
+
+.math-block {
+	display: block;
+	max-height: 24rem;
+	margin-block: 1em;
+	padding: 0.75em 1em;
+	background-color: var(--tw-prose-pre-bg);
+	color: var(--tw-prose-pre-code);
+}
+
+.math-inline {
+	display: inline-block;
+	max-width: 100%;
+	max-height: 6em;
+	padding-inline: 0.3em;
+	vertical-align: middle;
+	background-color: color-mix(in oklab, currentColor 8%, transparent);
+}
+
+/* A formula KaTeX cannot draw, or has not loaded yet to draw: its source, as written. */
+.math-source {
+	font-family: var(--font-mono);
+	font-size: 0.875em;
+	white-space: pre-wrap;
+}
+
 [data-theme='dark'] {
 	color-scheme: dark;
 }
