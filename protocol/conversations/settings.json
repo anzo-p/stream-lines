@@ -80,7 +80,7 @@
       "nova": {
         "status": "inUse",
         "modelId": "eu.amazon.nova-2-lite-v1:0",
-        "maxTokens": 16384,
+        "maxTokens": 32768,
         "temperature": 0,
         "cachePrompt": true,
         "reasoningRequestFields": { "reasoningConfig": { "type": "enabled", "maxReasoningEffort": "medium" } }
