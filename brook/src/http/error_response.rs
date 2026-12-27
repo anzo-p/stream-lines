@@ -44,7 +44,9 @@ impl From<AppError> for HttpError {
             }
             AppError::ConversationOutdated | AppError::AnswerStopped => StatusCode::CONFLICT,
             AppError::Unauthorized => StatusCode::UNAUTHORIZED,
-            AppError::InsufficientScope(_) | AppError::NotSharedByYou => StatusCode::FORBIDDEN,
+            AppError::InsufficientScope(_)
+            | AppError::EmailNotVerified
+            | AppError::NotSharedByYou => StatusCode::FORBIDDEN,
             AppError::Busy(_)
             | AppError::EquityResearchNotConfigured
             | AppError::ConversationsNotConfigured

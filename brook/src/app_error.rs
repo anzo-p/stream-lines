@@ -26,6 +26,7 @@ pub(crate) enum AppError {
     ConversationOutdated,
     ConversationsNotConfigured,
     NotShareable,
+    EmailNotVerified,
     SharedAnswerNotFound,
     NotSharedByYou,
     SharingNotConfigured,
@@ -91,6 +92,10 @@ impl AppError {
             Self::NotShareable => (
                 "not_shareable",
                 "Only a finished answer of equity research can be shared",
+            ),
+            Self::EmailNotVerified => (
+                "email_not_verified",
+                "Only a user with a verified email address can share an answer",
             ),
             Self::SharedAnswerNotFound => (
                 codes.shared_answer_not_found.as_str(),
@@ -221,8 +226,13 @@ impl From<StoreError> for AppError {
 }
 
 impl From<DirectoryError> for AppError {
-    fn from(_: DirectoryError) -> Self {
-        Self::UpstreamError("Could not look up the user who shares the answer")
+    fn from(error: DirectoryError) -> Self {
+        match error {
+            DirectoryError::LookupFailed => {
+                Self::UpstreamError("Could not look up the user who shares the answer")
+            }
+            DirectoryError::EmailNotVerified => Self::EmailNotVerified,
+        }
     }
 }
 

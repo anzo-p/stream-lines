@@ -492,6 +492,15 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
+                /** @description `email_not_verified`: the sharer's email address is not verified. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["error"];
+                    };
+                };
                 /** @description `conversation_not_found`: never saved, deleted or expired. */
                 404: {
                     headers: {

@@ -65,7 +65,11 @@ async fn share(
         .get(&user, wanted.conversation_id)
         .await
         .map_err(AppError::from)?;
-    let shared_by = sharing.users.email(&user).await.map_err(AppError::from)?;
+    let shared_by = sharing
+        .users
+        .verified_email(&user)
+        .await
+        .map_err(AppError::from)?;
     let shared = SharedAnswer::from_conversation(&conversation, wanted.answer_id, shared_by)
         .ok_or(AppError::NotShareable)?;
     let id = shared_answer_id(&user, wanted.conversation_id, wanted.answer_id);
@@ -227,6 +231,25 @@ pub(super) mod tests {
         assert_eq!(
             (status, reply["code"].as_str()),
             (400, Some("not_shareable"))
+        );
+    }
+
+    #[tokio::test]
+    async fn shares_only_for_a_user_whose_email_is_verified() {
+        let table = DynamoDbFixture::default();
+        let users = CognitoFixture::with_users([("test-subject", SHARER)])
+            .with_unverified_email("test-subject");
+        let unverified = Sharing {
+            users: users.directory(),
+            ..sharing(&table)
+        };
+        let brook = Brook::serving(Some(table.store()), Some(unverified));
+        brook.put(TOKEN, &with_version(0)).await;
+
+        let (status, reply) = brook.share(TOKEN, &answer_id()).await;
+        assert_eq!(
+            (status, reply["code"].as_str()),
+            (403, Some("email_not_verified"))
         );
     }
 

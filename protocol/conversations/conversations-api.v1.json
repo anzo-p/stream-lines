@@ -212,6 +212,10 @@
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } }
           },
           "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": {
+            "description": "`email_not_verified`: the sharer's email address is not verified.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } }
+          },
           "404": {
             "description": "`conversation_not_found`: never saved, deleted or expired.",
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Failure" } } }

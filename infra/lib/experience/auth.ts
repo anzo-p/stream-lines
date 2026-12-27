@@ -34,6 +34,7 @@ export function addAuth(
       sesVerifiedDomain: settings.hostedZoneName
     }),
     featurePlan: cognito.FeaturePlan.ESSENTIALS,
+    keepOriginal: { email: true },
     mfa: cognitoIgnoresOwnCodeEmailUnlessMfaIsOptional,
     mfaSecondFactor: { email: true, otp: false, sms: false },
     removalPolicy: cdk.RemovalPolicy.RETAIN,
