@@ -16,7 +16,6 @@ pub(crate) struct ConversationAccess {
     pub(crate) token_header: HeaderName,
 }
 
-/// Replies are data, never pages: a browser must not render, frame or cache them.
 pub(super) async fn add_security_headers(request: Request, next: Next) -> Response {
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
@@ -118,10 +117,10 @@ pub(super) mod tests {
             .header(header::AUTHORIZATION, "AWS4-HMAC-SHA256 Credential=fixture")
             .header("x-viewer-authorization", &bearer);
 
+        let no_tug_to_ask = StatusCode::SERVICE_UNAVAILABLE;
         for (request, status) in [
             (in_authorization, StatusCode::UNAUTHORIZED),
-            // Past the token check, this Brook has no Tug to ask.
-            (in_configured, StatusCode::SERVICE_UNAVAILABLE),
+            (in_configured, no_tug_to_ask),
         ] {
             let response = app
                 .clone()

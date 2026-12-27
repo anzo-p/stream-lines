@@ -1,6 +1,6 @@
 use std::{collections::HashMap, sync::LazyLock, time::Duration};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use time::{
     OffsetDateTime, PrimitiveDateTime,
     format_description::{self, OwnedFormatItem, well_known::Rfc3339},
@@ -47,8 +47,7 @@ pub(crate) enum Mode {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Message {
     id: Uuid,
-    // Serde would otherwise accept a message that leaves parentId out.
-    #[serde(deserialize_with = "Option::deserialize")]
+    #[serde(deserialize_with = "present_even_if_null")]
     parent_id: Option<Uuid>,
     role: Role,
     text: String,
@@ -81,7 +80,6 @@ pub(crate) struct MessageFailure {
     pub(crate) message: String,
 }
 
-/// Where Brook saves the answer to a question.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct AnswerIds {
@@ -132,7 +130,6 @@ pub(crate) struct ConversationSummary {
 }
 
 impl Conversation {
-    /// Checks what serde does not. Says what is wrong, for the caller.
     pub(crate) fn validate(&self) -> Result<(), &'static str> {
         if self.title.trim().is_empty() {
             return Err("The conversation needs a title");
@@ -277,7 +274,6 @@ impl Conversation {
         self.messages.iter().find(|message| message.id == id)
     }
 
-    /// The messages from the first question down to this one.
     pub(crate) fn branch_to(&self, message_id: Uuid) -> Option<Vec<&Message>> {
         let by_id: HashMap<Uuid, &Message> = self
             .messages
@@ -347,6 +343,12 @@ pub(crate) fn linked_in_order(messages: &[&Message]) -> Vec<Message> {
         .collect()
 }
 
+fn present_even_if_null<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Uuid>, D::Error> {
+    Option::deserialize(deserializer)
+}
+
 fn is_utc_time(text: &str) -> bool {
     let year_has_no_sign = text.starts_with(|c: char| c.is_ascii_digit());
     year_has_no_sign && PrimitiveDateTime::parse(text, &*UTC_TIME).is_ok()
@@ -381,7 +383,6 @@ pub(crate) mod tests {
         api_contract::example("Conversation")
     }
 
-    /// Bridge first saves a conversation at version 0.
     pub(crate) fn with_version(version: u64) -> Value {
         let mut conversation = example();
         conversation["version"] = json!(version);
@@ -479,9 +480,12 @@ pub(crate) mod tests {
         };
         let messages = example()["messages"].as_array().unwrap().clone();
         let answer = &messages[3];
+        let first_question_and_its_answer = json!(&messages[2..]);
 
-        // Its question is a first one, beside another first question and its failed answer.
-        assert_eq!(branch(example(), answer), Some(json!(&messages[2..])));
+        assert_eq!(
+            branch(example(), answer),
+            Some(first_question_and_its_answer)
+        );
 
         let mut follow_up = example();
         follow_up["messages"][2]["parentId"] = messages[1]["id"].clone();

@@ -20,7 +20,9 @@ use crate::{
     conversation::{AnswerIds, Role, Turn},
 };
 
-use super::{error_response::HttpError, reply_stream::ReplyStream, turns::check_turns};
+use super::{
+    error_response::HttpError, reply_stream::ReplyStream, turns::check_turns_and_question,
+};
 
 pub(super) fn router(
     agent: Option<EquityResearchAgent>,
@@ -76,7 +78,7 @@ async fn reply(
         role: Role::User,
         content: prompt,
     });
-    check_turns(&messages, &CONVERSATION_SETTINGS.equity_research_limits)?;
+    check_turns_and_question(&messages, &CONVERSATION_SETTINGS.equity_research_limits)?;
     let (prompt, turns) = messages
         .split_last()
         .expect("the prompt is the last message");
@@ -178,12 +180,12 @@ mod tests {
     use serde_json::{Value, json};
 
     use crate::{
-        api_contract::{self, check_tug_request, equity_research_agent_example},
+        api_contract::{self, assert_tug_request_fits_api, equity_research_agent_example},
         auth::tests::{OTHER_USER_TOKEN, REFRESHED_TOKEN, TOKEN},
         clients::{dynamodb::tests::DynamoDbFixture, tug::TugRuntime},
         conversation::tests as conversation,
         http::tests::Brook,
-        reply_stream::tests::example,
+        reply_stream::tests::event_example,
     };
 
     use super::*;
@@ -196,9 +198,9 @@ mod tests {
 
     fn example_events() -> Vec<Value> {
         vec![
-            example("progress", &["message"]),
-            example("delta", &["text"]),
-            example("done", &[]),
+            event_example("progress", &["message"]),
+            event_example("delta", &["text"]),
+            event_example("done", &[]),
         ]
     }
 
@@ -248,7 +250,7 @@ mod tests {
             };
             let response = if uri.contains("/runtimes/") {
                 assert!(session.is_some(), "Brook supplies a session ID");
-                check_tug_request(&body);
+                assert_tug_request_fits_api(&body);
                 if self.starting && first {
                     let mut conflict = reply(
                         409,
@@ -309,8 +311,7 @@ mod tests {
             to_path.map(|call| call.body).collect()
         }
 
-        /// The session of each call to Tug.
-        fn sessions(&self) -> Vec<String> {
+        fn session_of_each_call(&self) -> Vec<String> {
             self.calls()
                 .into_iter()
                 .filter_map(|call| call.session)
@@ -366,15 +367,13 @@ mod tests {
         format!("mem-{page}-{}", "a".repeat(34))
     }
 
-    /// A failure for the models `opus`, `stopped`, `unknown` and `broken`, a progress update alone
-    /// for `cut-off`, and otherwise the protocol's example events.
     fn answer_to(question: &Value) -> String {
         let progress = "event: progress\ndata: {\"message\": \"Asking the model\"}\n\n";
         let failure = |code: &str| {
             format!("event: error\ndata: {{\"code\": \"{code}\", \"message\": \"detail\"}}\n\n")
         };
         match question["model"].as_str() {
-            Some("chart") => {
+            Some("with-an-unknown-event") => {
                 let mut events = example_events();
                 events.insert(1, json!({"event": "chart", "data": {"rows": []}}));
                 server_sent(&events)
@@ -482,13 +481,12 @@ mod tests {
                 asking_the_model.to_owned()
                     + "event: error\ndata: {\"code\":\"upstream_error\",\"message\":\"Tug response was interrupted\"}\n\n",
             ),
-            // Skips an event it does not know.
-            ("chart", streamed_examples.clone()),
+            ("with-an-unknown-event", streamed_examples.clone()),
         ] {
             assert_eq!(ask(&brook, TOKEN, with_model(model)).await, (200, events));
         }
 
-        let sessions = tug.sessions();
+        let sessions = tug.session_of_each_call();
         assert_eq!(sessions.len(), 11);
         assert_eq!(sessions[0].len(), 64);
         assert!(sessions[0].bytes().all(|byte| byte.is_ascii_hexdigit()));
@@ -740,7 +738,7 @@ mod tests {
             tug.sent_to("/invocations")[1..],
             [equity_research_agent_example("AnswerStop", 0)]
         );
-        let sessions = tug.sessions();
+        let sessions = tug.session_of_each_call();
         assert_eq!(sessions[1], sessions[0]);
     }
 
@@ -806,8 +804,7 @@ mod tests {
         json!({"prompt": "Test question", "model": model, "answerIds": answer_ids()}).to_string()
     }
 
-    /// The answer, streamed in full.
-    async fn answer(brook: &Brook, token: &str, model: &str) -> String {
+    async fn streamed_answer(brook: &Brook, token: &str, model: &str) -> String {
         let (status, reply) = brook
             .call_for_text(token, Method::POST, ASK, saving(model))
             .await;
@@ -823,7 +820,7 @@ mod tests {
     async fn saves_the_answer_before_it_says_done() {
         let brook = brook_with_saved_question().await;
 
-        let reply = answer(&brook, TOKEN, "sonnet").await;
+        let reply = streamed_answer(&brook, TOKEN, "sonnet").await;
 
         assert!(reply.contains("\"conversationVersion\":2"), "{reply}");
         let saved = saved(&brook).await;
@@ -838,8 +835,8 @@ mod tests {
                 "id": answer_ids()["answerId"],
                 "parentId": answer_ids()["questionId"],
                 "role": "assistant",
-                "text": example("delta", &["text"])["data"]["text"],
-                "progress": [example("progress", &["message"])["data"]["message"]],
+                "text": event_example("delta", &["text"])["data"]["text"],
+                "progress": [event_example("progress", &["message"])["data"]["message"]],
             })
         );
     }
@@ -848,7 +845,9 @@ mod tests {
     async fn saves_the_answer_when_the_caller_leaves() {
         let brook = brook_with_saved_question().await;
 
-        let response = brook.send(TOKEN, Method::POST, ASK, saving("sonnet")).await;
+        let response = brook
+            .send_unchecked(TOKEN, Method::POST, ASK, saving("sonnet"))
+            .await;
         assert_eq!(response.status().as_u16(), 200);
         drop(response);
 
@@ -865,7 +864,7 @@ mod tests {
     async fn saves_why_an_answer_failed() {
         let brook = brook_with_saved_question().await;
 
-        answer(&brook, TOKEN, "opus").await;
+        streamed_answer(&brook, TOKEN, "opus").await;
 
         let saved = saved(&brook).await;
         assert_eq!(saved["messages"][3]["failure"]["code"], "model_unavailable");
@@ -875,7 +874,7 @@ mod tests {
     async fn saves_an_answer_that_tug_stopped_as_stopped_by_the_user() {
         let brook = brook_with_saved_question().await;
 
-        let reply = answer(&brook, TOKEN, "stopped").await;
+        let reply = streamed_answer(&brook, TOKEN, "stopped").await;
 
         let stopped = json!({"code": "stopped", "message": "Stopped"});
         assert!(
@@ -922,7 +921,7 @@ mod tests {
             let table = DynamoDbFixture::default();
             let brook = brook(&TugFixture::default(), Some(table.store()));
             if brook_recorded_the_history {
-                table.record("test-subject", recorded.clone()).await;
+                table.record_all("test-subject", recorded.clone()).await;
             } else {
                 assert_eq!(brook.put(TOKEN, &recorded).await.0, 200);
             }
@@ -958,7 +957,7 @@ mod tests {
     async fn never_saves_an_answer_to_another_users_conversation() {
         let brook = brook_with_saved_question().await;
 
-        let reply = answer(&brook, OTHER_USER_TOKEN, "sonnet").await;
+        let reply = streamed_answer(&brook, OTHER_USER_TOKEN, "sonnet").await;
 
         assert!(reply.contains("event: done"), "{reply}");
         assert!(!reply.contains("conversationVersion"), "{reply}");

@@ -88,8 +88,8 @@ pub(crate) struct SavedConversationLimits {
     pub(crate) max_bytes: usize,
 }
 
-/// \uXXXX\uXXXX: a character outside the Basic Multilingual Plane, escaped in JSON.
-const MAX_JSON_BYTES_PER_CHAR: usize = 12;
+const ESCAPED_CHAR_OUTSIDE_BMP: &str = r"\ud83d\ude00";
+const MAX_JSON_BYTES_PER_CHAR: usize = ESCAPED_CHAR_OUTSIDE_BMP.len();
 const JSON_BYTES_PER_MESSAGE: usize = 64;
 const JSON_BYTES_AROUND_MESSAGES: usize = 1024;
 
@@ -201,9 +201,8 @@ mod tests {
         assert!(CONVERSATION_SETTINGS.stream_keepalive() > Duration::ZERO);
     }
 
-    /// As many messages as the limits allow, with all the characters, each one escaped in JSON.
-    fn longest_messages(limits: &TurnLimits, count: usize) -> (String, String) {
-        let content = "\\ud83d\\ude00".repeat(limits.max_chars / limits.max_messages);
+    fn longest_content_and_messages(limits: &TurnLimits, count: usize) -> (String, String) {
+        let content = ESCAPED_CHAR_OUTSIDE_BMP.repeat(limits.max_chars / limits.max_messages);
         let message = format!(r#"{{"role":"assistant","content":"{content}"}}"#);
         (content, vec![message; count].join(","))
     }
@@ -212,10 +211,10 @@ mod tests {
     fn fits_the_longest_question_of_either_mode_in_one_request() {
         let answer_ids = crate::api_contract::example("AnswerIds");
         let limits = &CONVERSATION_SETTINGS.language_model_limits;
-        let (_, messages) = longest_messages(limits, limits.max_messages);
+        let (_, messages) = longest_content_and_messages(limits, limits.max_messages);
         let to_language_model = format!(r#"{{"messages":[{messages}],"answerIds":{answer_ids}}}"#);
         let limits = &CONVERSATION_SETTINGS.equity_research_limits;
-        let (prompt, turns) = longest_messages(limits, limits.max_messages - 1);
+        let (prompt, turns) = longest_content_and_messages(limits, limits.max_messages - 1);
         let model = "m".repeat(32);
         let to_equity_research = format!(
             r#"{{"prompt":"{prompt}","model":"{model}","turns":[{turns}],"answerIds":{answer_ids}}}"#

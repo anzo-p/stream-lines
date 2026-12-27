@@ -83,7 +83,6 @@ impl TugReplyStream {
     }
 }
 
-/// Tug ends each event with an empty line.
 fn take_event(unread: &mut Vec<u8>) -> Option<Vec<u8>> {
     let end = unread.windows(2).position(|bytes| bytes == b"\n\n")?;
     let event = unread[..end].to_vec();
@@ -91,7 +90,6 @@ fn take_event(unread: &mut Vec<u8>) -> Option<Vec<u8>> {
     Some(event)
 }
 
-/// Tug sends each event as an `event:` line with its name and a `data:` line with its data.
 fn parse_event(event: &[u8]) -> Result<ReplyStreamEvent, TugError> {
     let event = std::str::from_utf8(event).map_err(|_| TugError::InvalidReply)?;
     let (mut name, mut data) = (None, None);
@@ -106,7 +104,7 @@ fn parse_event(event: &[u8]) -> Result<ReplyStreamEvent, TugError> {
         return Err(TugError::InvalidReply);
     };
     let data = serde_json::from_str(data).map_err(|_| TugError::InvalidReply)?;
-    match ReplyStreamEvent::read(name, data).map_err(|_| TugError::InvalidReply)? {
+    match ReplyStreamEvent::from_name_and_data(name, data).map_err(|_| TugError::InvalidReply)? {
         ReplyStreamEvent::Error(failure) => Err(reported(failure)),
         event => Ok(event),
     }

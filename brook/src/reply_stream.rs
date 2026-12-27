@@ -17,17 +17,20 @@ pub(crate) enum ReplyStreamEvent {
 }
 
 impl ReplyStreamEvent {
-    /// An event Brook does not know reads as `Unknown`, but a known one with the wrong data fails.
-    pub(crate) fn read(name: &str, data: Value) -> serde_json::Result<Self> {
-        serde_json::from_value(json!({"event": name, "data": data})).or_else(|error| {
-            match serde_json::from_value(json!({ "event": name })) {
-                Ok(Self::Unknown) => Ok(Self::Unknown),
-                _ => Err(error),
-            }
-        })
+    pub(crate) fn from_name_and_data(name: &str, data: Value) -> serde_json::Result<Self> {
+        let event = serde_json::from_value(json!({"event": name, "data": data}));
+        let name_is_unknown = || {
+            matches!(
+                serde_json::from_value(json!({ "event": name })),
+                Ok(Self::Unknown)
+            )
+        };
+        match event {
+            Err(_) if name_is_unknown() => Ok(Self::Unknown),
+            event => event,
+        }
     }
 
-    /// The event's name and its data as one line of JSON, as a server-sent event carries them.
     pub(crate) fn name_and_data(&self) -> serde_json::Result<(String, String)> {
         let tagged = serde_json::to_value(self)?;
         let name = tagged["event"].as_str().unwrap_or_default().to_owned();
@@ -69,8 +72,7 @@ pub(crate) mod tests {
         .expect("the reply events schema is JSON")
     }
 
-    /// The protocol's example of this event with exactly these fields.
-    pub(crate) fn example(event: &str, fields: &[&str]) -> Value {
+    pub(crate) fn event_example(event: &str, fields: &[&str]) -> Value {
         schema()["examples"]
             .as_array()
             .expect("the schema has examples")
@@ -95,7 +97,8 @@ pub(crate) mod tests {
 
     #[test]
     fn reads_the_done_of_a_tug_from_before_done_lost_its_fields() {
-        let done = ReplyStreamEvent::read("done", json!({"query_ids": ["query-1"]})).unwrap();
+        let done = ReplyStreamEvent::from_name_and_data("done", json!({"query_ids": ["query-1"]}))
+            .unwrap();
         assert_eq!(
             done,
             ReplyStreamEvent::Done(Done {
@@ -106,10 +109,10 @@ pub(crate) mod tests {
 
     #[test]
     fn knows_an_event_it_cannot_read_from_one_it_does_not_know() {
-        let chart = ReplyStreamEvent::read("chart", json!({"rows": [[1, 2]]}));
+        let chart = ReplyStreamEvent::from_name_and_data("chart", json!({"rows": [[1, 2]]}));
         assert_eq!(chart.unwrap(), ReplyStreamEvent::Unknown);
-        assert!(ReplyStreamEvent::read("delta", json!({"answer": "text"})).is_err());
-        assert!(ReplyStreamEvent::read("done", json!(null)).is_err());
+        assert!(ReplyStreamEvent::from_name_and_data("delta", json!({"answer": "text"})).is_err());
+        assert!(ReplyStreamEvent::from_name_and_data("done", json!(null)).is_err());
     }
 
     #[test]

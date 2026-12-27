@@ -25,8 +25,7 @@ use crate::{
 
 const PATIENCE: Duration = Duration::from_secs(10);
 const CONVERSATION_FORMAT: &str = "1";
-/// Answers shared before Brook checked that it had recorded every message have format 1. Brook
-/// no longer serves them.
+/// Format 1 is from before Brook recorded what it shares, and is no longer served.
 const SHARED_ANSWER_FORMAT: &str = "2";
 
 type Item = HashMap<String, AttributeValue>;
@@ -37,7 +36,6 @@ pub(crate) struct ConversationStore {
     table: String,
 }
 
-/// Each shared answer under its ID, with the user who shared it.
 #[derive(Clone)]
 pub(crate) struct SharedAnswerStore {
     client: Client,
@@ -53,10 +51,14 @@ pub(crate) enum StoreError {
     Failed,
 }
 
-/// A conversation as saved, with the fingerprints of the messages in it that Brook recorded.
 pub(crate) struct SavedConversation {
     pub(crate) conversation: Conversation,
     pub(crate) fingerprints: Fingerprints,
+}
+
+pub(crate) struct StoredSharedAnswer {
+    pub(crate) sharer_subject: String,
+    pub(crate) shared: SharedAnswer,
 }
 
 impl ConversationStore {
@@ -67,8 +69,7 @@ impl ConversationStore {
         }
     }
 
-    /// Newest first.
-    pub(crate) async fn list(
+    pub(crate) async fn list_newest_first(
         &self,
         user: &AuthenticatedUser,
     ) -> Result<Vec<ConversationSummary>, StoreError> {
@@ -131,7 +132,6 @@ impl ConversationStore {
         })
     }
 
-    /// Saves over the version that the caller last got, and returns the new version.
     pub(crate) async fn save(
         &self,
         user: &AuthenticatedUser,
@@ -152,7 +152,7 @@ impl ConversationStore {
         }
         let now = now();
         let mut item = key(user, conversation.id);
-        item.extend(stored(content, CONVERSATION_FORMAT, now));
+        item.extend(content_attributes(content, CONVERSATION_FORMAT, now));
         item.insert("version".to_owned(), number(conversation.version));
         if let Some(fingerprints) = fingerprints {
             item.insert("fingerprints".to_owned(), AttributeValue::S(fingerprints));
@@ -209,7 +209,6 @@ impl SharedAnswerStore {
         }
     }
 
-    /// Shares the answer under its ID, for KEPT_AFTER_LAST_SAVE from now.
     pub(crate) async fn put(
         &self,
         user: &AuthenticatedUser,
@@ -217,7 +216,11 @@ impl SharedAnswerStore {
         shared: &SharedAnswer,
     ) -> Result<(), StoreError> {
         let mut item = shared_answer_key(id);
-        item.extend(stored(json(shared)?, SHARED_ANSWER_FORMAT, now()));
+        item.extend(content_attributes(
+            json(shared)?,
+            SHARED_ANSWER_FORMAT,
+            now(),
+        ));
         item.insert("userId".to_owned(), AttributeValue::S(user.subject.clone()));
         let put = self
             .client
@@ -235,8 +238,7 @@ impl SharedAnswerStore {
         }
     }
 
-    /// The subject of the user who shared it, and what they shared.
-    pub(crate) async fn get(&self, id: Uuid) -> Result<Option<(String, SharedAnswer)>, StoreError> {
+    pub(crate) async fn get(&self, id: Uuid) -> Result<Option<StoredSharedAnswer>, StoreError> {
         let found = self
             .client
             .get_item()
@@ -252,12 +254,15 @@ impl SharedAnswerStore {
         else {
             return Ok(None);
         };
-        let sharer = item.get("userId").and_then(|user| user.as_s().ok());
-        let Some(sharer) = sharer else {
+        let sharer_subject = item.get("userId").and_then(|user| user.as_s().ok());
+        let Some(sharer_subject) = sharer_subject else {
             error!("a shared answer has no userId");
             return Err(StoreError::Failed);
         };
-        Ok(Some((sharer.clone(), read(&item, SHARED_ANSWER_FORMAT)?)))
+        Ok(Some(StoredSharedAnswer {
+            sharer_subject: sharer_subject.clone(),
+            shared: read(&item, SHARED_ANSWER_FORMAT)?,
+        }))
     }
 
     pub(crate) async fn delete(
@@ -315,8 +320,7 @@ fn json(value: &impl Serialize) -> Result<String, StoreError> {
     })
 }
 
-/// The attributes that keep content in its format, until KEPT_AFTER_LAST_SAVE from now.
-fn stored(content: String, format: &str, now: u64) -> Item {
+fn content_attributes(content: String, format: &str, now: u64) -> Item {
     HashMap::from([
         (
             "expiresAt".to_owned(),
@@ -397,10 +401,13 @@ pub(crate) mod tests {
     const CONVERSATIONS: &str = "conversations";
     const SHARED_ANSWERS: &str = "shared-answers";
 
-    /// The table, and the item's partition key and sort key in it.
-    type TableKey = (String, String, String);
+    #[derive(Clone, PartialEq, Eq, Hash)]
+    struct TableKey {
+        table: String,
+        partition_key: String,
+        sort_key: String,
+    }
 
-    /// Keeps the items of both tables by their key, and applies the conditions that Brook sends.
     #[derive(Clone, Default)]
     pub(crate) struct DynamoDbFixture(Arc<Mutex<HashMap<TableKey, Value>>>);
 
@@ -418,8 +425,7 @@ pub(crate) mod tests {
             aws_answered_by(move |operation, request| fixture.reply(operation, request))
         }
 
-        /// Saves a conversation as if Brook had recorded every message in it.
-        pub(crate) async fn record(&self, subject: &str, conversation: Value) {
+        pub(crate) async fn record_all(&self, subject: &str, conversation: Value) {
             self.record_all_but(subject, conversation, &[]).await;
         }
 
@@ -463,10 +469,15 @@ pub(crate) mod tests {
             let table = request["TableName"].as_str().unwrap();
             let key = |item: &Value| {
                 let part = |name: &str| item[name]["S"].as_str().unwrap().to_owned();
-                match table {
-                    CONVERSATIONS => (table.into(), part("userId"), part("conversationId")),
-                    SHARED_ANSWERS => (table.into(), part("sharedAnswerId"), String::new()),
+                let (partition_key, sort_key) = match table {
+                    CONVERSATIONS => (part("userId"), part("conversationId")),
+                    SHARED_ANSWERS => (part("sharedAnswerId"), String::new()),
                     other => panic!("Brook has no table {other}"),
+                };
+                TableKey {
+                    table: table.into(),
+                    partition_key,
+                    sort_key,
                 }
             };
             let values = &request["ExpressionAttributeValues"];
@@ -513,7 +524,9 @@ pub(crate) mod tests {
                     let user = values[":user"]["S"].as_str().unwrap();
                     let found: Vec<_> = items
                         .iter()
-                        .filter(|((of, owner, _), item)| of == table && owner == user && live(item))
+                        .filter(|(key, item)| {
+                            key.table == table && key.partition_key == user && live(item)
+                        })
                         .map(|(_, item)| item)
                         .collect();
                     (200, json!({"Items": found, "Count": found.len()}))

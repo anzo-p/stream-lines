@@ -2,13 +2,11 @@ use aws_lc_rs::hmac;
 
 use crate::auth::AuthenticatedUser;
 
-/// The user's AgentCore Runtime session, which keeps the user's questions on Tug's own microVMs.
 pub(super) fn session_id(key: &hmac::Key, user: &AuthenticatedUser) -> String {
     keyed_user_id(key, b"brook-tug-session-v1", user)
 }
 
-/// The user's actor in AgentCore Memory, under which their equity research preferences are kept. It
-/// must stay the same for as long as they do, so the key must too.
+/// The user's preferences are kept under it, so neither it nor the key may change.
 pub(super) fn actor_id(key: &hmac::Key, user: &AuthenticatedUser) -> String {
     keyed_user_id(key, b"brook-equity-research-actor-v1", user)
 }

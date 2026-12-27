@@ -9,11 +9,9 @@ use super::TugError;
 
 const RUNTIME_ARN_MAX_AGE: Duration = Duration::from_secs(60);
 
-/// Where Brook finds Tug.
 #[derive(Clone)]
 pub enum TugRuntime {
     Fixed(Arc<str>),
-    /// A Parameter Store parameter holding the ARN, for a Tug that gets a new one on every deploy.
     Parameter(Arc<RuntimeParameter>),
 }
 
@@ -76,8 +74,7 @@ impl TugRuntime {
         Ok(arn)
     }
 
-    /// A Tug deployed again has a new ARN.
-    pub(super) fn forget(&self) {
+    pub(super) fn forget_arn(&self) {
         if let Self::Parameter(parameter) = self {
             *parameter
                 .last_read
@@ -155,7 +152,7 @@ mod tests {
             assert_eq!(runtime.arn().await.ok().as_deref(), Some(RUNTIME_ARN));
         }
         assert_eq!(*fixture.reads.lock().unwrap(), 1);
-        runtime.forget();
+        runtime.forget_arn();
         assert_eq!(runtime.arn().await.ok().as_deref(), Some(RUNTIME_ARN));
         assert_eq!(*fixture.reads.lock().unwrap(), 2);
     }

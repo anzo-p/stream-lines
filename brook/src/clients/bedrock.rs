@@ -19,7 +19,6 @@ use crate::{
     reply_stream::{Delta, Done, ReplyStreamEvent},
 };
 
-// The protocol of Bedrock ConverseStream API is entirely defined by AWS
 #[derive(Clone)]
 pub struct LanguageModel {
     client: Client,
@@ -139,7 +138,6 @@ impl LanguageModel {
     }
 }
 
-/// The tokens the model read and wrote, for Brook's log.
 struct Usage {
     input_tokens: i32,
     output_tokens: i32,

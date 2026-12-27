@@ -6,7 +6,6 @@ use crate::config::CONVERSATION_SETTINGS;
 
 const MAX_SUGGESTIONS_BYTES: usize = 64 * 1024;
 
-/// Wordings of a draft question that Tug can answer from its data.
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct QuestionSuggestions {

@@ -81,7 +81,7 @@ pub(crate) mod tests {
     use tower::ServiceExt;
 
     use crate::{
-        api_contract::{check_reply, conversations_api},
+        api_contract::{assert_reply_fits_api, conversations_api},
         auth::tests::{TOKEN, fixed_key},
         clients::dynamodb::tests::DynamoDbFixture,
         conversation::tests::example,
@@ -141,8 +141,7 @@ pub(crate) mod tests {
             ))
         }
 
-        /// Brook's reply, unread and unchecked.
-        pub(crate) async fn send(
+        pub(crate) async fn send_unchecked(
             &self,
             token: &str,
             method: Method,
@@ -159,7 +158,6 @@ pub(crate) mod tests {
             self.0.clone().oneshot(request).await.unwrap()
         }
 
-        /// Brook's reply as text, such as a stream of events.
         pub(crate) async fn call_for_text(
             &self,
             token: &str,
@@ -167,11 +165,10 @@ pub(crate) mod tests {
             path: &str,
             body: impl Into<Body>,
         ) -> (u16, String) {
-            let response = self.send(token, method.clone(), path, body).await;
-            checked(method, path, response).await
+            let response = self.send_unchecked(token, method.clone(), path, body).await;
+            checked_against_api(method, path, response).await
         }
 
-        /// Brook's reply as JSON. Null when it has none.
         pub(crate) async fn call(
             &self,
             token: &str,
@@ -190,7 +187,7 @@ pub(crate) mod tests {
                 .body(Body::empty())
                 .unwrap();
             let response = self.0.clone().oneshot(request).await.unwrap();
-            let (status, body) = checked(method, path, response).await;
+            let (status, body) = checked_against_api(method, path, response).await;
             (status, serde_json::from_str(&body).unwrap_or(Value::Null))
         }
 
@@ -209,14 +206,13 @@ pub(crate) mod tests {
         }
     }
 
-    /// The reply's status and body, checked against the conversations API.
-    async fn checked(method: Method, path: &str, response: Response) -> (u16, String) {
+    async fn checked_against_api(method: Method, path: &str, response: Response) -> (u16, String) {
         let status = response.status().as_u16();
         let body = axum::body::to_bytes(response.into_body(), 1 << 20)
             .await
             .unwrap();
         let body = String::from_utf8(body.to_vec()).unwrap();
-        check_reply(method.as_str(), path, status, &body);
+        assert_reply_fits_api(method.as_str(), path, status, &body);
         (status, body)
     }
 
@@ -238,7 +234,6 @@ pub(crate) mod tests {
                 }
                 let method = Method::from_bytes(name.to_uppercase().as_bytes()).unwrap();
                 let (status, reply) = brook.call(TOKEN, method.clone(), &path, "{}").await;
-                // Without a route, axum refuses with an empty reply.
                 let answered_by_brook = status < 300 || reply["code"].is_string();
                 assert!(answered_by_brook, "{name} {path}: {status}");
                 let (status, _) = brook.call_without_token(method, &path).await;

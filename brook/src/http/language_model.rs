@@ -15,7 +15,9 @@ use crate::{
     conversation::{AnswerIds, Turn},
 };
 
-use super::{error_response::HttpError, reply_stream::ReplyStream, turns::check_turns};
+use super::{
+    error_response::HttpError, reply_stream::ReplyStream, turns::check_turns_and_question,
+};
 
 pub(super) fn router(language_model: LanguageModel, store: Option<ConversationStore>) -> Router {
     Router::new()
@@ -39,7 +41,7 @@ async fn reply(
     let Json(request) = payload.map_err(|error| {
         HttpError::invalid_request(error, "Expected a JSON body containing messages")
     })?;
-    check_turns(
+    check_turns_and_question(
         &request.messages,
         &CONVERSATION_SETTINGS.language_model_limits,
     )?;
@@ -63,7 +65,7 @@ mod tests {
         let question: LanguageModelQuestion =
             serde_json::from_value(crate::api_contract::example("LanguageModelQuestion")).unwrap();
         assert!(
-            check_turns(
+            check_turns_and_question(
                 &question.messages,
                 &CONVERSATION_SETTINGS.language_model_limits
             )
@@ -83,7 +85,7 @@ mod tests {
         }))
         .unwrap();
         assert!(
-            check_turns(
+            check_turns_and_question(
                 &request.messages,
                 &CONVERSATION_SETTINGS.language_model_limits
             )
@@ -120,7 +122,7 @@ mod tests {
             let request: LanguageModelQuestion =
                 serde_json::from_value(json!({"messages": messages})).unwrap();
             assert!(
-                check_turns(
+                check_turns_and_question(
                     &request.messages,
                     &CONVERSATION_SETTINGS.language_model_limits
                 )
@@ -155,7 +157,10 @@ mod tests {
         let answer = "a".repeat(limits.max_chars - 2 * max_question_chars);
 
         let fits = ask(vec![question.clone(), answer.clone(), question.clone()]);
-        assert!(check_turns(&fits.messages, &CONVERSATION_SETTINGS.language_model_limits).is_ok());
+        assert!(
+            check_turns_and_question(&fits.messages, &CONVERSATION_SETTINGS.language_model_limits)
+                .is_ok()
+        );
 
         for (contents, code) in [
             (vec![question.clone() + "q"], "invalid_prompt"),
@@ -169,7 +174,7 @@ mod tests {
             ),
         ] {
             let request = ask(contents);
-            let error = check_turns(
+            let error = check_turns_and_question(
                 &request.messages,
                 &CONVERSATION_SETTINGS.language_model_limits,
             )
