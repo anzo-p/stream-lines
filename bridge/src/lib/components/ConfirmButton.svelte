@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { tick, type Snippet } from 'svelte';
+	import Confirmation from './Confirmation.svelte';
 
 	type Props = {
 		label: string;
@@ -17,7 +18,7 @@
 		class: buttonClass,
 		children,
 		message,
-		cancelCaption = "Don't",
+		cancelCaption,
 		confirmCaption,
 		placement,
 		onconfirm
@@ -94,30 +95,16 @@
 				placement === 'above' ? 'bottom-full mb-1' : 'top-full mt-1'
 			]}
 		>
-			{#if failure}
-				<p role="alert" class="text-red-700 dark:text-red-300">{failure}</p>
-			{:else}
-				<p class="text-zinc-600 dark:text-zinc-300">{message}</p>
-			{/if}
-			<div class="mt-2 flex justify-end gap-1">
-				<button
-					bind:this={cancel}
-					type="button"
-					disabled={confirming}
-					onclick={close}
-					class="rounded-full px-3 py-1 hover:bg-zinc-200 disabled:opacity-50 dark:hover:bg-zinc-800"
-				>
-					{cancelCaption}
-				</button>
-				<button
-					type="button"
-					disabled={confirming}
-					onclick={() => void confirm()}
-					class="rounded-full bg-attention px-3 py-1 text-white hover:bg-attention/85 disabled:opacity-50"
-				>
-					{failure ? 'Try again' : confirmCaption}
-				</button>
-			</div>
+			<Confirmation
+				bind:cancelButton={cancel}
+				{message}
+				{failure}
+				{cancelCaption}
+				{confirmCaption}
+				{confirming}
+				oncancel={close}
+				onconfirm={() => void confirm()}
+			/>
 		</div>
 	{/if}
 </div>

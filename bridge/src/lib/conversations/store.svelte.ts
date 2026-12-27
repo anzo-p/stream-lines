@@ -1,5 +1,4 @@
 import type { SentConversation } from '../brook/conversations.ts';
-import type { SharedAnswer } from '../brook/shared-answers.ts';
 import { withId } from '../helpers.ts';
 import { equityResearchModels } from '../protocol/settings.ts';
 import { Answers } from './answers.svelte.ts';
@@ -13,7 +12,7 @@ import {
 import { inListOrder, positionNextTo, topPosition, type Side } from './list-order.ts';
 import { ConversationSync } from './sync.svelte.ts';
 import { needsShorterTitle, shorterTitle, titleOf } from './titles.ts';
-import { sharedMessagesIn } from './wire.ts';
+import { savedConversationIn } from './wire.ts';
 import { branchesOf, newestEndAfter, type Message } from './message-tree.ts';
 
 export type Mode = SentConversation['mode'];
@@ -167,22 +166,12 @@ class Conversations {
 		if (question) await this.edit(question, question.text);
 	}
 
-	receive(shared: SharedAnswer) {
-		if (this.all.some(withId(shared.id))) return;
-		const messages = sharedMessagesIn(shared);
-		this.all.unshift(
-			newConversation({
-				id: shared.id,
-				title: titleOf(messages[0].text),
-				mode: shared.mode,
-				equityResearchModel: inUse(shared.equityResearchModel),
-				sharedBy: shared.sharedBy,
-				listPosition: topPosition(this.all),
-				messages,
-				shownMessageId: shared.answer.id
-			})
-		);
-		this.#changed(this.all[0]);
+	addSaved(conversation: SentConversation) {
+		if (this.all.some(withId(conversation.id))) return;
+		storeDeletedIds(deletedIds().filter((id) => id !== conversation.id));
+		const saved = savedConversationIn(conversation);
+		this.all.unshift({ ...saved, equityResearchModel: inUse(saved.equityResearchModel) });
+		this.#store();
 	}
 
 	showBranch(question: Message, branchIndex: number) {

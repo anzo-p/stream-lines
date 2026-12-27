@@ -51,6 +51,24 @@ function readableTime(text: string | undefined): number | null {
 	return Number.isNaN(time) ? null : time;
 }
 
+export function savedConversationIn(sent: SentConversation): Conversation {
+	const { id, version, title, mode, equityResearchModel, sharedBy, updatedAt, listPosition } = sent;
+	return {
+		id,
+		title,
+		mode,
+		equityResearchModel,
+		sharedBy,
+		messages: messagesIn(sent),
+		shownMessageId: sent.shownMessageId,
+		updatedAt: Date.parse(updatedAt),
+		listPosition: listPosition ?? Date.parse(updatedAt),
+		version,
+		needsLoading: false,
+		needsSaving: false
+	};
+}
+
 export function notLoaded({
 	id,
 	title,
