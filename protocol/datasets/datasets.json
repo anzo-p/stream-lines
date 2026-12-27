@@ -296,35 +296,10 @@
         "mapping": "price-change-v1"
       }
     },
-    "index-daily-change-regular-hours-equal-weight": {
-      "schema": "price-change.v1.schema.json",
-      "aggregationPeriod": "P1D",
-      "grain": "One row per day for this project's equal-weight index of the securities in these datasets. It is rebalanced daily: each day it moves by the mean close-to-close change of its members, so every member weighs the same. It shows the average member, not the market, and is not the S&P 500 or a copy of it. Ticker and company are INDEX.",
-      "timestampSemantics": "UTC midnight at the start of the index date.",
-      "regularTradingHoursSemantics": "Regular trading hours only.",
-      "key": [
-        "marketTimestamp",
-        "ticker"
-      ],
-      "sessionSemantics": "The index date is the New York session date. Its row covers the regular session, 09:30 to 16:00 New York time, or to 13:00 on early-close days. The closing auction is not included.",
-      "coverageSemantics": "One row per session date on which any member traded in regular hours. Weekends and market holidays have no rows.",
-      "derivedFrom": {
-        "securities-daily-change-regular-hours": {
-          "on": [
-            "marketTimestamp"
-          ],
-          "description": "Each price field is the previous index close times the sum over the same date's member rows of weightInEqualIndex * that field / prevPriceChangeClose. A member counts from its second day: on its first, its weightInEqualIndex is 0. A member's contribution to the index's move of a day, in index points, is the index's prevPriceChangeClose * weightInEqualIndex * (priceChangeClose / prevPriceChangeClose - 1). The contributions add up to the index's priceChangeClose - prevPriceChangeClose, and those of several days can be summed. totalTradingValue is the sum over all member rows."
-        }
-      },
-      "influx": {
-        "measurement": "index-daily-change-regular-hours-equal-weight",
-        "mapping": "price-change-v1"
-      }
-    },
     "index-daily-change-regular-hours-cap-weight": {
       "schema": "price-change.v1.schema.json",
       "aggregationPeriod": "P1D",
-      "grain": "One row per day for this project's cap-weight index of the securities in these datasets. Each day it moves by its members' close-to-close changes, each weighted by its market cap at the previous close. It follows the S&P 500's daily, weekly and monthly moves closely, but it is not the S&P 500 or a copy of it: it has fewer members, and its long-run growth differs. Its purpose is to trace the market's moves back to the companies behind them. Ticker and company are INDEX.",
+      "grain": "One row per day for this project's cap-weight index. Each day it moves by its member companies' close-to-close price changes, each weighted by its market cap at the previous close. Its daily, weekly and monthly moves follow the S&P 500's closely enough to stand in for the market's moves, and its members' contributions show which companies drove them. It is not the official index: it has fewer members, and its level and its returns over years differ from the S&P 500's. Ticker and company are INDEX.",
       "timestampSemantics": "UTC midnight at the start of the index date.",
       "regularTradingHoursSemantics": "Regular trading hours only.",
       "key": [
@@ -463,20 +438,20 @@
         ]
       }
     },
-    "index-daily-change-extended-hours-equal-weight": {
+    "index-daily-change-regular-hours-equal-weight": {
       "schema": "price-change.v1.schema.json",
       "aggregationPeriod": "P1D",
-      "grain": "One row per day for this project's equal-weight index of the securities in these datasets. It is rebalanced daily: each day it moves by the mean close-to-close change of its members, so every member weighs the same. It shows the average member, not the market, and is not the S&P 500 or a copy of it. Ticker and company are INDEX.",
+      "grain": "One row per day for this project's equal-weight index. It is rebalanced daily: each day it moves by the mean close-to-close price change of its member companies. So it shows how the typical member did, rather than the few largest companies that drive most of the cap-weight index and the S&P 500. Over days and weeks it can move quite differently from the S&P 500, so it does not stand in for the market. Compared with the cap-weight index over the same dates, it shows whether a move was broad or led by the largest companies. Ticker and company are INDEX.",
       "timestampSemantics": "UTC midnight at the start of the index date.",
-      "regularTradingHoursSemantics": "Includes extended trading hours.",
+      "regularTradingHoursSemantics": "Regular trading hours only.",
       "key": [
         "marketTimestamp",
         "ticker"
       ],
-      "sessionSemantics": "The index date is the New York calendar date. Its row covers every 30-minute window of that date, including pre-market, after-hours and overnight trading. Overnight windows on a Sunday evening are in no row.",
-      "coverageSemantics": "One row per New York date on which any member traded. Weekends and market holidays have no rows.",
+      "sessionSemantics": "The index date is the New York session date. Its row covers the regular session, 09:30 to 16:00 New York time, or to 13:00 on early-close days. The closing auction is not included.",
+      "coverageSemantics": "One row per session date on which any member traded in regular hours. Weekends and market holidays have no rows.",
       "derivedFrom": {
-        "securities-daily-change-extended-hours": {
+        "securities-daily-change-regular-hours": {
           "on": [
             "marketTimestamp"
           ],
@@ -484,14 +459,131 @@
         }
       },
       "influx": {
-        "measurement": "index-daily-change-extended-hours-equal-weight",
+        "measurement": "index-daily-change-regular-hours-equal-weight",
         "mapping": "price-change-v1"
+      },
+      "athena": {
+        "catalog": "AwsDataCatalog",
+        "catalogService": "AWS Glue",
+        "database": "stream_lines_equity_research",
+        "table": "index_daily_change_regular_hours_equal_weight",
+        "owner": "floorist",
+        "partitionPeriod": "P1Y",
+        "description": "Athena reads the snapshot selected by the Glue table. For a partitioned snapshot, Glue resolves each partition to an S3 manifest listing the Parquet files.",
+        "storage": {
+          "service": "Amazon S3",
+          "format": "parquet"
+        },
+        "columns": [
+          {
+            "property": "marketTimestamp",
+            "name": "market_timestamp",
+            "arrowType": "timestamp",
+            "unit": "millisecond",
+            "timezone": "UTC",
+            "glueType": "timestamp",
+            "nullable": false
+          },
+          {
+            "property": "ticker",
+            "name": "ticker",
+            "arrowType": "utf8",
+            "glueType": "string",
+            "nullable": false
+          },
+          {
+            "property": "company",
+            "name": "company",
+            "arrowType": "utf8",
+            "glueType": "string",
+            "nullable": false
+          },
+          {
+            "property": "regularTradingHours",
+            "name": "regular_trading_hours",
+            "arrowType": "boolean",
+            "glueType": "boolean",
+            "nullable": false
+          },
+          {
+            "property": "priceChangeOpen",
+            "name": "price_change_open",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": false
+          },
+          {
+            "property": "priceChangeClose",
+            "name": "price_change_close",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": false
+          },
+          {
+            "property": "priceChangeHigh",
+            "name": "price_change_high",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": false
+          },
+          {
+            "property": "priceChangeLow",
+            "name": "price_change_low",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": false
+          },
+          {
+            "property": "priceChangeAvg",
+            "name": "price_change_avg",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": false
+          },
+          {
+            "property": "prevPriceChangeClose",
+            "name": "prev_price_change_close",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": false
+          },
+          {
+            "property": "totalTradingValue",
+            "name": "total_trading_value",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": false
+          },
+          {
+            "property": "weightInEqualIndex",
+            "name": "weight_in_equal_index",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": false
+          },
+          {
+            "property": "weightInCapIndex",
+            "name": "weight_in_cap_index",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": false
+          }
+        ],
+        "partitionKeys": [
+          {
+            "name": "partition_start",
+            "property": "marketTimestamp",
+            "glueType": "string",
+            "format": "yyyy-MM-dd",
+            "description": "UTC date on which the partition starts. It says nothing about the last date with data: new rows are added to the end of the newest partition, so a partition whose period contains the current date is still open and holds the days published so far."
+          }
+        ]
       }
     },
     "index-daily-change-extended-hours-cap-weight": {
       "schema": "price-change.v1.schema.json",
       "aggregationPeriod": "P1D",
-      "grain": "One row per day for this project's cap-weight index of the securities in these datasets. Each day it moves by its members' close-to-close changes, each weighted by its market cap at the previous close. It follows the S&P 500's daily, weekly and monthly moves closely, but it is not the S&P 500 or a copy of it: it has fewer members, and its long-run growth differs. Its purpose is to trace the market's moves back to the companies behind them. Ticker and company are INDEX.",
+      "grain": "One row per day for this project's cap-weight index. Each day it moves by its member companies' close-to-close price changes, each weighted by its market cap at the previous close. Its daily, weekly and monthly moves follow the S&P 500's closely enough to stand in for the market's moves, and its members' contributions show which companies drove them. It is not the official index: it has fewer members, and its level and its returns over years differ from the S&P 500's. Ticker and company are INDEX.",
       "timestampSemantics": "UTC midnight at the start of the index date.",
       "regularTradingHoursSemantics": "Includes extended trading hours.",
       "key": [
@@ -510,6 +602,31 @@
       },
       "influx": {
         "measurement": "index-daily-change-extended-hours-cap-weight",
+        "mapping": "price-change-v1"
+      }
+    },
+    "index-daily-change-extended-hours-equal-weight": {
+      "schema": "price-change.v1.schema.json",
+      "aggregationPeriod": "P1D",
+      "grain": "One row per day for this project's equal-weight index. It is rebalanced daily: each day it moves by the mean close-to-close price change of its member companies. So it shows how the typical member did, rather than the few largest companies that drive most of the cap-weight index and the S&P 500. Over days and weeks it can move quite differently from the S&P 500, so it does not stand in for the market. Compared with the cap-weight index over the same dates, it shows whether a move was broad or led by the largest companies. Ticker and company are INDEX.",
+      "timestampSemantics": "UTC midnight at the start of the index date.",
+      "regularTradingHoursSemantics": "Includes extended trading hours.",
+      "key": [
+        "marketTimestamp",
+        "ticker"
+      ],
+      "sessionSemantics": "The index date is the New York calendar date. Its row covers every 30-minute window of that date, including pre-market, after-hours and overnight trading. Overnight windows on a Sunday evening are in no row.",
+      "coverageSemantics": "One row per New York date on which any member traded. Weekends and market holidays have no rows.",
+      "derivedFrom": {
+        "securities-daily-change-extended-hours": {
+          "on": [
+            "marketTimestamp"
+          ],
+          "description": "Each price field is the previous index close times the sum over the same date's member rows of weightInEqualIndex * that field / prevPriceChangeClose. A member counts from its second day: on its first, its weightInEqualIndex is 0. A member's contribution to the index's move of a day, in index points, is the index's prevPriceChangeClose * weightInEqualIndex * (priceChangeClose / prevPriceChangeClose - 1). The contributions add up to the index's priceChangeClose - prevPriceChangeClose, and those of several days can be summed. totalTradingValue is the sum over all member rows."
+        }
+      },
+      "influx": {
+        "measurement": "index-daily-change-extended-hours-equal-weight",
         "mapping": "price-change-v1"
       }
     },

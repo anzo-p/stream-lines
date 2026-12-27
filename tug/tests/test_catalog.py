@@ -17,6 +17,7 @@ from tug.model_context.partitions import PartitionPeriod, Partitions
 PRICES = "securities-semi-hourly-prices"
 SECURITIES_DAILY = "securities-daily-change-regular-hours"
 INDEX_DAILY = "index-daily-change-regular-hours-cap-weight"
+EQUAL_WEIGHT_INDEX_DAILY = "index-daily-change-regular-hours-equal-weight"
 INCOME = "company-income-statements"
 BALANCE = "company-balance-sheets"
 CASH_FLOWS = "company-cash-flows"
@@ -45,6 +46,7 @@ class CatalogTests(unittest.TestCase):
                 PRICES: ("securities_semi_hourly_prices", "P1M"),
                 SECURITIES_DAILY: ("securities_daily_change_regular_hours", "P1Y"),
                 INDEX_DAILY: ("index_daily_change_regular_hours_cap_weight", "P1Y"),
+                EQUAL_WEIGHT_INDEX_DAILY: ("index_daily_change_regular_hours_equal_weight", "P1Y"),
                 INCOME: ("company_income_statements", "P1Y"),
                 BALANCE: ("company_balance_sheets", "P1Y"),
                 CASH_FLOWS: ("company_cash_flows", "P1Y"),

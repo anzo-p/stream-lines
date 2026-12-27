@@ -89,8 +89,8 @@ ORDER BY new_york_date""",
     ),
     Recipe(
         "Returns of all tickers from the first close to the last close in the dates, ranked. To "
-        "include the first day's own move, start from the session before it. The index works the "
-        "same way in its own table",
+        "include the first day's own move, start from the session before it. Both indexes work "
+        "the same way in their own tables",
         {"daily": DAILY},
         """SELECT ticker, 100.0 * (MAX_BY(price_change_close, market_timestamp)
     / MIN_BY(price_change_close, market_timestamp) - 1) AS return_pct,
@@ -118,9 +118,9 @@ SELECT COUNT(return_pct) AS returns, AVG(return_pct) AS avg_return_pct,
 FROM returns""",
     ),
     Recipe(
-        "Biggest gainers of the latest session from close to close, against the index. LAG needs the "
-        "previous session, so for a given day also read the ten days before it, and filter the day "
-        "only in the outer SELECT",
+        "Biggest gainers of the latest session from close to close, against the cap-weight "
+        "index. LAG needs the previous session, so for a given day also read the ten days before "
+        "it, and filter the day only in the outer SELECT",
         {"daily": DAILY, "index": INDEX},
         """WITH changes AS (
   SELECT ticker, company, market_timestamp, 100.0 * (price_change_close / LAG(price_change_close)
@@ -143,9 +143,9 @@ ORDER BY c.change_pct DESC
 LIMIT 10""",
     ),
     Recipe(
-        "Which companies drove the index over the dates: each one's contribution in percentage "
-        "points, and the index's own change, which all contributions add up to. It goes from "
-        "close to close, as the index itself does, and weighs each company by its "
+        "Which companies drove the cap-weight index over the dates: each one's contribution in "
+        "percentage points, and the index's own change, which all contributions add up to. It "
+        "goes from close to close, as the index itself does, and weighs each company by its "
         "weight_in_cap_index. For the biggest drags, order ascending",
         {"daily": DAILY, "index": INDEX},
         """WITH members AS (
