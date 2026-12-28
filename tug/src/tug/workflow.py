@@ -23,6 +23,7 @@ from .model_context.instructions import (
     MARKDOWN_ONLY,
     PREFERENCES,
     PYTHON_AFTER_SQL_LIMIT,
+    budget_left,
 )
 from .model_context.partitions import Partitions
 from .model_context.sql.guard import MAX_RESULT_ROWS
@@ -56,6 +57,7 @@ class _ResearchState:
     sql_attempts: int = 0
     python_sessions: int = 0
     asked_for_markdown: bool = False
+    told_of_sql_limit: bool = False
     last_stop_reason: str | None = None
     # The answer so far, for when the turns run out before the model gives one.
     outcome: str = "query_limit"
@@ -393,13 +395,16 @@ class EquityResearchWorkflow:
             tool_results = self._execute_tool_calls(
                 turn.tool_calls, state, published, settings, invocation
             )
-            conversation.add_tool_results(tool_results)
+            conversation.add_tool_results(
+                tool_results, budget_left=self._budget_left(state, settings)
+            )
         return self._research_result(state, invocation)
 
     def _turn_rules(
         self, state: _ResearchState, settings: LiveSettings, last_model_turn: bool
     ) -> tuple[bool, str | None]:
-        """Whether the next turn is the final one, and the instruction for it."""
+        """Whether the next turn is the final one, and the instruction for it. The model is told
+        of the SQL limit once, since the conversation keeps what it was told."""
         sql_exhausted = state.sql_attempts >= settings.max_query_attempts
         python_available = (
             self.interpreter is not None
@@ -408,7 +413,23 @@ class EquityResearchWorkflow:
         )
         if (sql_exhausted and not python_available) or last_model_turn:
             return True, FINAL_ANSWER
-        return False, PYTHON_AFTER_SQL_LIMIT if sql_exhausted else None
+        if sql_exhausted and not state.told_of_sql_limit:
+            state.told_of_sql_limit = True
+            return False, PYTHON_AFTER_SQL_LIMIT
+        return False, None
+
+    def _budget_left(self, state: _ResearchState, settings: LiveSettings) -> str:
+        python_sessions_left = (
+            None
+            if self.interpreter is None
+            else settings.max_python_sessions - state.python_sessions
+        )
+        return budget_left(
+            settings.max_query_attempts - state.sql_attempts,
+            settings.max_query_attempts,
+            python_sessions_left,
+            settings.max_python_sessions,
+        )
 
     def _take_answer(
         self,

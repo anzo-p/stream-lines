@@ -192,7 +192,7 @@ class QuestionHelperTests(unittest.TestCase):
         self.assertEqual(
             write["messages"],
             [
-                {"role": "user", "content": [{"text": DRAFT["draft"]}]},
+                {"role": "user", "content": [{"text": DRAFT["draft"]}, {"text": WORK_IT_OUT}]},
                 {"role": "assistant", "content": [{"text": ANALYSIS}]},
                 {"role": "user", "content": [{"text": WRITE_QUESTIONS}]},
             ],

@@ -229,7 +229,8 @@ class PartitionTests(unittest.TestCase):
                                     }
                                 ],
                             }
-                        }
+                        },
+                        {"text": "SQL attempts left: 9 of 10."},
                     ],
                 },
             ],
