@@ -83,6 +83,7 @@ class ModelContextTests(unittest.TestCase):
             published,
             tools=equity_research_tools(catalog),
             max_rows=75,
+            max_chars=6_000,
             max_query_attempts=8,
             today=TODAY,
         )
@@ -106,7 +107,7 @@ class ModelContextTests(unittest.TestCase):
         self.assertIn("one partition per calendar month.", context)
         self.assertIn("one partition per calendar year.", context)
         self.assertIn("Today's UTC date is 2026-12-14.", context)
-        self.assertIn("75 rows per query.", context)
+        self.assertIn("at most 75 rows and 6,000 characters per query", context)
         self.assertIn("up to 8 SQL attempts", context)
 
     def test_statements_are_dated_by_fiscal_period_and_have_no_sessions(self) -> None:
@@ -188,6 +189,7 @@ class ModelContextTests(unittest.TestCase):
                     },
                     tools=tools,
                     max_rows=75,
+                    max_chars=6_000,
                     max_query_attempts=8,
                     max_python_sessions=3,
                 )

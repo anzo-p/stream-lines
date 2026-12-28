@@ -26,7 +26,7 @@ from .model_context.instructions import (
 )
 from .model_context.partitions import Partitions
 from .model_context.sql.guard import MAX_RESULT_ROWS
-from .model_context.sql.tables import MAX_SHOWN_ROWS, AthenaTables
+from .model_context.sql.tables import MAX_SHOWN_BYTES, MAX_SHOWN_ROWS, AthenaTables
 from .model_context.tools import (
     QUERY_ATHENA_TOOL,
     RUN_PYTHON_TOOL,
@@ -469,6 +469,7 @@ class EquityResearchWorkflow:
             published,
             tools=self.tools,
             max_rows=MAX_SHOWN_ROWS,
+            max_chars=MAX_SHOWN_BYTES,
             max_query_attempts=settings.max_query_attempts,
             max_python_sessions=settings.max_python_sessions,
         )
