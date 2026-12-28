@@ -8,7 +8,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 from ..invocation import Invocation
 
 MAX_CODE_CHARS = 8_000
-MAX_OUTPUT_CHARS = 6_000
+MAX_OUTPUT_CHARS = 2_500
 # Generous on purpose: real analysis code can take a while, and giving up early just to
 # return a vague "unavailable" is worse than waiting. Clamped below to whatever is actually
 # left of the request deadline. The client's read_timeout (set in app.py) is kept above this
@@ -129,6 +129,12 @@ def _code_result(result: dict[str, Any]) -> dict[str, Any]:
         "output": output[:MAX_OUTPUT_CHARS],
         "truncated": len(output) > MAX_OUTPUT_CHARS,
     }
+    if reply["truncated"]:
+        reply["truncation_note"] = (
+            f"The code printed {len(output):,} characters, and only the first "
+            f"{MAX_OUTPUT_CHARS:,} are shown. Print only the totals, rankings or few rows that "
+            "the answer needs."
+        )
     if result.get("isError") or structured.get("exitCode", 0) != 0:
         reply["error"] = "Python execution failed."
     return reply

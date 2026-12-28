@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, Mock, patch
 
 from botocore.exceptions import ClientError
 from fixtures import bars_catalog, published_glue
+from jsonschema import Draft202012Validator
 
 from tug.aws.athena import Athena, QueryResult, QueryRows, ResultTooLarge
 from tug.aws.bedrock import Bedrock, BedrockModel, ModelBusy
@@ -16,6 +17,7 @@ from tug.aws.live_settings import LiveSettings, LiveSettingsParameter
 from tug.invocation import Invocation, RequestStopped
 from tug.model_context.instructions import FINAL_ANSWER, MARKDOWN_ONLY, PYTHON_AFTER_SQL_LIMIT
 from tug.model_context.publication import CatalogMismatch
+from tug.model_context.schemas import RUN_PYTHON_OUTPUT
 from tug.model_context.sql.tables import AthenaTables
 from tug.model_context.tools import QUERY_ATHENA_TOOL, RUN_PYTHON_TOOL
 from tug.prompt_screen import PromptScreen
@@ -828,6 +830,29 @@ class QueryLimitsTests(unittest.TestCase):
         interpreter.run.assert_not_called()
         sent = self.client.converse.call_args.kwargs["messages"][-1]["content"][0]
         self.assertIn("too large", sent["toolResult"]["content"][0]["json"]["error"])
+
+    def test_python_output_past_the_limit_is_cut_with_a_note_on_how_much_was_printed(self) -> None:
+        def stream_with(text: str) -> MagicMock:
+            stream = MagicMock()
+            stream.__iter__.return_value = iter(
+                [{"result": {"content": [{"type": "text", "text": text}]}}]
+            )
+            return stream
+
+        printed = "1234567890" * 300
+        aws = Mock()
+        aws.start_code_interpreter_session.return_value = {"sessionId": "session1"}
+        aws.invoke_code_interpreter.side_effect = [
+            {"stream": stream_with("Written")},
+            {"stream": stream_with(printed)},
+        ]
+        interpreter = CodeInterpreter(aws, "interpreter", logging.getLogger("test-tug-python"))
+
+        result = interpreter.run("print(numbers)", {}, self.invocation)
+
+        self.assertEqual((result["output"], result["truncated"]), (printed[:2_500], True))
+        self.assertIn("printed 3,000 characters", result["truncation_note"])
+        Draft202012Validator(RUN_PYTHON_OUTPUT).validate(result)
 
     def test_python_stops_the_session_after_an_aws_error(self) -> None:
         aws = Mock()
