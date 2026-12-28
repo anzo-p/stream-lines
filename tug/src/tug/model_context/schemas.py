@@ -49,6 +49,7 @@ RUN_PYTHON_OUTPUT = {
             "properties": {
                 "output": {"type": "string"},
                 "truncated": {"type": "boolean"},
+                "truncation_note": {"type": "string"},
                 "error": {"type": "string"},
             },
             "required": ["output", "truncated"],

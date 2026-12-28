@@ -16,10 +16,13 @@ TOOL_SELECTION = (
 
 SQL_RULES = (
     "Use Athena engine 3 SQL. Compute metrics in SQL when practical, and return only relevant rows. "
+    "When a question covers many companies, aggregate across them in SQL, such as sums or medians "
+    "per date, so that the result does not grow with the number of companies. "
     "The tool returns at most {max_rows} rows and {max_chars:,} characters per query, so select "
     "only the columns the answer needs. "
-    "You have up to {max_query_attempts} SQL attempts, including rejected queries. "
-    "Use the remaining attempts to correct SQL syntax or type errors.\n"
+    "You have up to {max_query_attempts} SQL attempts, including rejected queries, and each tool "
+    "result tells how many are left. Plan the queries before the first one, and keep a few "
+    "attempts for fixing errors.\n"
     "For dated queries, use literal TIMESTAMP or DATE bounds on the table's {date_columns} in the "
     "WHERE clause of each SELECT that reads a table, including scans inside CTEs and joined tables. "
     "Include the start date and use the day after the last date as the exclusive upper bound. "
@@ -72,6 +75,21 @@ PYTHON_AFTER_SQL_LIMIT = (
     f"Use {RUN_PYTHON_TOOL} if more analysis of the available {QUERY_ATHENA_TOOL} results would help. "
     "Otherwise, give your final answer using the evidence already collected."
 )
+
+
+def budget_left(
+    sql_attempts_left: int,
+    max_query_attempts: int,
+    python_sessions_left: int | None,
+    max_python_sessions: int,
+) -> str:
+    """What is left of the research budget after a turn's tool calls."""
+    left = f"SQL attempts left: {sql_attempts_left} of {max_query_attempts}."
+    if python_sessions_left is not None:
+        left += (
+            f" {RUN_PYTHON_TOOL} sessions left: {python_sessions_left} of {max_python_sessions}."
+        )
+    return left
 
 
 def python_analysis(max_sessions: int | None) -> str:

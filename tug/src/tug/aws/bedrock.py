@@ -151,6 +151,10 @@ class Conversation:
             new_input=self._new_input_chars + len(instruction or ""), reply=message["content"]
         )
         self._new_input_chars = 0
+        if instruction is not None:
+            # Replay the messages as sent, so the next call starts the same and reads them from
+            # the cache.
+            self._messages[-1] = messages[-1]
         if stop_reason == _TOOL_USE:
             # Replay the full message, including any signed reasoning blocks.
             self._messages.append(message)
@@ -213,10 +217,15 @@ class Conversation:
         self._messages.append({"role": "user", "content": [{"text": instruction}]})
         self._new_input_chars += len(instruction)
 
-    def add_tool_results(self, results: Sequence[tuple[str, dict[str, Any]]]) -> None:
+    def add_tool_results(
+        self, results: Sequence[tuple[str, dict[str, Any]]], *, budget_left: str
+    ) -> None:
         message = {
             "role": "user",
-            "content": [tool_result(call_id, result) for call_id, result in results],
+            "content": [
+                *(tool_result(call_id, result) for call_id, result in results),
+                {"text": budget_left},
+            ],
         }
         self._messages.append(message)
         self._new_input_chars += _content_chars(message)

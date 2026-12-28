@@ -1,12 +1,14 @@
 import json
 import logging
 import unittest
+from itertools import pairwise
 from time import monotonic
 from typing import Any, cast
 from unittest.mock import MagicMock, Mock, patch
 
 from botocore.exceptions import ClientError
 from fixtures import bars_catalog, published_glue
+from jsonschema import Draft202012Validator
 
 from tug.aws.athena import Athena, QueryResult, QueryRows, ResultTooLarge
 from tug.aws.bedrock import Bedrock, BedrockModel, ModelBusy
@@ -16,6 +18,7 @@ from tug.aws.live_settings import LiveSettings, LiveSettingsParameter
 from tug.invocation import Invocation, RequestStopped
 from tug.model_context.instructions import FINAL_ANSWER, MARKDOWN_ONLY, PYTHON_AFTER_SQL_LIMIT
 from tug.model_context.publication import CatalogMismatch
+from tug.model_context.schemas import RUN_PYTHON_OUTPUT
 from tug.model_context.sql.tables import AthenaTables
 from tug.model_context.tools import QUERY_ATHENA_TOOL, RUN_PYTHON_TOOL
 from tug.prompt_screen import PromptScreen
@@ -136,8 +139,9 @@ class QueryLimitsTests(unittest.TestCase):
         self.assertIn("toolConfig", final)
         content = final["messages"][-1]["content"]
         self.assertEqual(content[-1], {"text": FINAL_ANSWER})
+        self.assertEqual(content[-2], {"text": "SQL attempts left: 0 of 2."})
         self.assertEqual(
-            content[-2]["toolResult"]["content"][0]["json"],
+            content[-3]["toolResult"]["content"][0]["json"],
             {
                 "error": "Tool unavailable. Answer using the results already returned.",
             },
@@ -203,6 +207,67 @@ class QueryLimitsTests(unittest.TestCase):
         final_turn = self.client.converse.call_args.kwargs["messages"][-1]
         self.assertIn("error", final_turn["content"][0]["toolResult"]["content"][0]["json"])
         self.assertEqual(final_turn["content"][-1], {"text": FINAL_ANSWER})
+
+    def test_each_tool_result_tells_what_is_left_of_the_budget(self) -> None:
+        interpreter = Mock()
+        interpreter.run.return_value = {"output": "40", "truncated": False}
+        self.tables.query.return_value = query_result("query-1")
+        python_arguments = {"code": "print(athena_results)", "query_ids": ["query-1"]}
+        self.client.converse.side_effect = [
+            tool_turn("first query"),
+            tools_turn(("python-1", RUN_PYTHON_TOOL, python_arguments)),
+            text_turn("40 bars."),
+        ]
+
+        self.answer(
+            max_query_attempts=3,
+            max_model_turns=4,
+            max_python_sessions=2,
+            interpreter=cast(CodeInterpreter, interpreter),
+        )
+
+        sent = [
+            call.kwargs["messages"][-1]["content"][-1]
+            for call in self.client.converse.call_args_list
+        ]
+        self.assertEqual(
+            sent[1:],
+            [
+                {"text": f"SQL attempts left: 2 of 3. {RUN_PYTHON_TOOL} sessions left: 2 of 2."},
+                {"text": f"SQL attempts left: 2 of 3. {RUN_PYTHON_TOOL} sessions left: 1 of 2."},
+            ],
+        )
+
+    def test_after_the_sql_limit_each_call_resends_the_last_one_unchanged(self) -> None:
+        interpreter = Mock()
+        interpreter.run.return_value = {"output": "40", "truncated": False}
+        self.tables.query.return_value = query_result("query-1")
+        python_arguments = {"code": "print(athena_results)", "query_ids": ["query-1"]}
+        self.client.converse.side_effect = [
+            tool_turn("first query"),
+            tools_turn(("python-1", RUN_PYTHON_TOOL, python_arguments)),
+            tools_turn(("python-2", RUN_PYTHON_TOOL, python_arguments)),
+            text_turn("40 bars."),
+        ]
+
+        outcome, _ = self.answer(
+            max_query_attempts=1,
+            max_model_turns=5,
+            max_python_sessions=3,
+            interpreter=cast(CodeInterpreter, interpreter),
+        )
+
+        self.assertEqual(outcome, "answered")
+        requests = [call.kwargs["messages"] for call in self.client.converse.call_args_list]
+        for earlier, later in pairwise(requests):
+            self.assertEqual(later[: len(earlier)], earlier)
+        told = [
+            block
+            for message in requests[-1]
+            for block in message["content"]
+            if block == {"text": PYTHON_AFTER_SQL_LIMIT}
+        ]
+        self.assertEqual(len(told), 1)
 
     def test_output_limit_retains_evidence_and_labels_partial_text(self) -> None:
         self.tables.query.return_value = query_result("query-1")
@@ -400,7 +465,11 @@ class QueryLimitsTests(unittest.TestCase):
         self.assertEqual((outcome, reply), ("answered", "40 bars."))
         aws.start_code_interpreter_session.assert_called_once()
         sent = self.client.converse.call_args_list[1].kwargs["messages"][-1]["content"]
-        results_by_id = {entry["toolResult"]["toolUseId"]: entry["toolResult"] for entry in sent}
+        results_by_id = {
+            entry["toolResult"]["toolUseId"]: entry["toolResult"]
+            for entry in sent
+            if "toolResult" in entry
+        }
         self.assertNotIn("error", results_by_id["tool-sql"]["content"][0]["json"])
         self.assertEqual(results_by_id["tool-python"]["content"][0]["json"]["output"], "Result: 40")
 
@@ -665,7 +734,9 @@ class QueryLimitsTests(unittest.TestCase):
         self.assertEqual(
             second["new_input_chars"],
             sum(
-                len(json.dumps(block["toolResult"]["content"]))
+                len(block["text"])
+                if "text" in block
+                else len(json.dumps(block["toolResult"]["content"]))
                 for block in second_request["messages"][-1]["content"]
             ),
         )
@@ -828,6 +899,29 @@ class QueryLimitsTests(unittest.TestCase):
         interpreter.run.assert_not_called()
         sent = self.client.converse.call_args.kwargs["messages"][-1]["content"][0]
         self.assertIn("too large", sent["toolResult"]["content"][0]["json"]["error"])
+
+    def test_python_output_past_the_limit_is_cut_with_a_note_on_how_much_was_printed(self) -> None:
+        def stream_with(text: str) -> MagicMock:
+            stream = MagicMock()
+            stream.__iter__.return_value = iter(
+                [{"result": {"content": [{"type": "text", "text": text}]}}]
+            )
+            return stream
+
+        printed = "1234567890" * 300
+        aws = Mock()
+        aws.start_code_interpreter_session.return_value = {"sessionId": "session1"}
+        aws.invoke_code_interpreter.side_effect = [
+            {"stream": stream_with("Written")},
+            {"stream": stream_with(printed)},
+        ]
+        interpreter = CodeInterpreter(aws, "interpreter", logging.getLogger("test-tug-python"))
+
+        result = interpreter.run("print(numbers)", {}, self.invocation)
+
+        self.assertEqual((result["output"], result["truncated"]), (printed[:2_500], True))
+        self.assertIn("printed 3,000 characters", result["truncation_note"])
+        Draft202012Validator(RUN_PYTHON_OUTPUT).validate(result)
 
     def test_python_stops_the_session_after_an_aws_error(self) -> None:
         aws = Mock()
