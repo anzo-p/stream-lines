@@ -9,7 +9,7 @@ from .guard import read_only_sql
 
 # What the model sees of a result. Python gets all of it.
 MAX_SHOWN_ROWS = 100
-MAX_SHOWN_BYTES = 24_000
+MAX_SHOWN_BYTES = 8_000
 
 _Result = TypeVar("_Result")
 

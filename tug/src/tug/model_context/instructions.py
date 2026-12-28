@@ -16,7 +16,8 @@ TOOL_SELECTION = (
 
 SQL_RULES = (
     "Use Athena engine 3 SQL. Compute metrics in SQL when practical, and return only relevant rows. "
-    "The tool returns at most {max_rows} rows per query. "
+    "The tool returns at most {max_rows} rows and {max_chars:,} characters per query, so select "
+    "only the columns the answer needs. "
     "You have up to {max_query_attempts} SQL attempts, including rejected queries. "
     "Use the remaining attempts to correct SQL syntax or type errors.\n"
     "For dated queries, use literal TIMESTAMP or DATE bounds on the table's {date_columns} in the "

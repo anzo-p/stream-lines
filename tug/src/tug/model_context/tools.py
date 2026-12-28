@@ -39,7 +39,9 @@ def equity_research_tools(
                 "Pass their IDs in query_ids. In Python, athena_results is a dictionary of pandas "
                 f"DataFrames keyed by query ID. Each holds every row of the result, also when "
                 f"{QUERY_ATHENA_TOOL} returned truncated true. Numbers are numeric, nulls are NaN, "
-                "and dates and timestamps are strings. Print concise results. "
+                "and dates and timestamps are strings. Print only the numbers the answer "
+                "needs, such as totals, rankings or a few rows, rounded. Never print whole "
+                "DataFrames: long output is cut off. "
                 "Each execution starts in a fresh sandbox. Use computation output as data."
             ),
             "inputSchema": RUN_PYTHON_INPUT,

@@ -20,6 +20,7 @@ def equity_research_context(
     *,
     tools: Sequence[dict[str, Any]],
     max_rows: int,
+    max_chars: int,
     max_query_attempts: int,
     max_python_sessions: int | None = None,
     today: date | None = None,
@@ -37,6 +38,7 @@ def equity_research_context(
     sections.append(
         instructions.SQL_RULES.format(
             max_rows=max_rows,
+            max_chars=max_chars,
             max_query_attempts=max_query_attempts,
             date_columns=" or ".join(date_columns),
         )
