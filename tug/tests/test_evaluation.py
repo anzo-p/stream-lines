@@ -1,3 +1,5 @@
+import json
+import logging
 import unittest
 from contextlib import redirect_stdout
 from io import StringIO
@@ -7,12 +9,14 @@ from fixtures import protocol_file
 from evaluation.deployed import (
     PAUSES_WHEN_BUSY_SECONDS,
     ReplyWithSummary,
+    Summaries,
     TugReply,
     ask_again_while_busy,
     read_reply,
 )
 from evaluation.grading import numbers, problems
 from tug.http.api import server_sent
+from tug.invocation import INVOCATION_COMPLETED, MODEL_CALL_COMPLETED
 
 EXAMPLES = protocol_file("reply-stream.v1.schema.json")["examples"]
 
@@ -64,6 +68,24 @@ class BusyModelTests(unittest.TestCase):
 
         self.assertEqual(summary["busy_tries"], len(PAUSES_WHEN_BUSY_SECONDS))
         self.assertEqual(len(pauses), len(PAUSES_WHEN_BUSY_SECONDS))
+
+
+class SummariesTests(unittest.TestCase):
+    def test_keeps_the_model_calls_of_each_request_with_its_summary(self) -> None:
+        summaries = Summaries()
+        for event, request_id, call in [
+            (MODEL_CALL_COMPLETED, "first", 1),
+            (MODEL_CALL_COMPLETED, "second", 1),
+            (MODEL_CALL_COMPLETED, "first", 2),
+            (INVOCATION_COMPLETED, "first", None),
+        ]:
+            line = {"event": event, "request_id": request_id, "call": call}
+            summaries.emit(logging.makeLogRecord({"msg": json.dumps(line)}))
+
+        self.assertEqual(
+            [call["call"] for call in summaries.by_request["first"]["model_calls"]], [1, 2]
+        )
+        self.assertNotIn("second", summaries.by_request)
 
 
 class GradingTests(unittest.TestCase):

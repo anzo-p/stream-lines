@@ -16,7 +16,7 @@ from ..invocation import (
     Invocation,
     RequestDeadlineExceeded,
     RequestStopped,
-    invocation_logger,
+    log_event,
 )
 from ..model_context.publication import CatalogMismatch
 from ..question_helper import QuestionHelper
@@ -51,7 +51,6 @@ def register_routes(
     question_helper: QuestionHelper,
 ) -> None:
     app.config["MAX_CONTENT_LENGTH"] = MAX_BODY_BYTES
-    completions = invocation_logger()
     stoppable_answers = StoppableAnswers()
 
     @app.get("/ping")
@@ -60,7 +59,9 @@ def register_routes(
         return {"status": "HealthyBusy" if answer_workers.busy else "Healthy"}
 
     def log_completion(invocation: Invocation, status: int) -> None:
-        completions.info("%s", json.dumps(invocation.summary(status), separators=(",", ":")))
+        for line in invocation.model_call_lines():
+            log_event(line)
+        log_event(invocation.summary(status))
 
     @app.after_request
     def finish_invocation(response: Response) -> Response:
