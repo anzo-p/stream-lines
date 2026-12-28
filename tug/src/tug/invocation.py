@@ -1,6 +1,7 @@
+import json
 import logging
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import astuple, dataclass
 from threading import Event, Lock
@@ -12,6 +13,8 @@ from .conversation import patience_seconds
 
 REQUEST_TIMEOUT = patience_seconds("tug")
 QUESTION_HELPER_TIMEOUT = patience_seconds("questionHelper")
+INVOCATION_COMPLETED = "invocation_completed"
+MODEL_CALL_COMPLETED = "model_call_completed"
 
 
 class RequestDeadlineExceeded(Exception):
@@ -39,6 +42,28 @@ class TokenUsage:
         return TokenUsage(*(mine + theirs for mine, theirs in zip(astuple(self), astuple(other))))
 
 
+@dataclass(frozen=True)
+class CallSizes:
+    """Characters of one model call. new_input is what Tug added to the conversation for the
+    call, apart from the model's own earlier replies. The others are the parts of the reply."""
+
+    new_input: int = 0
+    reasoning: int = 0
+    redacted_reasoning_bytes: int = 0
+    text: int = 0
+    tool_input: int = 0
+
+
+@dataclass(frozen=True)
+class ModelCall:
+    model_id: str
+    stop_reason: str
+    tools: tuple[str, ...]
+    usage: TokenUsage
+    sizes: CallSizes
+    bedrock_ms: int
+
+
 def invocation_logger() -> logging.Logger:
     logger = logging.getLogger("tug.invocations")
     if not logger.handlers:
@@ -46,6 +71,10 @@ def invocation_logger() -> logging.Logger:
     logger.setLevel(logging.INFO)
     logger.propagate = False
     return logger
+
+
+def log_event(line: Mapping[str, Any]) -> None:
+    invocation_logger().info("%s", json.dumps(line, separators=(",", ":")))
 
 
 class Invocation:
@@ -72,9 +101,8 @@ class Invocation:
         self._active_call: tuple[str, float] | None = None
         self._guardrail: dict[str, str | float | None] = {}
         self._bedrock_calls = 0
-        self._token_usage = TokenUsage()
+        self._model_calls: list[ModelCall] = []
         self._sql_query_attempts = 0
-        self._stop_reason: str | None = None
         self._submitted_sql: set[str] = set()
         self._queries: dict[str, int | None] = {}
         self._limits_reached: list[str] = []
@@ -126,15 +154,39 @@ class Invocation:
     @property
     def token_usage(self) -> TokenUsage:
         with self._lock:
-            return self._token_usage
+            return self._token_usage_of_model_calls()
 
-    def record_token_usage(self, usage: TokenUsage) -> None:
-        with self._lock:
-            self._token_usage += usage
+    def _token_usage_of_model_calls(self) -> TokenUsage:
+        return sum((call.usage for call in self._model_calls), TokenUsage())
 
-    def record_stop_reason(self, reason: str) -> None:
+    def record_model_call(self, call: ModelCall) -> None:
         with self._lock:
-            self._stop_reason = reason
+            self._model_calls.append(call)
+
+    def model_call_lines(self) -> list[dict[str, Any]]:
+        """One log line for each model call that replied, numbered from 1."""
+        with self._lock:
+            return [
+                {
+                    "event": MODEL_CALL_COMPLETED,
+                    "request_id": self.request_id,
+                    "call": number,
+                    "model_id": call.model_id,
+                    "tools": list(call.tools),
+                    "stop_reason": call.stop_reason,
+                    "bedrock_ms": call.bedrock_ms,
+                    "bedrock_input_tokens": call.usage.input,
+                    "bedrock_output_tokens": call.usage.output,
+                    "bedrock_cache_read_tokens": call.usage.cache_read,
+                    "bedrock_cache_write_tokens": call.usage.cache_write,
+                    "new_input_chars": call.sizes.new_input,
+                    "reasoning_chars": call.sizes.reasoning,
+                    "redacted_reasoning_bytes": call.sizes.redacted_reasoning_bytes,
+                    "text_chars": call.sizes.text,
+                    "tool_input_chars": call.sizes.tool_input,
+                }
+                for number, call in enumerate(self._model_calls, start=1)
+            ]
 
     def record_guardrail(
         self,
@@ -191,8 +243,9 @@ class Invocation:
                 if None not in scan_sizes
                 else None
             )
+            token_usage = self._token_usage_of_model_calls()
             return {
-                "event": "invocation_completed",
+                "event": INVOCATION_COMPLETED,
                 "request_id": self.request_id,
                 "outcome": self.outcome
                 or ("internal_error" if status_code >= 500 else "invalid_request"),
@@ -211,11 +264,13 @@ class Invocation:
                 "code_interpreter_ms": round(1000 * seconds["code_interpreter"]),
                 "active_service": active_service,
                 "bedrock_calls": self._bedrock_calls,
-                "bedrock_input_tokens": self._token_usage.input,
-                "bedrock_output_tokens": self._token_usage.output,
-                "bedrock_cache_read_tokens": self._token_usage.cache_read,
-                "bedrock_cache_write_tokens": self._token_usage.cache_write,
-                "bedrock_stop_reason": self._stop_reason,
+                "bedrock_input_tokens": token_usage.input,
+                "bedrock_output_tokens": token_usage.output,
+                "bedrock_cache_read_tokens": token_usage.cache_read,
+                "bedrock_cache_write_tokens": token_usage.cache_write,
+                "bedrock_stop_reason": (
+                    self._model_calls[-1].stop_reason if self._model_calls else None
+                ),
                 "sql_query_attempts": self._sql_query_attempts,
                 "limits_reached": list(self._limits_reached),
                 "answer_markup": self._answer_markup,

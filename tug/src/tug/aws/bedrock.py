@@ -1,5 +1,6 @@
 """Run model conversations through the AWS Bedrock Converse API."""
 
+import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -9,7 +10,7 @@ from typing import Any
 from botocore.exceptions import ClientError
 
 from ..conversation import Turn, messages
-from ..invocation import Invocation, RequestDeadlineExceeded, TokenUsage
+from ..invocation import CallSizes, Invocation, RequestDeadlineExceeded, TokenUsage
 from .errors import aws_error_code, aws_error_details
 from .pacing import CallPacer
 
@@ -58,6 +59,7 @@ class ModelTurn:
     text: str = ""
     tool_calls: tuple[ToolCall, ...] = ()
     usage: TokenUsage = field(default_factory=TokenUsage)
+    sizes: CallSizes = field(default_factory=CallSizes)
 
     @property
     def needs_tools(self) -> bool:
@@ -111,7 +113,7 @@ class Conversation:
     ) -> None:
         self._client = client
         self._pacer = pacer
-        self._model_id = model.model_id
+        self.model_id = model.model_id
         self.model_name = model.name
         self._inference_config: dict[str, int | float] = {"maxTokens": model.max_tokens}
         if model.temperature is not None:
@@ -123,6 +125,7 @@ class Conversation:
         self._tool_config = tool_config(tools) if tools else None
         self._reasoning_request_fields = model.reasoning_request_fields
         self._messages = messages
+        self._new_input_chars = sum(_content_chars(message) for message in messages)
 
     def next_turn(self, invocation: Invocation, *, instruction: str | None = None) -> ModelTurn:
         messages = self._messages.copy()
@@ -144,6 +147,10 @@ class Conversation:
         stop_reason = response["stopReason"]
         usage = _token_usage(response.get("usage", {}))
         message = response["output"]["message"]
+        sizes = _call_sizes(
+            new_input=self._new_input_chars + len(instruction or ""), reply=message["content"]
+        )
+        self._new_input_chars = 0
         if stop_reason == _TOOL_USE:
             # Replay the full message, including any signed reasoning blocks.
             self._messages.append(message)
@@ -159,9 +166,9 @@ class Conversation:
                             arguments if isinstance(arguments, dict) else {},
                         )
                     )
-            return ModelTurn(stop_reason, tool_calls=tuple(calls), usage=usage)
+            return ModelTurn(stop_reason, tool_calls=tuple(calls), usage=usage, sizes=sizes)
         text = "\n".join(block["text"] for block in message["content"] if "text" in block)
-        return ModelTurn(stop_reason, text=text, usage=usage)
+        return ModelTurn(stop_reason, text=text, usage=usage, sizes=sizes)
 
     def _converse(self, messages: list[dict[str, Any]], invocation: Invocation) -> dict[str, Any]:
         waits = iter(_LONGEST_WAITS_WHEN_BUSY)
@@ -169,7 +176,7 @@ class Conversation:
             self._wait_for_turn(invocation)
             try:
                 request: dict[str, Any] = {
-                    "modelId": self._model_id,
+                    "modelId": self.model_id,
                     "system": self._system,
                     "messages": messages,
                     "inferenceConfig": self._inference_config,
@@ -204,14 +211,15 @@ class Conversation:
         """Replies to the answer of the last turn, so that the next turn revises it."""
         self._messages.append({"role": "assistant", "content": [{"text": answer}]})
         self._messages.append({"role": "user", "content": [{"text": instruction}]})
+        self._new_input_chars += len(instruction)
 
     def add_tool_results(self, results: Sequence[tuple[str, dict[str, Any]]]) -> None:
-        self._messages.append(
-            {
-                "role": "user",
-                "content": [tool_result(call_id, result) for call_id, result in results],
-            }
-        )
+        message = {
+            "role": "user",
+            "content": [tool_result(call_id, result) for call_id, result in results],
+        }
+        self._messages.append(message)
+        self._new_input_chars += _content_chars(message)
 
 
 def _token_usage(usage: Mapping[str, int]) -> TokenUsage:
@@ -220,6 +228,36 @@ def _token_usage(usage: Mapping[str, int]) -> TokenUsage:
         output=usage.get("outputTokens", 0),
         cache_read=usage.get("cacheReadInputTokens", 0),
         cache_write=usage.get("cacheWriteInputTokens", 0),
+    )
+
+
+def _content_chars(message: Mapping[str, Any]) -> int:
+    """The characters of a message's texts and tool results, as JSON for the results."""
+    return sum(
+        len(block["text"])
+        if "text" in block
+        else len(json.dumps(block["toolResult"]["content"], default=str))
+        for block in message["content"]
+        if "text" in block or "toolResult" in block
+    )
+
+
+def _call_sizes(*, new_input: int, reply: Sequence[Mapping[str, Any]]) -> CallSizes:
+    reasoning = redacted_reasoning_bytes = text = tool_input = 0
+    for block in reply:
+        if "reasoningContent" in block:
+            reasoning += len(block["reasoningContent"].get("reasoningText", {}).get("text", ""))
+            redacted_reasoning_bytes += len(block["reasoningContent"].get("redactedContent", b""))
+        elif "text" in block:
+            text += len(block["text"])
+        elif "toolUse" in block:
+            tool_input += len(json.dumps(block["toolUse"].get("input", {}), default=str))
+    return CallSizes(
+        new_input=new_input,
+        reasoning=reasoning,
+        redacted_reasoning_bytes=redacted_reasoning_bytes,
+        text=text,
+        tool_input=tool_input,
     )
 
 

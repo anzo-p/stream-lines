@@ -7,10 +7,11 @@ from unittest.mock import Mock, patch
 
 from botocore.config import Config
 from botocore.exceptions import ClientError, ReadTimeoutError
-from fixtures import published_glue, reply_stream_events
+from fixtures import completion_line, published_glue, reply_stream_events
 from flask.testing import FlaskClient
 
 from tug.app import create_app
+from tug.invocation import INVOCATION_COMPLETED, MODEL_CALL_COMPLETED
 from tug.model_context.catalog import CatalogError, load_catalog
 from tug.model_context.instructions import EARLIER_TURNS
 from tug.models import bedrock_models
@@ -66,9 +67,8 @@ class PromptScreeningTests(unittest.TestCase):
         with self.assertLogs("tug.invocations", level="INFO") as logs:
             body = {"prompt": PROMPT, **question}
             events = reply_stream_events(client.post("/invocations", json=body))
-        log = logs.records[0].getMessage()
-        self.assertNotIn(PROMPT, log)
-        return events, json.loads(log)
+        self.assertNotIn(PROMPT, " ".join(logs.output))
+        return events, completion_line(logs.records)
 
     def test_allowed_prompt_is_screened_once_before_the_workflow(self) -> None:
         self.aws.screening.invoke_guardrail_checks.return_value = screening_response(0.6)
@@ -122,6 +122,28 @@ class PromptScreeningTests(unittest.TestCase):
         )
         self.assertEqual(log["earlier_turns"], 2)
         self.assertNotIn(turns[0]["content"], json.dumps(log))
+
+    def test_logs_each_model_call_before_the_summary_of_the_request(self) -> None:
+        self.aws.screening.invoke_guardrail_checks.return_value = screening_response(0.1)
+        answer = "An answer with no market evidence."
+        self.aws.model.converse.return_value = {
+            "stopReason": "end_turn",
+            "output": {"message": {"content": [{"text": answer}]}},
+            "usage": {"outputTokens": 9, "cacheWriteInputTokens": 120},
+        }
+
+        with self.assertLogs("tug.invocations", level="INFO") as logs:
+            reply_stream_events(self.client().post("/invocations", json={"prompt": PROMPT}))
+
+        call, summary = (json.loads(record.getMessage()) for record in logs.records)
+        self.assertEqual(
+            (call["event"], summary["event"]), (MODEL_CALL_COMPLETED, INVOCATION_COMPLETED)
+        )
+        self.assertEqual(call["request_id"], summary["request_id"])
+        self.assertEqual((call["call"], call["tools"], call["text_chars"]), (1, [], len(answer)))
+        self.assertEqual(
+            (call["bedrock_output_tokens"], call["bedrock_cache_write_tokens"]), (9, 120)
+        )
 
     def test_refuses_to_start_without_a_valid_protocol(self) -> None:
         with (
@@ -235,9 +257,7 @@ class PromptScreeningTests(unittest.TestCase):
                 self.assertEqual(
                     request.get("additionalModelRequestFields"), model.reasoning_request_fields
                 )
-                self.assertEqual(
-                    json.loads(logs.records[0].getMessage())["model_id"], expected_model
-                )
+                self.assertEqual(completion_line(logs.records)["model_id"], expected_model)
 
     def test_rejects_an_unapproved_model_before_calling_aws(self) -> None:
         with self.assertLogs("tug.invocations", level="INFO"):

@@ -1,3 +1,4 @@
+import json
 import logging
 import unittest
 from time import monotonic
@@ -448,7 +449,7 @@ class QueryLimitsTests(unittest.TestCase):
                 "Running Python session 1 (max 2)",
                 "Python finished",
                 "Asking fixture, turn 2 (max 4)",
-                "The model replied after 0 s",
+                "The model replied after 0 s and wrote 34 tokens",
                 "Used 1,234 tokens in 2 model calls",
             ],
         )
@@ -595,6 +596,80 @@ class QueryLimitsTests(unittest.TestCase):
             systems,
             [[{"text": "rules"}, {"cachePoint": {"type": "default"}}], [{"text": "rules"}]],
         )
+
+    def test_keeps_the_tokens_and_sizes_of_each_model_call(self) -> None:
+        self.tables.query.return_value = query_result("query-1")
+        sql, reasoning = "SELECT COUNT(*) FROM bars", "Count the bars first."
+        self.client.converse.side_effect = [
+            {
+                "stopReason": "tool_use",
+                "output": {
+                    "message": {
+                        "role": "assistant",
+                        "content": [
+                            {"reasoningContent": {"reasoningText": {"text": reasoning}}},
+                            {"reasoningContent": {"redactedContent": b"hidden"}},
+                            {
+                                "toolUse": {
+                                    "toolUseId": "tool-0",
+                                    "name": QUERY_ATHENA_TOOL,
+                                    "input": {"sql": sql},
+                                }
+                            },
+                        ],
+                    }
+                },
+                "usage": {"inputTokens": 3, "outputTokens": 40, "cacheWriteInputTokens": 900},
+            },
+            {
+                **text_turn("40."),
+                "usage": {
+                    "outputTokens": 5,
+                    "cacheReadInputTokens": 900,
+                    "cacheWriteInputTokens": 60,
+                },
+            },
+        ]
+
+        self.answer(max_query_attempts=2, max_model_turns=3)
+
+        first_request, second_request = (
+            call.kwargs for call in self.client.converse.call_args_list
+        )
+        first, second = self.invocation.model_call_lines()
+        self.assertEqual(
+            (first["call"], first["tools"], first["stop_reason"]),
+            (1, [QUERY_ATHENA_TOOL], "tool_use"),
+        )
+        self.assertEqual(
+            [first[f"bedrock_{kind}_tokens"] for kind in ("input", "output", "cache_write")],
+            [3, 40, 900],
+        )
+        self.assertEqual(
+            first["new_input_chars"],
+            sum(
+                len(block["text"])
+                for message in first_request["messages"]
+                for block in message["content"]
+            ),
+        )
+        self.assertEqual(
+            (
+                first["reasoning_chars"],
+                first["redacted_reasoning_bytes"],
+                first["tool_input_chars"],
+            ),
+            (len(reasoning), len(b"hidden"), len(json.dumps({"sql": sql}))),
+        )
+        self.assertEqual((second["call"], second["tools"], second["text_chars"]), (2, [], 3))
+        self.assertEqual(
+            second["new_input_chars"],
+            sum(
+                len(json.dumps(block["toolResult"]["content"]))
+                for block in second_request["messages"][-1]["content"]
+            ),
+        )
+        self.assertNotIn(sql, json.dumps([first, second]))
 
     def test_tells_how_many_tokens_came_from_the_cache(self) -> None:
         updates: list[str] = []

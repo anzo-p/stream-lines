@@ -11,21 +11,32 @@ from typing import Any, NamedTuple
 import boto3
 from flask.testing import FlaskClient
 
+from tug.invocation import MODEL_CALL_COMPLETED
+
 RUNTIME = "tug_equity_research"
 # Bedrock can stay busy for an hour, while Tug gives up on a busy model in about half a minute.
 PAUSES_WHEN_BUSY_SECONDS = (60, 120, 240, 480, 900, 900, 900)
 
 
 class Summaries(logging.Handler):
-    """Tug's own log line for each request, by request id."""
+    """Tug's own summary of each request, by request id, with the lines of its model calls that
+    Tug logs before it."""
 
     def __init__(self) -> None:
         super().__init__()
         self.by_request: dict[str, dict[str, Any]] = {}
+        self._model_calls: dict[str, list[dict[str, Any]]] = {}
 
     def emit(self, record: logging.LogRecord) -> None:
-        summary = json.loads(record.getMessage())
-        self.by_request[summary["request_id"]] = summary
+        line = json.loads(record.getMessage())
+        request_id = line["request_id"]
+        if line["event"] == MODEL_CALL_COMPLETED:
+            self._model_calls.setdefault(request_id, []).append(line)
+        else:
+            self.by_request[request_id] = {
+                **line,
+                "model_calls": self._model_calls.pop(request_id, []),
+            }
 
 
 def use_deployed_settings() -> None:

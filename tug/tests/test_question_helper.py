@@ -6,7 +6,7 @@ from typing import Any
 from unittest.mock import Mock, patch
 
 from botocore.config import Config
-from fixtures import check_fits, protocol_file, published_glue
+from fixtures import check_fits, completion_line, protocol_file, published_glue
 from flask import Flask
 from flask.testing import FlaskClient
 from werkzeug.test import TestResponse
@@ -105,9 +105,9 @@ class QuestionHelperRouteTests(unittest.TestCase):
             response = post(suggesting("suggested", SUGGESTIONS[0]), DRAFT)
         self.assertEqual((response.status_code, response.mimetype), (200, "application/json"))
         self.assertEqual(response.get_json(), SUGGESTIONS[0])
-        log = json.loads(logs.records[0].getMessage())
+        log = completion_line(logs.records)
         self.assertEqual((log["outcome"], log["model_id"]), ("suggested", "fixture"))
-        self.assertNotIn(DRAFT["draft"], logs.records[0].getMessage())
+        self.assertNotIn(DRAFT["draft"], " ".join(logs.output))
 
     def test_refuses_an_unreadable_draft_as_the_api_describes(self) -> None:
         for payload in (
@@ -135,7 +135,7 @@ class QuestionHelperRouteTests(unittest.TestCase):
                 self.assertEqual(response.status_code, status)
                 check_fits(ERROR, response.get_json())
                 self.assertEqual(response.get_json()["code"], code)
-                self.assertEqual(json.loads(logs.records[0].getMessage())["outcome"], code)
+                self.assertEqual(completion_line(logs.records)["outcome"], code)
 
 
 class QuestionHelperTests(unittest.TestCase):
@@ -175,7 +175,7 @@ class QuestionHelperTests(unittest.TestCase):
     def suggest(self) -> tuple[TestResponse, dict[str, Any]]:
         with self.assertLogs("tug.invocations", level="INFO") as logs:
             response = self.client().post("/invocations", json=DRAFT)
-        return response, json.loads(logs.records[0].getMessage())
+        return response, completion_line(logs.records)
 
     def requests(self) -> list[dict[str, Any]]:
         return [call.kwargs for call in self.aws.model.converse.call_args_list]

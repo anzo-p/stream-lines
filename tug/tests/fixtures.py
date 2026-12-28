@@ -2,6 +2,8 @@
 and readers of Tug's streamed replies that check them against the protocol."""
 
 import json
+import logging
+from collections.abc import Sequence
 from datetime import date
 from typing import Any
 from unittest.mock import Mock
@@ -12,6 +14,7 @@ from referencing import Registry
 from referencing.jsonschema import DRAFT202012
 from werkzeug.test import TestResponse
 
+from tug.invocation import INVOCATION_COMPLETED, MODEL_CALL_COMPLETED
 from tug.model_context.catalog import Catalog, Column, Table, protocol_directory
 from tug.model_context.partitions import PartitionPeriod
 
@@ -123,3 +126,14 @@ def reply_stream_events(response: TestResponse) -> list[tuple[str, Any]]:
     for name, data in events:
         check_fits("reply-stream.v1.schema.json", {"event": name, "data": data})
     return events
+
+
+def completion_line(records: Sequence[logging.LogRecord]) -> dict[str, Any]:
+    """Tug's summary of the request among its logged lines."""
+    lines = (json.loads(record.getMessage()) for record in records)
+    return next(line for line in lines if line["event"] == INVOCATION_COMPLETED)
+
+
+def model_call_lines(records: Sequence[logging.LogRecord]) -> list[dict[str, Any]]:
+    lines = (json.loads(record.getMessage()) for record in records)
+    return [line for line in lines if line["event"] == MODEL_CALL_COMPLETED]
