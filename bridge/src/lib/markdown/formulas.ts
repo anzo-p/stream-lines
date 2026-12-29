@@ -27,6 +27,9 @@ const MAX_CACHED_FORMULAS = 500;
 const MAX_LENGTH_EM = 3;
 const MAX_CHARACTERS_SEARCHED_FOR_NEXT_BLOCK_FORMULA = 2000;
 
+// Models sometimes write Markdown bold inside a formula, where TeX would draw each asterisk.
+const MARKDOWN_BOLD = /\*\*(?=\S)(.+?)(?<=\S)\*\*/g;
+
 const BLOCK_FORMULA_OPENING = /^ {0,3}(\\\[|\$\$)/;
 const BLOCK_FORMULA_AFTER_LINE_BREAK = /\n {0,3}(?:\\\[|\$\$)/;
 const BLOCK_CLOSING_DELIMITERS: Partial<Record<string, string>> = { '\\[': '\\]', $$: '$$' };
@@ -246,7 +249,10 @@ function safeMathml(
 ): DocumentFragment | null {
 	let katexOutput: string;
 	try {
-		katexOutput = renderToString(tex, { ...KATEX_OPTIONS, displayMode: display });
+		katexOutput = renderToString(withMarkdownBoldAsTex(tex), {
+			...KATEX_OPTIONS,
+			displayMode: display
+		});
 	} catch {
 		return null;
 	}
@@ -255,6 +261,10 @@ function safeMathml(
 		RETURN_DOM_FRAGMENT: true
 	});
 	return mathml?.firstElementChild?.localName === 'math' ? mathml : null;
+}
+
+function withMarkdownBoldAsTex(tex: string): string {
+	return tex.replace(MARKDOWN_BOLD, String.raw`\mathbf{$1}`);
 }
 
 function randomHex(byteCount: number): string {
