@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onDestroy, type Snippet } from 'svelte';
-	import type { QuestionSuggestions } from '#lib/brook/client.ts';
+	import type { QuestionSuggestions } from '#lib/brook/equity-research.ts';
 	import { isSuggestActionablePhrase, maxPromptChars } from '#lib/protocol/settings.ts';
 	import Icon from './Icon.svelte';
 	import QuestionHelperIcon from './QuestionHelperIcon.svelte';

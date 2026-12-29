@@ -1,11 +1,6 @@
-import {
-	askLanguageModel,
-	askEquityResearchAgent,
-	asFailure,
-	BrookError,
-	stopEquityResearchAnswer,
-	type BrookFailure
-} from '../brook/client.ts';
+import { asFailure, BrookError, type BrookFailure } from '../brook/client.ts';
+import { askEquityResearchAgent, stopEquityResearchAnswer } from '../brook/equity-research.ts';
+import { askLanguageModel } from '../brook/language-model.ts';
 import { sleep } from '../helpers.ts';
 import {
 	answerPatienceMs,

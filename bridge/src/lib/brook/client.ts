@@ -14,7 +14,6 @@ export type ReplyUpdate =
 	| { kind: 'saved'; conversationVersion: number };
 
 export type AnswerIds = Shapes['AnswerIds'];
-export type QuestionSuggestions = Shapes['QuestionSuggestions'];
 
 export class BrookError extends Error {
 	constructor(readonly failure: BrookFailure) {
@@ -32,63 +31,7 @@ export function asFailure(error: unknown): BrookFailure {
 		: { code: 'network', message: 'Could not reach Brook' };
 }
 
-export function askLanguageModel(
-	turns: Turn[],
-	answerIds: AnswerIds,
-	token: string,
-	signal: AbortSignal
-): AsyncGenerator<ReplyUpdate> {
-	const question: Shapes['LanguageModelQuestion'] = { messages: turns, answerIds };
-	return reply('/v1/language-model', question, token, signal);
-}
-
-export function askEquityResearchAgent(
-	prompt: string,
-	turns: Turn[],
-	model: string | undefined,
-	answerIds: AnswerIds,
-	token: string,
-	signal: AbortSignal
-): AsyncGenerator<ReplyUpdate> {
-	const question: Shapes['EquityResearchQuestion'] = {
-		prompt,
-		answerIds,
-		...(model ? { model } : {}),
-		...(turns.length ? { turns } : {})
-	};
-	return reply('/v1/equity-research', question, token, signal);
-}
-
-export async function suggestQuestions(
-	draft: string,
-	token: string,
-	signal: AbortSignal
-): Promise<QuestionSuggestions> {
-	const body: Shapes['QuestionDraft'] = { draft };
-	const response = await request('POST', '/v1/equity-research/suggestions', token, signal, body);
-	return (await response.json()) as QuestionSuggestions;
-}
-
-export async function succinctConversationTitle(
-	question: string,
-	token: string,
-	signal: AbortSignal
-): Promise<string> {
-	const body: Shapes['QuestionToTitle'] = { question };
-	const response = await request('POST', '/v1/titles', token, signal, body);
-	return ((await response.json()) as Shapes['Title']).title;
-}
-
-export async function stopEquityResearchAnswer(
-	questionId: string,
-	token: string,
-	signal: AbortSignal
-) {
-	const body: Shapes['AnswerStop'] = { questionId };
-	await request('POST', '/v1/equity-research/stop', token, signal, body);
-}
-
-async function* reply(
+export async function* reply(
 	path: string,
 	body: unknown,
 	token: string,

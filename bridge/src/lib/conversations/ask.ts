@@ -1,4 +1,4 @@
-import { suggestQuestions, type QuestionSuggestions } from '../brook/client.ts';
+import { suggestQuestions, type QuestionSuggestions } from '../brook/equity-research.ts';
 import { conversations } from './store.svelte.ts';
 import { requireAccessToken, session } from '../session/session.svelte.ts';
 

@@ -1,14 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import conversationsApi from '../../../../protocol/conversations/conversations-api.v1.json';
-import {
-	askEquityResearchAgent,
-	askLanguageModel,
-	stopEquityResearchAnswer,
-	succinctConversationTitle,
-	type Turn,
-	type ReplyUpdate,
-	type AnswerIds
-} from '../brook/client.ts';
+import type { AnswerIds, ReplyUpdate, Turn } from '../brook/client.ts';
+import { askEquityResearchAgent, stopEquityResearchAnswer } from '../brook/equity-research.ts';
+import { askLanguageModel } from '../brook/language-model.ts';
+import { succinctConversationTitle } from '../brook/titles.ts';
 import { putConversation, type SentConversation } from '../brook/conversations.ts';
 import { answerPatienceMs } from '../protocol/settings.ts';
 import type { Conversation } from './store.svelte.ts';
@@ -27,15 +22,19 @@ vi.mock('../session/session.svelte.ts', () => ({
 	session
 }));
 const titling = vi.hoisted(() => ({ fails: false }));
-vi.mock('../brook/client.ts', async (original) => ({
-	...(await original<typeof import('../brook/client.ts')>()),
+vi.mock('../brook/language-model.ts', () => ({
 	askLanguageModel: vi.fn((turns: Turn[]) => [
 		{ kind: 'text', text: `answer to ${turns.at(-1)?.content}` }
-	]),
+	])
+}));
+vi.mock('../brook/equity-research.ts', async (original) => ({
+	...(await original<typeof import('../brook/equity-research.ts')>()),
 	askEquityResearchAgent: vi.fn((prompt: string) => [
 		{ kind: 'text', text: `answer to ${prompt}` }
 	]),
-	stopEquityResearchAnswer: vi.fn(() => Promise.resolve()),
+	stopEquityResearchAnswer: vi.fn(() => Promise.resolve())
+}));
+vi.mock('../brook/titles.ts', () => ({
 	succinctConversationTitle: vi.fn((question: string) =>
 		titling.fails
 			? Promise.reject(new Error('no title'))
@@ -56,9 +55,12 @@ const copiedByBrook = (copy = friendsCopy) => {
 	return structuredClone(copy);
 };
 vi.mock('../brook/conversations.ts', async (original) => {
-	const { BrookError } = await import('../brook/client.ts');
 	const { expectToFit } = await import('../testing/api-contract.ts');
-	const fail = (code: string) => Promise.reject(new BrookError({ code, message: code }));
+	// Imported at each failure, so that the error is of the client in use after vi.resetModules.
+	const fail = async (code: string) => {
+		const { BrookError } = await import('../brook/client.ts');
+		throw new BrookError({ code, message: code });
+	};
 	const saved = brook.kept as Map<string, SentConversation>;
 	const reach = <T>(reply: () => T | Promise<T>) =>
 		brook.failWith ? fail(brook.failWith) : Promise.resolve(reply());
