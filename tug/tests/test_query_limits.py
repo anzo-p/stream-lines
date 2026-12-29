@@ -519,7 +519,7 @@ class QueryLimitsTests(unittest.TestCase):
                 "Python finished",
                 "Asking fixture, turn 2 (max 4)",
                 "The model replied after 0 s and wrote 34 tokens",
-                "Used 1,234 tokens in 2 model calls",
+                "2 model calls: 1,200 tokens in, 34 out",
             ],
         )
 
@@ -755,9 +755,7 @@ class QueryLimitsTests(unittest.TestCase):
 
         self.answer(max_query_attempts=2, max_model_turns=3)
 
-        self.assertEqual(
-            updates[-1], "Used 11,105 tokens in 1 model call, 11,000 of them from the cache"
-        )
+        self.assertEqual(updates[-1], "1 model call: 100 tokens in, 5 out, 11,000 from cache")
 
     def test_counts_no_tokens_when_bedrock_reports_none(self) -> None:
         self.client.converse.side_effect = [
