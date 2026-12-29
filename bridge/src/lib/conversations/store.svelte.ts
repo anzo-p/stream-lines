@@ -58,6 +58,13 @@ class Conversations {
 		untilSignOut: () => this.#sync.untilSignOut
 	});
 
+	#goToNew: (id: string) => void = () => {};
+
+	/** How a new conversation gets its address, so that the address decides what is open. */
+	addressNewConversationsWith(goTo: (id: string) => void) {
+		this.#goToNew = goTo;
+	}
+
 	get firstSyncDone(): boolean {
 		return this.#sync.firstDone;
 	}
@@ -257,6 +264,7 @@ class Conversations {
 			})
 		);
 		this.activeId = this.all[0].id;
+		this.#goToNew(this.activeId);
 		return this.all[0];
 	}
 }

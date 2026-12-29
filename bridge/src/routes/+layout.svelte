@@ -57,16 +57,16 @@
 	});
 
 	$effect(() => {
-		const open = conversations.activeId;
-		const keepAddress = brookMayKnowIt;
-		untrack(() => {
-			if (open === addressed) return;
-			const addressPointsNowhere = addressed !== null && !addressedIsKnown;
-			if (open === null && addressPointsNowhere && keepAddress) return;
-			void goto(open ? resolve('/conversations/[id]', { id: open }) : resolve('/'), {
-				replace: addressPointsNowhere,
-				reset: false
-			});
+		const addressPointsNowhere = addressed !== null && !addressedIsKnown && !brookMayKnowIt;
+		if (addressPointsNowhere)
+			untrack(() => void goto(resolve('/'), { replace: true, reset: false }));
+	});
+
+	conversations.addressNewConversationsWith((id) => {
+		const addressPointsNowhere = addressed !== null && !addressedIsKnown;
+		void goto(resolve('/conversations/[id]', { id }), {
+			replace: addressPointsNowhere,
+			reset: false
 		});
 	});
 </script>

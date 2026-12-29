@@ -189,6 +189,17 @@ describe('asking', () => {
 		expect(shown(conversations.active)?.at(-1)).toBe('answer to two');
 	});
 
+	it('gives only a new conversation an address', async () => {
+		const { conversations } = await browser().open();
+		const goTo = vi.fn();
+		conversations.addressNewConversationsWith(goTo);
+
+		await conversations.send('one');
+		await conversations.send('two');
+
+		expect(goTo.mock.calls).toEqual([[conversations.activeId]]);
+	});
+
 	it('asks the equity research agent with the turns before the question', async () => {
 		const { conversations } = await browser().open();
 		conversations.newMode = 'equity-research';
