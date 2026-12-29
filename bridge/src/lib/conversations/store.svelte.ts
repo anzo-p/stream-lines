@@ -1,6 +1,8 @@
+import { untrack } from 'svelte';
 import type { SentConversation } from '../brook/conversations.ts';
 import { withId } from '../helpers.ts';
 import { equityResearchModels } from '../protocol/settings.ts';
+import { session, signOut as endSession } from '../session/session.svelte.ts';
 import { Answers } from './answers.svelte.ts';
 import {
 	deletedIds,
@@ -55,6 +57,13 @@ class Conversations {
 		load: (conversation) => this.#sync.load(conversation),
 		untilSignOut: () => this.#sync.untilSignOut
 	});
+
+	#goToNew: (id: string) => void = () => {};
+
+	/** How a new conversation gets its address, so that the address decides what is open. */
+	addressNewConversationsWith(goTo: (id: string) => void) {
+		this.#goToNew = goTo;
+	}
 
 	get firstSyncDone(): boolean {
 		return this.#sync.firstDone;
@@ -141,10 +150,22 @@ class Conversations {
 		this.#answers.stop();
 	}
 
-	forgetAll() {
+	/** Forgets the conversations kept in this browser before the session ends. */
+	signOut() {
 		this.#answers.forget();
 		this.#sync.forget();
 		this.#clear();
+		void endSession();
+	}
+
+	/** Whether the question was sent. Asking needs a signed-in user. */
+	ask(prompt: string): boolean {
+		if (!session.signedIn) {
+			session.problem = 'Sign in to ask';
+			return false;
+		}
+		void this.send(prompt);
+		return true;
 	}
 
 	async send(prompt: string) {
@@ -182,6 +203,11 @@ class Conversations {
 		conversation.shownMessageId = newestEndAfter(conversation.messages, branch).id;
 		this.#changed(conversation);
 		void this.#answers.waitForAnswer();
+	}
+
+	/** For an effect: syncs each time a user signs in. */
+	syncWhenSignedIn() {
+		if (session.signedIn) untrack(() => void this.sync());
 	}
 
 	sync(): Promise<void> {
@@ -238,6 +264,7 @@ class Conversations {
 			})
 		);
 		this.activeId = this.all[0].id;
+		this.#goToNew(this.activeId);
 		return this.all[0];
 	}
 }

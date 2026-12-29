@@ -2,7 +2,6 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import ModeComposer from '#lib/components/ModeComposer.svelte';
 	import SignIn from '#lib/components/SignIn.svelte';
-	import { ask } from '#lib/conversations/ask.ts';
 	import { conversations } from '#lib/conversations/store.svelte.ts';
 	import { modeDetails } from '#lib/modes.ts';
 	import { session } from '#lib/session/session.svelte.ts';
@@ -55,7 +54,7 @@
 						{#if session.signedIn}
 							<button
 								type="button"
-								onclick={() => ask(starter)}
+								onclick={() => conversations.ask(starter)}
 								class="{starterChip} hover:bg-zinc-50 dark:hover:bg-zinc-800"
 							>
 								{starter}
