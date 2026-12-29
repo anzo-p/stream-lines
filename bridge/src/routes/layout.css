@@ -12,6 +12,8 @@
 	--color-send: #4f6b45;
 	/* A brick red for what deletes or clears for good, as on the dark theme. The light theme has its own. */
 	--color-attention: oklch(58% 0.17 29);
+	/* A deeper muted orange, under white text on either theme like send, for telling what did not go as asked. */
+	--color-notice: oklch(52% 0.1 55);
 	--container-sidebar: 19rem;
 	/* Room for tables of five or more columns on wide screens. Narrower screens never reach it. */
 	--container-thread: 52rem;

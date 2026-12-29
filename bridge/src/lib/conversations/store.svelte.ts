@@ -19,6 +19,8 @@ import { branchesOf, newestEndAfter, type Message } from './message-tree.ts';
 
 export type Mode = SentConversation['mode'];
 
+export type Missing = 'deleted here' | 'not in Brook' | 'not known yet';
+
 export type Conversation = {
 	id: string;
 	title: string;
@@ -39,6 +41,7 @@ class Conversations {
 	activeId = $state<string | null>(null);
 	newMode = $state<Mode>('equity-research');
 	newEquityResearchModel = $state<string | undefined>(undefined);
+	#deletedHere = new Set<string>();
 	#sync = new ConversationSync({
 		all: () => this.all,
 		replaceAll: (conversations) => {
@@ -71,6 +74,12 @@ class Conversations {
 
 	get syncProblem(): string {
 		return this.#sync.problem;
+	}
+
+	/** Why a conversation that this browser does not have is missing, as far as this browser can tell. */
+	whyMissing(id: string): Missing {
+		if (this.#deletedHere.has(id)) return 'deleted here';
+		return this.#sync.listed ? 'not in Brook' : 'not known yet';
 	}
 
 	get active(): Conversation | null {
@@ -139,6 +148,7 @@ class Conversations {
 
 	remove(id: string) {
 		if (this.#answers.isAnswering && this.activeId === id) return;
+		this.#deletedHere.add(id);
 		this.all = this.all.filter((conversation) => conversation.id !== id);
 		if (this.activeId === id) this.activeId = null;
 		storeDeletedIds([...deletedIds(), id]);

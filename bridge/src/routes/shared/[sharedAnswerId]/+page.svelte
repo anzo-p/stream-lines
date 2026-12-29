@@ -12,6 +12,7 @@
 	import { session } from '#lib/session/session.svelte.ts';
 	import { failureCodes } from '#lib/protocol/settings.ts';
 	import { keepShared, openShared } from '#lib/conversations/sharing.ts';
+	import { leaveForFrontPage } from '#lib/notice.svelte.ts';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -21,9 +22,12 @@
 		| { kind: 'opening' }
 		| { kind: 'yours'; shared: SharedAnswer }
 		| { kind: 'offered'; shared: SharedAnswer; untilLeft: AbortSignal }
-		| { kind: 'invalid' }
-		| { kind: 'gone' }
 		| { kind: 'failed' };
+
+	const leaveForLinkNotFound = () =>
+		leaveForFrontPage(
+			"That shared link can't be found. The person who shared it may have stopped sharing it."
+		);
 
 	let view = $state<View>({ kind: 'opening' });
 	let keeping = $state(false);
@@ -31,8 +35,12 @@
 	const sharedAnswerId = $derived(page.params.sharedAnswerId ?? '');
 
 	$effect(() => {
-		if (!session.signedIn || !conversations.firstSyncDone) return;
 		const id = sharedAnswerId;
+		if (!isUuid(id)) {
+			untrack(() => void leaveForLinkNotFound());
+			return;
+		}
+		if (!session.signedIn || !conversations.firstSyncDone) return;
 		const controller = new AbortController();
 		untrack(() => void open(id, controller.signal));
 		return () => controller.abort();
@@ -41,10 +49,6 @@
 	const openCopy = (id: string) => goto(resolve('/conversations/[id]', { id }), { replace: true });
 
 	async function open(id: string, signal: AbortSignal) {
-		if (!isUuid(id)) {
-			view = { kind: 'invalid' };
-			return;
-		}
 		view = { kind: 'opening' };
 		keepFailure = undefined;
 		if (conversations.all.some(withId(id))) return openCopy(id);
@@ -54,7 +58,9 @@
 				? { kind: 'yours', shared }
 				: { kind: 'offered', shared, untilLeft: signal };
 		} catch (error) {
-			if (!signal.aborted) view = { kind: isGone(error) ? 'gone' : 'failed' };
+			if (signal.aborted) return;
+			if (isGone(error)) void leaveForLinkNotFound();
+			else view = { kind: 'failed' };
 		}
 	}
 
@@ -68,7 +74,7 @@
 			await openCopy(shared.id);
 		} catch (error) {
 			if (untilLeft.aborted) return;
-			if (isGone(error)) view = { kind: 'gone' };
+			if (isGone(error)) void leaveForLinkNotFound();
 			else keepFailure = 'Could not keep this answer.';
 		} finally {
 			keeping = false;
@@ -137,10 +143,6 @@
 	<p class="m-auto px-4 text-center text-sm text-zinc-500" role="status">
 		{#if view.kind === 'opening'}
 			Opening the shared answer…
-		{:else if view.kind === 'invalid'}
-			This link does not lead to a shared answer.
-		{:else if view.kind === 'gone'}
-			This answer is no longer shared.
 		{:else}
 			Could not open the shared answer. Try again later.
 		{/if}
