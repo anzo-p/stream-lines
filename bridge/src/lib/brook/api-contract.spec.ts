@@ -8,15 +8,7 @@ import {
 	expectCallAsDescribed,
 	expectToFit
 } from '../testing/api-contract.ts';
-import {
-	askLanguageModel,
-	askEquityResearchAgent,
-	BrookError,
-	stopEquityResearchAnswer,
-	suggestQuestions,
-	succinctConversationTitle,
-	type Turn
-} from './client.ts';
+import { BrookError, type Turn } from './client.ts';
 import {
 	deleteConversation,
 	getConversation,
@@ -24,7 +16,13 @@ import {
 	putConversation,
 	type SentConversation
 } from './conversations.ts';
-import { deletePreferences } from './preferences.ts';
+import {
+	askEquityResearchAgent,
+	deletePreferences,
+	stopEquityResearchAnswer,
+	suggestQuestions
+} from './equity-research.ts';
+import { askLanguageModel } from './language-model.ts';
 import {
 	getSharedAnswer,
 	keepSharedAnswer,
@@ -32,6 +30,7 @@ import {
 	stopSharingAnswer
 } from './shared-answers.ts';
 import { streamOf } from '../testing/stream-of.ts';
+import { succinctConversationTitle } from './titles.ts';
 
 const schemas = conversationsApi.components.schemas;
 const conversation = schemas.Conversation.examples[0] as SentConversation;

@@ -1,6 +1,6 @@
-import { suggestQuestions, type QuestionSuggestions } from './brook/client.ts';
-import { conversations } from './conversations/store.svelte.ts';
-import { requireAccessToken, session } from './session/session.svelte.ts';
+import { suggestQuestions, type QuestionSuggestions } from '../brook/equity-research.ts';
+import { conversations } from './store.svelte.ts';
+import { requireAccessToken, session } from '../session/session.svelte.ts';
 
 export function ask(prompt: string): boolean {
 	if (!session.signedIn) {

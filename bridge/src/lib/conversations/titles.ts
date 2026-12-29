@@ -1,4 +1,4 @@
-import { succinctConversationTitle } from '../brook/client.ts';
+import { succinctConversationTitle } from '../brook/titles.ts';
 import { wordCount } from '../helpers.ts';
 import { titles } from '../protocol/settings.ts';
 import { freshAccessToken } from '../session/session.svelte.ts';

@@ -2,7 +2,7 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import ModeComposer from '#lib/components/ModeComposer.svelte';
 	import SignIn from '#lib/components/SignIn.svelte';
-	import { ask } from '#lib/ask.ts';
+	import { ask } from '#lib/conversations/ask.ts';
 	import { conversations } from '#lib/conversations/store.svelte.ts';
 	import { modeDetails } from '#lib/modes.ts';
 	import { session } from '#lib/session/session.svelte.ts';

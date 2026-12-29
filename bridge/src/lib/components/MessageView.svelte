@@ -2,7 +2,7 @@
 	import { clock } from '#lib/clock.svelte.ts';
 	import { maxPromptChars } from '#lib/protocol/settings.ts';
 	import type { Message } from '#lib/conversations/message-tree.ts';
-	import { renderMarkdown } from '#lib/markdown.ts';
+	import { renderMarkdown } from '#lib/markdown/markdown.ts';
 	import { dateAndTime, timeAgo, withoutInvisibleCharacters } from '#lib/helpers.ts';
 	import Icon from './Icon.svelte';
 	import SharePanel from './SharePanel.svelte';

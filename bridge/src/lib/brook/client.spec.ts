@@ -3,7 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import replyStream from '../../../../protocol/conversations/reply-stream.v1.schema.json';
 import conversationsApi from '../../../../protocol/conversations/conversations-api.v1.json';
 import { streamKeepaliveMs } from '../protocol/settings.ts';
-import { askLanguageModel, askEquityResearchAgent, BrookError } from './client.ts';
+import { BrookError } from './client.ts';
+import { askEquityResearchAgent } from './equity-research.ts';
+import { askLanguageModel } from './language-model.ts';
 import { streamOf } from '../testing/stream-of.ts';
 
 type ReplyStreamEvent = { event: string; data: Record<string, unknown> };

@@ -8,7 +8,7 @@ import {
 	underlinedHeadingsEndAtFormulas,
 	type FormulaToken
 } from './formulas.ts';
-import { withoutInvisibleCharacters } from './helpers.ts';
+import { withoutInvisibleCharacters } from '../helpers.ts';
 
 const MAX_FORMATTED_CHARACTERS = 100_000;
 
