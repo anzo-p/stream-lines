@@ -2,7 +2,8 @@
 	import { conversations, type Conversation } from '#lib/conversations/store.svelte.ts';
 	import { branchesOf, pathTo, type Message } from '#lib/conversations/message-tree.ts';
 	import { withId, withoutInvisibleCharacters } from '#lib/helpers.ts';
-	import MessageView from './MessageView.svelte';
+	import AnswerView from './AnswerView.svelte';
+	import QuestionView from './QuestionView.svelte';
 
 	let { conversation }: { conversation: Conversation } = $props();
 	const shownMessages = $derived(pathTo(conversation.messages, conversation.shownMessageId));
@@ -47,21 +48,27 @@
 			</p>
 		{/if}
 		{#each shownMessages as message, i (message.id)}
-			{const question = $derived(message.role === 'user' ? message : shownMessages[i - 1])}
 			<svelte:boundary>
-				<MessageView
-					{message}
-					questionBranches={message.role === 'assistant' ? branchesAt(question) : null}
-					answered={message.role === 'user' && shownMessages[i + 1]?.pending === false}
-					busy={conversations.busy}
-					onedit={(prompt: string) => void conversations.edit(question, prompt)}
-					onretry={() => void conversations.retry(message)}
-					onbranch={(branchIndex: number) => conversations.showBranch(question, branchIndex)}
-					shareFromConversationId={message.role === 'assistant' &&
-					conversation.mode === 'equity-research'
-						? conversation.id
-						: null}
-				/>
+				{#if message.role === 'user'}
+					<QuestionView
+						question={message}
+						answered={shownMessages[i + 1]?.pending === false}
+						busy={conversations.busy}
+						onedit={(prompt: string) => void conversations.edit(message, prompt)}
+					/>
+				{:else}
+					{const question = $derived(shownMessages[i - 1])}
+					<AnswerView
+						answer={message}
+						questionBranches={branchesAt(question)}
+						busy={conversations.busy}
+						onretry={() => void conversations.retry(message)}
+						onbranch={(branchIndex: number) => conversations.showBranch(question, branchIndex)}
+						shareFromConversationId={conversation.mode === 'equity-research'
+							? conversation.id
+							: null}
+					/>
+				{/if}
 				{#snippet failed()}
 					<p class="text-sm text-zinc-500">This message can't be shown.</p>
 				{/snippet}

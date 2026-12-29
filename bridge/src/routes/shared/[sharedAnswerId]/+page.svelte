@@ -2,7 +2,8 @@
 	import { isFailure } from '#lib/brook/client.ts';
 	import type { SharedAnswer } from '#lib/brook/shared-answers.ts';
 	import Confirmation from '#lib/components/Confirmation.svelte';
-	import MessageView from '#lib/components/MessageView.svelte';
+	import AnswerView from '#lib/components/AnswerView.svelte';
+	import QuestionView from '#lib/components/QuestionView.svelte';
 	import SharedLink from '#lib/components/SharedLink.svelte';
 	import SignIn from '#lib/components/SignIn.svelte';
 	import { conversations } from '#lib/conversations/store.svelte.ts';
@@ -97,7 +98,11 @@
 			</p>
 			{#each messages as message (message.id)}
 				<svelte:boundary>
-					<MessageView {message} />
+					{#if message.role === 'user'}
+						<QuestionView question={message} />
+					{:else}
+						<AnswerView answer={message} />
+					{/if}
 					{#snippet failed()}
 						<p class="text-sm text-zinc-500">This message can't be shown.</p>
 					{/snippet}
