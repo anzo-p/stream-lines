@@ -32,7 +32,6 @@ export type SyncedConversations = {
 
 export class ConversationSync {
 	firstDone = $state(false);
-	/** Whether Brook's list was read since sign-in, so that a conversation missing from it is missing for good. */
 	listed = $state(false);
 	problem = $state('');
 	#conversations: SyncedConversations;

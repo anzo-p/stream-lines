@@ -33,7 +33,6 @@ export type AnsweredConversations = {
 
 type AnswerInProgress = {
 	controller: AbortController;
-	/** For equity research, so that a stop reaches Tug too. */
 	tugQuestionId: string | null;
 };
 

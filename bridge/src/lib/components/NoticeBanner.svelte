@@ -3,7 +3,6 @@
 	import { onDestroy } from 'svelte';
 	import Icon from './Icon.svelte';
 
-	// Told once: the notice ends when the user leaves the front page.
 	onDestroy(() => (notice.text = ''));
 </script>
 
