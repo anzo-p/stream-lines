@@ -135,6 +135,13 @@ describe('renderMarkdown with math', () => {
 			);
 		});
 
+		it('draws Markdown bold inside a formula in bold, and keeps a single asterisk', () => {
+			const html = renderMarkdown('P/E \\( P/E = **65.28** \\) and \\[ a^* \\]');
+
+			expect(html).toContain('<mn mathvariant="bold">65.28</mn>');
+			expect(html.match(/∗/g)).toHaveLength(1);
+		});
+
 		it('renders $$ … $$ on lines of its own', () => {
 			expect(renderMarkdown('$$\nx = 1\n$$')).toMatch(
 				/^<span class="math-block"><math display="block">/
