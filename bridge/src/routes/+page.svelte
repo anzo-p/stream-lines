@@ -1,6 +1,7 @@
 <script lang="ts">
 	import Icon from '#lib/components/Icon.svelte';
 	import ModeComposer from '#lib/components/ModeComposer.svelte';
+	import NoticeBanner from '#lib/components/NoticeBanner.svelte';
 	import SignIn from '#lib/components/SignIn.svelte';
 	import { conversations } from '#lib/conversations/store.svelte.ts';
 	import { modeDetails } from '#lib/modes.ts';
@@ -14,6 +15,7 @@
 		'rounded-full border border-zinc-200 px-4 py-1.5 text-sm text-zinc-600 dark:border-zinc-700 dark:text-zinc-300';
 </script>
 
+<NoticeBanner />
 <div class="flex flex-1 flex-col items-center gap-6 overflow-y-auto px-4 pt-[22vh] pb-8">
 	<h1 class="thread-column text-center text-3xl font-semibold tracking-tight">
 		{conversations.mode === 'language-model'

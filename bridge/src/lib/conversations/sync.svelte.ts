@@ -32,6 +32,8 @@ export type SyncedConversations = {
 
 export class ConversationSync {
 	firstDone = $state(false);
+	/** Whether Brook's list was read since sign-in, so that a conversation missing from it is missing for good. */
+	listed = $state(false);
 	problem = $state('');
 	#conversations: SyncedConversations;
 	#syncing = new AbortController();
@@ -53,6 +55,7 @@ export class ConversationSync {
 				this.#keepOnlyThisUsers();
 				await this.#deleteFromBrook(signal);
 				this.#compareWith(await listConversations(await requireAccessToken(signal), signal));
+				this.listed = true;
 			} finally {
 				if (!signal.aborted) this.firstDone = true;
 			}
@@ -94,6 +97,7 @@ export class ConversationSync {
 		this.#syncing = new AbortController();
 		this.#writes = Promise.resolve();
 		this.firstDone = false;
+		this.listed = false;
 		this.problem = '';
 	}
 

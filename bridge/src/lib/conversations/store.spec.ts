@@ -539,6 +539,25 @@ describe('syncing', () => {
 		expect(kept.size).toBe(0);
 	});
 
+	it('tells whether a missing conversation was deleted here, is not in Brook, or is not known yet', async () => {
+		const { conversations, sync } = await browser().open();
+		expect(conversations.whyMissing('elsewhere')).toBe('not known yet');
+
+		brook.failWith = 'unreachable';
+		await sync();
+		expect(conversations.firstSyncDone).toBe(true);
+		expect(conversations.whyMissing('elsewhere')).toBe('not known yet');
+
+		brook.failWith = null;
+		await sync();
+		expect(conversations.whyMissing('elsewhere')).toBe('not in Brook');
+
+		await conversations.send('one');
+		const [{ id }] = conversations.all;
+		conversations.remove(id);
+		expect(conversations.whyMissing(id)).toBe('deleted here');
+	});
+
 	it('leaves nothing behind when signing out during a sync', async () => {
 		const a = browser();
 		const { conversations } = await a.open();

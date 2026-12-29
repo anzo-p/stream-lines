@@ -13,6 +13,7 @@
 	import { goto, replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { leaveForFrontPage } from '#lib/notice.svelte.ts';
 	import { onMount, untrack } from 'svelte';
 	import type { LayoutProps } from './$types';
 
@@ -47,9 +48,6 @@
 
 	const addressed = $derived(page.params.id ?? null);
 	const addressedIsKnown = $derived(conversations.all.some(withId(addressed)));
-	const brookMayKnowIt = $derived(
-		(session.resuming || session.signedIn) && !conversations.firstSyncDone
-	);
 
 	$effect(() => {
 		const id = addressedIsKnown ? addressed : null;
@@ -57,9 +55,13 @@
 	});
 
 	$effect(() => {
-		const addressPointsNowhere = addressed !== null && !addressedIsKnown && !brookMayKnowIt;
-		if (addressPointsNowhere)
-			untrack(() => void goto(resolve('/'), { replace: true, reset: false }));
+		if (addressed === null || addressedIsKnown) return;
+		const why = conversations.whyMissing(addressed);
+		untrack(() => {
+			if (why === 'deleted here') void goto(resolve('/'), { replace: true, reset: false });
+			else if (why === 'not in Brook')
+				void leaveForFrontPage("That conversation can't be found. It may have been deleted.");
+		});
 	});
 
 	conversations.addressNewConversationsWith((id) => {
@@ -135,7 +137,7 @@
 
 			{#if conversations.active}
 				<span class="text-sm text-zinc-500">{modeDetails(conversations.mode).label}</span>
-			{:else if page.route.id !== '/shared/[sharedAnswerId]'}
+			{:else if page.route.id === '/'}
 				<div class="flex rounded-full bg-zinc-100 p-0.5 text-sm dark:bg-zinc-800" role="radiogroup">
 					{#each modes as option (option.value)}
 						<button
