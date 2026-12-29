@@ -1,6 +1,8 @@
+import { untrack } from 'svelte';
 import type { SentConversation } from '../brook/conversations.ts';
 import { withId } from '../helpers.ts';
 import { equityResearchModels } from '../protocol/settings.ts';
+import { session, signOut as endSession } from '../session/session.svelte.ts';
 import { Answers } from './answers.svelte.ts';
 import {
 	deletedIds,
@@ -141,10 +143,22 @@ class Conversations {
 		this.#answers.stop();
 	}
 
-	forgetAll() {
+	/** Forgets the conversations kept in this browser before the session ends. */
+	signOut() {
 		this.#answers.forget();
 		this.#sync.forget();
 		this.#clear();
+		void endSession();
+	}
+
+	/** Whether the question was sent. Asking needs a signed-in user. */
+	ask(prompt: string): boolean {
+		if (!session.signedIn) {
+			session.problem = 'Sign in to ask';
+			return false;
+		}
+		void this.send(prompt);
+		return true;
 	}
 
 	async send(prompt: string) {
@@ -182,6 +196,11 @@ class Conversations {
 		conversation.shownMessageId = newestEndAfter(conversation.messages, branch).id;
 		this.#changed(conversation);
 		void this.#answers.waitForAnswer();
+	}
+
+	/** For an effect: syncs each time a user signs in. */
+	syncWhenSignedIn() {
+		if (session.signedIn) untrack(() => void this.sync());
 	}
 
 	sync(): Promise<void> {

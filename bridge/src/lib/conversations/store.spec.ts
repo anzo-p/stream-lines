@@ -10,7 +10,8 @@ import type { Conversation } from './store.svelte.ts';
 import { messagesIn, toSent } from './wire.ts';
 import { branchesOf, pathTo, type Message } from './message-tree.ts';
 
-const session = vi.hoisted(() => ({ userId: 'user', signedIn: true }));
+const session = vi.hoisted(() => ({ userId: 'user', signedIn: true, problem: '' }));
+const endSession = vi.hoisted(() => vi.fn(() => Promise.resolve()));
 vi.mock('../session/session.svelte.ts', () => ({
 	freshAccessToken: () => Promise.resolve('token'),
 	refresh: vi.fn(),
@@ -19,7 +20,8 @@ vi.mock('../session/session.svelte.ts', () => ({
 		signal.throwIfAborted();
 		return 'token';
 	},
-	session
+	session,
+	signOut: endSession
 }));
 const titling = vi.hoisted(() => ({ fails: false }));
 vi.mock('../brook/language-model.ts', () => ({
@@ -136,9 +138,24 @@ beforeEach(() => {
 	titling.fails = false;
 	vi.mocked(succinctConversationTitle).mockClear();
 	session.userId = 'user';
+	session.signedIn = true;
+	session.problem = '';
 });
 
 describe('asking', () => {
+	it('asks only a signed-in user, and tells the others to sign in', async () => {
+		const { conversations } = await browser().open();
+		session.signedIn = false;
+
+		expect(conversations.ask('one')).toBe(false);
+		expect(session.problem).toBe('Sign in to ask');
+		expect(conversations.all).toEqual([]);
+
+		session.signedIn = true;
+		expect(conversations.ask('one')).toBe(true);
+		await vi.waitFor(() => expect(shown(conversations.active)).toEqual(['one', 'answer to one']));
+	});
+
 	it('asks an edited question again with only the turns before it', async () => {
 		const { conversations } = await browser().open();
 		await conversations.send('one');
@@ -517,11 +534,12 @@ describe('syncing', () => {
 		await conversations.send('one');
 		const syncing = conversations.sync();
 
-		conversations.forgetAll();
+		conversations.signOut();
 		await syncing;
 
 		expect(conversations.all).toEqual([]);
 		expect([...a.stored.keys()]).toEqual([]);
+		expect(endSession).toHaveBeenCalledOnce();
 	});
 
 	it('says which conversation is too long to save, while it stays unsaved', async () => {

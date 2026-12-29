@@ -8,12 +8,7 @@
 	import { conversations } from '#lib/conversations/store.svelte.ts';
 	import { withId, withoutInvisibleCharacters } from '#lib/helpers.ts';
 	import { modeDetails, modes } from '#lib/modes.ts';
-	import {
-		isReplyFromSignIn,
-		resumeSession,
-		session,
-		signOut
-	} from '#lib/session/session.svelte.ts';
+	import { isReplyFromSignIn, resumeSession, session } from '#lib/session/session.svelte.ts';
 	import { showTheme } from '#lib/theme.svelte.ts';
 	import { goto, replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -48,9 +43,7 @@
 		void resumeSession(query, (startedFrom) => goto(startedFrom, { replace: true }));
 	});
 
-	$effect(() => {
-		if (session.signedIn) untrack(() => void conversations.sync());
-	});
+	$effect(() => conversations.syncWhenSignedIn());
 
 	const addressed = $derived(page.params.id ?? null);
 	const addressedIsKnown = $derived(conversations.all.some(withId(addressed)));
@@ -108,10 +101,7 @@
 							type="button"
 							aria-label="Sign out"
 							title="Sign out"
-							onclick={() => {
-								conversations.forgetAll();
-								void signOut();
-							}}
+							onclick={() => conversations.signOut()}
 							class="shrink-0 rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-200 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
 						>
 							<Icon name="signOut" class="size-5" />

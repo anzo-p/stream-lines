@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { ask, suggest } from '#lib/conversations/ask.ts';
 	import { conversations } from '#lib/conversations/store.svelte.ts';
+	import { suggest } from '#lib/conversations/suggestions.ts';
 	import { modeDetails } from '#lib/modes.ts';
 	import Composer from './Composer.svelte';
 	import ModelPicker from './ModelPicker.svelte';
@@ -11,7 +11,7 @@
 <Composer
 	busy={conversations.busy}
 	placeholder={details.placeholder}
-	onsend={ask}
+	onsend={(prompt: string) => conversations.ask(prompt)}
 	onstop={() => conversations.stop()}
 	beforeSend={conversations.mode === 'equity-research' ? modelPicker : undefined}
 	onsuggest={conversations.mode === 'equity-research' ? suggest : undefined}
