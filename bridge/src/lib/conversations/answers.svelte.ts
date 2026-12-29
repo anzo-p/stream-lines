@@ -31,12 +31,16 @@ export type AnsweredConversations = {
 	untilSignOut(): AbortSignal;
 };
 
+type AnswerInProgress = {
+	controller: AbortController;
+	/** For equity research, so that a stop reaches Tug too. */
+	tugQuestionId: string | null;
+};
+
 export class Answers {
-	#isAnswering = $state(false);
+	#answerInProgress = $state.raw<AnswerInProgress | null>(null);
 	#waitingForId = $state<string | null>(null);
 	#conversations: AnsweredConversations;
-	#answering: AbortController | null = null;
-	#idOfQuestionTugAnswers: string | null = null;
 	#waiting: AbortController | null = null;
 
 	constructor(conversations: AnsweredConversations) {
@@ -44,7 +48,7 @@ export class Answers {
 	}
 
 	get isAnswering(): boolean {
-		return this.#isAnswering;
+		return this.#answerInProgress !== null;
 	}
 
 	get waiting(): boolean {
@@ -52,7 +56,7 @@ export class Answers {
 	}
 
 	get busy(): boolean {
-		return this.#isAnswering || this.waiting;
+		return this.isAnswering || this.waiting;
 	}
 
 	async ask(conversation: Conversation, parentId: string | null, prompt: string) {
@@ -63,9 +67,10 @@ export class Answers {
 		const reply = conversation.messages[conversation.messages.length - 1];
 		conversation.shownMessageId = reply.id;
 		const controller = new AbortController();
-		this.#answering = controller;
-		this.#idOfQuestionTugAnswers = conversation.mode === 'equity-research' ? asked.id : null;
-		this.#isAnswering = true;
+		this.#answerInProgress = {
+			controller,
+			tugQuestionId: conversation.mode === 'equity-research' ? asked.id : null
+		};
 		conversation.updatedAt = Date.now();
 		this.#conversations.changed(conversation);
 		const answerIds = {
@@ -113,9 +118,7 @@ export class Answers {
 				? { code: failureCodes.stopped, message: 'Stopped' }
 				: asFailure(error);
 		} finally {
-			this.#isAnswering = false;
-			this.#answering = null;
-			this.#idOfQuestionTugAnswers = null;
+			this.#answerInProgress = null;
 			const signedOutMeanwhile = !this.#conversations.all().includes(conversation);
 			const questionIsSaved = conversation.version > 0 && !conversation.needsSaving;
 			const nothingElseSaved = savedVersion === conversation.version + 1;
@@ -141,7 +144,7 @@ export class Answers {
 
 	async waitForAnswer() {
 		const conversation = this.#conversations.active();
-		if (!conversation || !session.signedIn || this.#isAnswering || this.waiting) return;
+		if (!conversation || !session.signedIn || this.isAnswering || this.waiting) return;
 		if (!unansweredIn(conversation)) return;
 		this.#waiting?.abort();
 		const waiting = new AbortController();
@@ -166,10 +169,10 @@ export class Answers {
 	stop() {
 		const waitedIn = this.waiting ? this.#conversations.active() : null;
 		const tugQuestionId =
-			this.#idOfQuestionTugAnswers ??
+			this.#answerInProgress?.tugQuestionId ??
 			(waitedIn?.mode === 'equity-research' ? unansweredIn(waitedIn)?.id : undefined);
 		if (tugQuestionId) void this.#stopTug(tugQuestionId);
-		this.#answering?.abort();
+		this.#answerInProgress?.controller.abort();
 		if (waitedIn) {
 			this.#stopWaiting();
 			this.#endWithFailure(waitedIn, { code: failureCodes.stopped, message: 'Stopped' });
@@ -181,7 +184,7 @@ export class Answers {
 	}
 
 	forget() {
-		this.#answering?.abort();
+		this.#answerInProgress?.controller.abort();
 		this.#stopWaiting();
 	}
 
