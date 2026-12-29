@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import { asFailure } from '#lib/brook/client.ts';
 	import type { SharedAnswer } from '#lib/brook/shared-answers.ts';
-	import { share } from '#lib/sharing.ts';
+	import { share } from '#lib/conversations/sharing.ts';
 	import Icon from './Icon.svelte';
 	import SharedLink from './SharedLink.svelte';
 

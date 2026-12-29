@@ -10,7 +10,7 @@
 	import { isUuid, withId, withoutInvisibleCharacters } from '#lib/helpers.ts';
 	import { session } from '#lib/session/session.svelte.ts';
 	import { failureCodes } from '#lib/protocol/settings.ts';
-	import { keepShared, openShared } from '#lib/sharing.ts';
+	import { keepShared, openShared } from '#lib/conversations/sharing.ts';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';

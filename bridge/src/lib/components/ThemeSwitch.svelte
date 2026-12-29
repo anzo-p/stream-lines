@@ -1,6 +1,6 @@
 <script lang="ts">
 	import Icon from '#lib/components/Icon.svelte';
-	import { switchTheme, theme } from '#lib/theme/theme.svelte.ts';
+	import { switchTheme, theme } from '#lib/theme.svelte.ts';
 
 	const label = $derived(theme.current === 'dark' ? 'Light mode' : 'Dark mode');
 </script>

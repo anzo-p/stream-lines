@@ -7,7 +7,7 @@ import {
 	type TokenizerObject,
 	type Tokens
 } from 'marked';
-import { withoutInvisibleCharacters } from './helpers.ts';
+import { withoutInvisibleCharacters } from '../helpers.ts';
 import { katexRenderer, type RenderToString } from './katex.svelte.ts';
 
 export interface FormulaToken extends Tokens.Generic {

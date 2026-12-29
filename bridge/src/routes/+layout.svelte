@@ -14,7 +14,7 @@
 		session,
 		signOut
 	} from '#lib/session/session.svelte.ts';
-	import { showTheme } from '#lib/theme/theme.svelte.ts';
+	import { showTheme } from '#lib/theme.svelte.ts';
 	import { goto, replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';

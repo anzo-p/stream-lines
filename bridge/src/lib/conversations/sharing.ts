@@ -1,13 +1,13 @@
 import { resolve } from '$app/paths';
-import type { SentConversation } from './brook/conversations.ts';
+import type { SentConversation } from '../brook/conversations.ts';
 import {
 	getSharedAnswer,
 	keepSharedAnswer,
 	shareAnswer,
 	stopSharingAnswer,
 	type SharedAnswer
-} from './brook/shared-answers.ts';
-import { requireAccessToken } from './session/session.svelte.ts';
+} from '../brook/shared-answers.ts';
+import { requireAccessToken } from '../session/session.svelte.ts';
 
 export async function share(
 	conversationId: string,
