@@ -2,15 +2,15 @@
 	import type { Snippet } from 'svelte';
 	import type { Side } from '#lib/conversations/list-order.ts';
 	import { conversations, type Conversation } from '#lib/conversations/store.svelte.ts';
-	import { withoutInvisibleCharacters } from '#lib/helpers.ts';
+	import { withId, withoutInvisibleCharacters } from '#lib/helpers.ts';
+	import { modes } from '#lib/modes.ts';
 	import ConfirmButton from './ConfirmButton.svelte';
+	import { foldedSections, toggleFolded } from './folded-sections.svelte.ts';
 	import Icon from './Icon.svelte';
 	import { resolve } from '$app/paths';
 
 	let { onpick, account }: { onpick: () => void; account: Snippet } = $props();
-	const sharedWithYou = $derived(conversations.sharedWithYou);
-	const yours = $derived(conversations.yours);
-	let draggedId = $state<string | null>(null);
+	let dragged = $state.raw<Conversation | null>(null);
 	let dropTarget = $state<{ id: string; side: Side } | null>(null);
 
 	function sideOf(event: DragEvent): Side {
@@ -23,31 +23,37 @@
 			event.preventDefault();
 			return;
 		}
-		draggedId = conversation.id;
+		dragged = conversation;
 		event.dataTransfer.effectAllowed = 'move';
 		event.dataTransfer.setData('application/x-bridge-conversation', conversation.id);
 	}
 
+	function draggedOnto(conversation: Conversation, movable: boolean): Conversation | null {
+		return movable && dragged?.mode === conversation.mode ? dragged : null;
+	}
+
 	function dragOver(event: DragEvent, conversation: Conversation, movable: boolean) {
-		if (!movable || draggedId === null) return;
+		const moving = draggedOnto(conversation, movable);
+		if (!moving) return;
 		event.preventDefault();
 		if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
 		const side = sideOf(event);
-		if (conversation.id === draggedId) dropTarget = null;
+		if (conversation.id === moving.id) dropTarget = null;
 		else if (dropTarget?.id !== conversation.id || dropTarget.side !== side) {
 			dropTarget = { id: conversation.id, side };
 		}
 	}
 
 	function drop(event: DragEvent, conversation: Conversation, movable: boolean) {
-		if (!movable || draggedId === null) return;
+		const moving = draggedOnto(conversation, movable);
+		if (!moving) return;
 		event.preventDefault();
-		void conversations.move(draggedId, conversation.id, sideOf(event));
+		void conversations.move(moving.id, conversation.id, sideOf(event));
 		endDrag();
 	}
 
 	function endDrag() {
-		draggedId = null;
+		dragged = null;
 		dropTarget = null;
 	}
 </script>
@@ -56,7 +62,7 @@
 	{const title = $derived(withoutInvisibleCharacters(conversation.title))}
 	{const sharedBy = $derived(withoutInvisibleCharacters(conversation.sharedBy ?? ''))}
 	<li
-		class={['group relative', { 'opacity-50': conversation.id === draggedId }]}
+		class={['group relative', { 'opacity-50': conversation.id === dragged?.id }]}
 		draggable={movable}
 		ondragstart={(event) => startDrag(event, conversation, movable)}
 		ondragover={(event) => dragOver(event, conversation, movable)}
@@ -106,6 +112,39 @@
 	</li>
 {/snippet}
 
+{#snippet section(id: string, heading: string, shown: Conversation[], movable: boolean)}
+	{#if shown.length > 0}
+		{const open = $derived(!foldedSections.has(id))}
+		<!-- A folded section still shows the open conversation, so that it never goes out of sight. -->
+		{const listedNow = $derived(open ? shown : shown.filter(withId(conversations.activeId)))}
+		<section aria-labelledby="{id}-heading">
+			<h2 id="{id}-heading">
+				<button
+					type="button"
+					aria-expanded={open}
+					aria-controls="{id}-list"
+					onclick={() => toggleFolded(id)}
+					class="flex w-full items-center gap-1 rounded-lg px-3 pb-1 text-left text-xs font-medium text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100"
+				>
+					<Icon name="next" class="size-3 transition-transform {open ? 'rotate-90' : ''}" />
+					{heading}
+				</button>
+			</h2>
+			<ul
+				id="{id}-list"
+				class="space-y-0.5"
+				ondragleave={(event) => {
+					if (!event.currentTarget.contains(event.relatedTarget as Node | null)) dropTarget = null;
+				}}
+			>
+				{#each listedNow as conversation (conversation.id)}
+					{@render listed(conversation, movable)}
+				{/each}
+			</ul>
+		</section>
+	{/if}
+{/snippet}
+
 <nav class="flex h-full flex-col gap-2 p-3" aria-label="Conversations">
 	<a
 		href={resolve('/')}
@@ -117,36 +156,10 @@
 	</a>
 
 	<div class="flex-1 space-y-6 overflow-y-auto">
-		{#if sharedWithYou.length > 0}
-			<section aria-labelledby="shared-with-you">
-				<h2 id="shared-with-you" class="px-3 pb-1 text-xs font-medium text-zinc-500">
-					Shared with you
-				</h2>
-				<ul class="space-y-0.5">
-					{#each sharedWithYou as conversation (conversation.id)}
-						{@render listed(conversation, false)}
-					{/each}
-				</ul>
-			</section>
-		{/if}
-		{#if yours.length > 0}
-			<section aria-labelledby="your-conversations">
-				<h2 id="your-conversations" class="px-3 pb-1 text-xs font-medium text-zinc-500">
-					Your conversations
-				</h2>
-				<ul
-					class="space-y-0.5"
-					ondragleave={(event) => {
-						if (!event.currentTarget.contains(event.relatedTarget as Node | null))
-							dropTarget = null;
-					}}
-				>
-					{#each yours as conversation (conversation.id)}
-						{@render listed(conversation, true)}
-					{/each}
-				</ul>
-			</section>
-		{/if}
+		{@render section('shared-with-you', 'Shared with you', conversations.sharedWithYou, false)}
+		{#each modes as mode (mode.value)}
+			{@render section(mode.value, mode.label, conversations.yoursIn(mode.value), true)}
+		{/each}
 	</div>
 
 	{#if conversations.syncProblem}

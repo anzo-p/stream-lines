@@ -90,6 +90,11 @@ class Conversations {
 		return inListOrder(this.all.filter(({ sharedBy }) => !sharedBy));
 	}
 
+	/** The user's own conversations of one kind, in the order the user gave them. */
+	yoursIn(mode: Mode): Conversation[] {
+		return this.yours.filter((conversation) => conversation.mode === mode);
+	}
+
 	get sharedWithYou(): Conversation[] {
 		return this.all
 			.filter(({ sharedBy }) => sharedBy)
@@ -128,8 +133,10 @@ class Conversations {
 
 	async move(id: string, targetId: string, side: Side) {
 		const conversation = this.yours.find(withId(id));
-		const listPosition = positionNextTo(this.yours, id, targetId, side);
-		if (!conversation || listPosition === null) return;
+		if (!conversation) return;
+		// Each kind is listed apart, so a conversation moves only among its own kind.
+		const listPosition = positionNextTo(this.yoursIn(conversation.mode), id, targetId, side);
+		if (listPosition === null) return;
 		const before = conversation.listPosition;
 		conversation.listPosition = listPosition;
 		if (conversation.needsLoading) {

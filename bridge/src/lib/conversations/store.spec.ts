@@ -684,6 +684,22 @@ describe('ordering the list', () => {
 		expect(titles(second.conversations.yours)).toEqual(['one', 'three', 'two']);
 	});
 
+	it('keeps each kind in an order of its own, and never moves a conversation among the other kind', async () => {
+		const { conversations } = await withThree();
+		conversations.open(null);
+		conversations.newMode = 'equity-research';
+		await conversations.send('research');
+		const research = idOf(conversations, 'research');
+
+		await conversations.move(research, idOf(conversations, 'one'), 'below');
+		await conversations.move(idOf(conversations, 'one'), research, 'above');
+		expect(titles(conversations.yours)).toEqual(['research', 'three', 'two', 'one']);
+
+		await conversations.move(idOf(conversations, 'one'), idOf(conversations, 'three'), 'above');
+		expect(titles(conversations.yoursIn('language-model'))).toEqual(['one', 'three', 'two']);
+		expect(titles(conversations.yoursIn('equity-research'))).toEqual(['research']);
+	});
+
 	it('keeps a conversation in its place when the user asks more in it', async () => {
 		const { conversations } = await withThree();
 
