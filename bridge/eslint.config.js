@@ -38,8 +38,20 @@ export default defineConfig(
 		}
 	},
 	{
-		// Override or add rule settings here, such as:
-		// 'svelte/button-has-type': 'error'
-		rules: {}
+		files: ['src/lib/brook/**/*.ts'],
+		ignores: ['src/lib/brook/**/*.spec.ts'],
+		rules: {
+			'no-restricted-imports': [
+				'error',
+				{
+					patterns: [
+						{
+							regex: String.raw`^(\.\./(?!protocol/)|#lib/(?!protocol/)|\$lib/|\$app/)`,
+							message: 'brook/ only talks to Brook: it imports from protocol/ and from itself.'
+						}
+					]
+				}
+			]
+		}
 	}
 );
