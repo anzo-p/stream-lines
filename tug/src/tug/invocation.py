@@ -35,8 +35,9 @@ class TokenUsage:
     cache_write: int = 0
 
     @property
-    def total(self) -> int:
-        return sum(astuple(self))
+    def new_input(self) -> int:
+        """The input that did not come from the cache."""
+        return self.input + self.cache_write
 
     def __add__(self, other: "TokenUsage") -> "TokenUsage":
         return TokenUsage(*(mine + theirs for mine, theirs in zip(astuple(self), astuple(other))))

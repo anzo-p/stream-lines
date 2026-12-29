@@ -172,9 +172,12 @@ class EquityResearchWorkflow:
         calls, usage = invocation.bedrock_calls, invocation.token_usage
         if not calls:
             return
-        update = f"Used {usage.total:,} tokens in {calls} model {'call' if calls == 1 else 'calls'}"
+        update = (
+            f"{calls} model {'call' if calls == 1 else 'calls'}: {usage.new_input:,} tokens in, "
+            f"{usage.output:,} out"
+        )
         if usage.cache_read:
-            update += f", {usage.cache_read:,} of them from the cache"
+            update += f", {usage.cache_read:,} from cache"
         invocation.report_progress(update)
 
     def _execute_athena_tool(
