@@ -50,6 +50,7 @@ pub(crate) async fn run(
     archive: &Archive,
     name: String,
     history: Window,
+    latest_cutoff: DateTime<Utc>,
     batch_days: u32,
     period: PartitionPeriod,
 ) -> Result<()> {
@@ -59,7 +60,10 @@ pub(crate) async fn run(
         history.start < history.end,
         "--from must be earlier than --to"
     );
-    ensure!(history.end <= now, "cutoff must be in the past");
+    ensure!(
+        history.end <= latest_cutoff,
+        "--to must not be later than {latest_cutoff}"
+    );
     let active = archive.published::<Release>().await?;
     if let Some(active) = &active {
         if active.value.id == id {
@@ -76,7 +80,8 @@ pub(crate) async fn run(
         }
         ensure!(
             history.start <= active.value.from && history.end >= active.value.through(),
-            "rebuild range must cover the current published history"
+            "rebuild range must cover the current published history, through {}",
+            active.value.through()
         );
     }
     let base_etag = active.as_ref().map(|active| active.etag.as_str());

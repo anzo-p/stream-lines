@@ -28,9 +28,9 @@ Above, the training data spans Aug 2016 – Aug 2024. Until then the prediction 
 
 On AWS, Narwhal runs as a task scheduled on weekdays at 12 and 16 New York time:
 
-1. **:20 `weekdaily_training_job`** writes the training data to InfluxDB, and to S3 as `<training path>/<program>/latest/training-data.csv`.
+1. **:35 `weekdaily_training_job`** writes the training data to InfluxDB, and to S3 as `<training path>/<program>/latest/training-data.csv`.
 2. That file starts SageMaker training. The model is saved under `<runs path>/<program>/`, and copied to `<latest path>/<program>/`.
-3. **:40 `weekdaily_intraday_prediction_job`** predicts with the latest model of each program, and writes the predictions to InfluxDB.
+3. **:55 `weekdaily_intraday_prediction_job`** predicts with the latest model of each program, and writes the predictions to InfluxDB.
 
 ## Run locally
 

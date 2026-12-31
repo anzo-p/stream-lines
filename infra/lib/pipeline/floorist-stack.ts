@@ -3,10 +3,10 @@ import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as ecs from 'aws-cdk-lib/aws-ecs';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as s3 from 'aws-cdk-lib/aws-s3';
-import * as scheduler from 'aws-cdk-lib/aws-scheduler';
 import { Construct } from 'constructs';
 import { LakeStack } from '../lake/main-stack';
 import { defineEcsWorkload, runOnSchedules } from './ecs-workload';
+import { flooristSchedules } from './schedules';
 
 export type FlooristStackProps = cdk.NestedStackProps & {
   appBucket: s3.IBucket;
@@ -19,14 +19,6 @@ export type FlooristStackProps = cdk.NestedStackProps & {
 };
 
 const influxTokenParameterName = '/prod/influxdb/market-data-historical/read';
-
-// A sync stays two hours behind the clock and exports again what may have changed since the last one.
-const syncSchedule = scheduler.ScheduleExpression.cron({
-  weekDay: 'MON-FRI',
-  hour: '10-16/2',
-  minute: '35',
-  timeZone: cdk.TimeZone.AMERICA_NEW_YORK
-});
 
 export class FlooristStack extends cdk.NestedStack {
   constructor(scope: Construct, id: string, props: FlooristStackProps) {
@@ -54,6 +46,7 @@ export class FlooristStack extends cdk.NestedStack {
     for (const { name } of tables) {
       appBucket.grantRead(floorist.taskRole, `${lake.parquetPrefix}/${name}/*`);
       appBucket.grantPut(floorist.taskRole, `${lake.parquetPrefix}/${name}/*`);
+      appBucket.grantDelete(floorist.taskRole, `${lake.parquetPrefix}/${name}/*`);
     }
     floorist.taskRole.addManagedPolicy(
       iam.ManagedPolicy.fromManagedPolicyArn(this, 'ManifestPublisherPolicy', lake.manifestPublisherPolicyArn)
@@ -61,11 +54,13 @@ export class FlooristStack extends cdk.NestedStack {
 
     runOnSchedules(this, floorist, {
       ecsCluster,
-      scheduledRuns: tables.map(({ datasetId }) => ({
-        commandOverride: ['sync', '--dataset', datasetId],
-        jobName: datasetId,
-        schedule: syncSchedule
-      })),
+      scheduledRuns: tables.flatMap(({ datasetId }) => {
+        const commandOverride = ['sync', '--dataset', datasetId];
+        return [
+          { commandOverride, jobName: datasetId, schedule: flooristSchedules.everySecondHour },
+          { commandOverride, jobName: `${datasetId}-after-open`, schedule: flooristSchedules.afterTheOpen }
+        ];
+      }),
       securityGroup
     });
   }

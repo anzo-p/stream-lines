@@ -23,6 +23,7 @@
         "table": "securities_semi_hourly_prices",
         "owner": "floorist",
         "partitionPeriod": "P1M",
+        "includesSessionInProgress": true,
         "description": "Athena reads the snapshot selected by the Glue table. For a partitioned snapshot, Glue resolves each partition to an S3 manifest listing the Parquet files.",
         "storage": {
           "service": "Amazon S3",
@@ -157,6 +158,7 @@
         "table": "securities_daily_change_regular_hours",
         "owner": "floorist",
         "partitionPeriod": "P1Y",
+        "includesSessionInProgress": true,
         "description": "Athena reads the snapshot selected by the Glue table. For a partitioned snapshot, Glue resolves each partition to an S3 manifest listing the Parquet files.",
         "storage": {
           "service": "Amazon S3",
@@ -327,6 +329,7 @@
         "table": "index_daily_change_regular_hours_cap_weight",
         "owner": "floorist",
         "partitionPeriod": "P1Y",
+        "includesSessionInProgress": true,
         "description": "Athena reads the snapshot selected by the Glue table. For a partitioned snapshot, Glue resolves each partition to an S3 manifest listing the Parquet files.",
         "storage": {
           "service": "Amazon S3",
@@ -469,6 +472,7 @@
         "table": "index_daily_change_regular_hours_equal_weight",
         "owner": "floorist",
         "partitionPeriod": "P1Y",
+        "includesSessionInProgress": true,
         "description": "Athena reads the snapshot selected by the Glue table. For a partitioned snapshot, Glue resolves each partition to an S3 manifest listing the Parquet files.",
         "storage": {
           "service": "Amazon S3",

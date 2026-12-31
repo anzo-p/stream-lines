@@ -53,7 +53,7 @@ The deploy also creates or updates StreamLines-Lake.
 | `budget`         | Also real-time data: Ingest, Ripples and Kinesis. Gather runs all the time                     |
 | `core` (default) | The same as `budget`, but Gather and Currents don't use the cheaper Spot machines.             |
 
-**The stack deletes itself every day at 17:00**, one hour after NYSE regular hours, to save money. Gather goes on from where it left off. To keep the stack, add `-c autoTeardown=false`, and remove it manually if needed:
+**The stack deletes itself every day at 17:15**, an hour and a quarter after NYSE regular hours, to save money. Gather goes on from where it left off. To keep the stack, add `-c autoTeardown=false`, and remove it manually if needed:
 
 ```bash
 npx cdk destroy StreamLines-Pipeline
