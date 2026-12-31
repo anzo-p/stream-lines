@@ -7,6 +7,7 @@ import net.anzop.gather.dto.economics.SeriesObservationsResponse
 import net.anzop.gather.dto.economics.toEconomicObservations
 import net.anzop.gather.helpers.date.toLocalDate
 import net.anzop.gather.http.client.WebFluxExtensions.getRequest
+import net.anzop.gather.http.client.WebFluxExtensions.messagesWithCauses
 import net.anzop.gather.http.client.buildGetFredObservationsUri
 import net.anzop.gather.model.marketData.Datasets
 import net.anzop.gather.repository.influxdb.MarketDataRepository
@@ -54,7 +55,7 @@ class EconomicSeriesFetcher(
         return runCatching {
             fetch { fredWebClient.getRequest<SeriesObservationsResponse>(uri) }
         }.onFailure { ex ->
-            logger.warn("Failed to fetch $seriesId from ${uri.host}${uri.path}: ${ex.message}")
+            logger.warn("Failed to fetch $seriesId from ${uri.host}${uri.path}: ${ex.messagesWithCauses()}")
         }.getOrNull()
     }
 

@@ -33,10 +33,19 @@ class FredProps {
 }
 
 @Configuration
-class YahooConfig(
+class FredConfig(
     private val factory: WebClientFactory,
 ) {
 
     @Bean(name = ["fredWebClient"])
-    fun fredWebClient(): WebClient = factory.builder().build()
+    fun fredWebClient(): WebClient =
+        factory.builder()
+            .codecs { it.defaultCodecs().maxInMemorySize(MAX_RESPONSE_BYTES) }
+            .build()
+
+    private companion object {
+        // One response holds a series' whole history: about 275 KB since 2016, over the default 256 KB.
+        // FRED sends at most 100,000 observations in a response, about 10 MB.
+        const val MAX_RESPONSE_BYTES = 16 * 1024 * 1024
+    }
 }
