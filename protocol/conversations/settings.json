@@ -10,9 +10,11 @@
   },
   "languageModel": {
     "modelId": "eu.amazon.nova-2-lite-v1:0",
-    "maxTokens": 1024,
+    "instruction": "Fit the length of your answer to the question. Answer a simple question directly, in a few sentences, without background, lists or examples that it does not ask for. Answer a broad question more fully, but within about 1,200 words. Answer in the language of the question.",
+    "maxTokens": 3072,
     "name": "Amazon Nova 2 Lite",
-    "awsDescription": "fast and cost-effective for everyday workloads"
+    "awsDescription": "fast and cost-effective for everyday workloads",
+    "description": "Brook asks the language model with this instruction. maxTokens is well above the instruction's length in any language, so that it stops only a reply that runs on, never one in the middle of an answer."
   },
   "titles": {
     "instruction": "Write a title for a conversation that starts with the user's message below. Use 4 to 5 of its most telling words, in the message's language. Reply with the title only: no quotes, no ending period.",

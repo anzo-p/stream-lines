@@ -60,6 +60,9 @@ impl LanguageModel {
             .client
             .converse_stream()
             .model_id(self.model_id.as_ref())
+            .system(SystemContentBlock::Text(
+                CONVERSATION_SETTINGS.language_model.instruction.clone(),
+            ))
             .set_messages(Some(into_bedrock_messages(messages)?))
             .inference_config(
                 InferenceConfiguration::builder()
@@ -301,7 +304,35 @@ fn into_bedrock_messages(messages: Vec<Turn>) -> Result<Vec<Message>, ConverseSt
 
 #[cfg(test)]
 mod tests {
-    use super::tidied;
+    use serde_json::json;
+
+    use super::*;
+    use crate::clients::tests::aws_answered_by;
+
+    #[tokio::test]
+    async fn asks_the_language_model_with_the_instruction_and_token_cap_of_the_settings() {
+        let aws = aws_answered_by(|operation, request| {
+            assert_eq!(operation, "converse-stream");
+            let settings = &CONVERSATION_SETTINGS.language_model;
+            assert_eq!(request["system"], json!([{"text": settings.instruction}]));
+            assert_eq!(request["inferenceConfig"]["maxTokens"], settings.max_tokens);
+            (
+                400,
+                json!({"message": "The fixture only reads the request."}),
+            )
+        });
+        let model = LanguageModel::new(Client::new(&aws), "fixture-model".into());
+        let user = AuthenticatedUser {
+            issuer: "fixture-issuer".into(),
+            subject: "fixture-user".into(),
+        };
+        let question = Turn {
+            role: Role::User,
+            content: "What is a P/E ratio?".into(),
+        };
+
+        assert!(model.start_stream(&user, vec![question]).await.is_err());
+    }
 
     #[test]
     fn keeps_only_the_words_of_a_title() {
