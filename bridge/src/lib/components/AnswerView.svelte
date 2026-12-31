@@ -26,6 +26,15 @@
 	}: Props = $props();
 	const steps = $derived(answer.progress.map(withoutInvisibleCharacters));
 	const lastStep = $derived(steps.at(-1));
+	const stepCount = $derived(`${steps.length} ${steps.length === 1 ? 'step' : 'steps'}`);
+	const working = $derived(answer.pending && !answer.text);
+	let stepsShown = $state(false);
+	let stepList = $state<HTMLOListElement>();
+
+	function showNewestStep(event: Event) {
+		const opened = (event.currentTarget as HTMLDetailsElement).open;
+		if (opened && answer.pending) stepList?.lastElementChild?.scrollIntoView({ block: 'nearest' });
+	}
 	const shareableFrom = $derived(answer.failure || !answer.text ? null : shareFromConversationId);
 	let sharing = $state(false);
 
@@ -55,24 +64,28 @@
 
 <div class="space-y-3 leading-7">
 	{#if answer.progress.length > 0}
-		{#if answer.pending && !answer.text}
-			<p class="flex items-center gap-2 text-sm text-zinc-500" aria-live="polite">
-				<span class="size-2 animate-pulse rounded-full bg-zinc-400"></span>
-				{lastStep}
-			</p>
-		{:else}
-			<details class="text-sm text-zinc-500">
-				<summary class="cursor-pointer select-none">
-					{answer.progress.length}
-					{answer.progress.length === 1 ? 'step' : 'steps'}
-				</summary>
-				<ol class="mt-2 list-decimal space-y-1 pl-5">
-					{#each steps as step, i (i)}
-						<li>{step}</li>
-					{/each}
-				</ol>
-			</details>
-		{/if}
+		<details bind:open={stepsShown} ontoggle={showNewestStep} class="text-sm text-zinc-500">
+			<summary class="cursor-pointer select-none">
+				{#if working}
+					<span class="mx-1 inline-block size-2 animate-pulse rounded-full bg-zinc-400 align-middle"
+					></span>
+				{/if}
+				<span aria-live={working ? 'polite' : undefined}>
+					{#if !working}
+						{stepCount}
+					{:else if stepsShown}
+						{stepCount} so far
+					{:else}
+						{lastStep}
+					{/if}
+				</span>
+			</summary>
+			<ol bind:this={stepList} class="mt-2 list-decimal space-y-1 pl-5">
+				{#each steps as step, i (i)}
+					<li>{step}</li>
+				{/each}
+			</ol>
+		</details>
 	{:else if answer.pending && !answer.text}
 		<span class="inline-block size-2.5 animate-pulse rounded-full bg-zinc-400" aria-label="Waiting"
 		></span>
