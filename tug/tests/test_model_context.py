@@ -110,6 +110,27 @@ class ModelContextTests(unittest.TestCase):
         self.assertIn("at most 75 rows and 6,000 characters per query", context)
         self.assertIn("up to 8 SQL attempts", context)
 
+    def test_tables_with_the_session_in_progress_say_what_its_rows_hold(self) -> None:
+        catalog = load_catalog()
+        context = self.context(catalog)
+        for table in catalog.tables:
+            section = context.split(f"## {catalog.database}.{table.name}\n")[1].split("\n\n")[0]
+            with self.subTest(table.name):
+                self.assertEqual(
+                    "\nIn progress: " in section, table.session_in_progress_semantics is not None
+                )
+        self.assertIn("In progress: Rows of the newest session date can hold the session", context)
+        self.assertIn("price_change_close is as of the latest trades", context)
+        self.assertIn("In progress: Each security's newest window can be in progress", context)
+        self.assertIn("closing_price is as of its latest trade", context)
+
+    def test_the_latest_economic_reading_can_be_newer_than_the_newest_session(self) -> None:
+        catalog = load_catalog()
+        section = self.context(catalog).split(f"## {catalog.database}.economic_series_daily\n")[1]
+        section = section.split("\n\n")[0]
+        self.assertIn("use each series' latest earlier value.", section)
+        self.assertIn("use its newest row, even when it is dated after the newest session", section)
+
     def test_statements_are_dated_by_fiscal_period_and_have_no_sessions(self) -> None:
         catalog = load_catalog()
         context = self.context(catalog)

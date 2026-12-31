@@ -59,6 +59,7 @@ class Table:
     timestamp_semantics: str | None = None
     session_semantics: str | None = None
     regular_hours_semantics: str | None = None
+    session_in_progress_semantics: str | None = None
     derived_from: tuple[Derivation, ...] = ()
 
     @property
@@ -283,7 +284,28 @@ def _table(dataset_id: str, dataset: Mapping[str, Any], schema_of: Callable[[str
         ),
         session_semantics=_optional_text(dataset, "sessionSemantics", where),
         regular_hours_semantics=_optional_text(dataset, "regularTradingHoursSemantics", where),
+        session_in_progress_semantics=_session_in_progress_semantics(dataset, athena, where),
     )
+
+
+def _session_in_progress_semantics(
+    dataset: Mapping[str, Any], athena: Mapping[str, Any], where: str
+) -> str | None:
+    """Floorist exports the rows in progress only when the flag is true, so the model is told
+    about them exactly then."""
+    included = athena.get("includesSessionInProgress")
+    if included is not None and not isinstance(included, bool):
+        raise CatalogError(f"{where} athena.includesSessionInProgress must be true or false")
+    if included:
+        return _text(
+            dataset.get("sessionInProgressSemantics"), f"{where} sessionInProgressSemantics"
+        )
+    if "sessionInProgressSemantics" in dataset:
+        raise CatalogError(
+            f"{where} has sessionInProgressSemantics, but athena.includesSessionInProgress "
+            "is not true"
+        )
+    return None
 
 
 def _with_derivations(

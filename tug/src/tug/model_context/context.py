@@ -99,6 +99,8 @@ def _describe(
     if table.session_semantics:
         lines.append(f"Sessions: {table.session_semantics}")
     lines.append(f"Coverage: {table.coverage_semantics}")
+    if table.session_in_progress_semantics:
+        lines.append(f"In progress: {table.session_in_progress_semantics}")
     if table.regular_hours_semantics:
         lines.append(f"Regular trading hours: {table.regular_hours_semantics}")
     lines.extend(

@@ -11,6 +11,7 @@
       ],
       "sessionSemantics": "The session date is the America/New_York date of marketTimestamp. Regular hours, holidays and early closes follow the New York Stock Exchange (NYSE). Regular-hours windows start from 09:30 to 15:30 New York time, 13 per full session, or to 12:30 on early-close days, when the session closes at 13:00, and always fall on the session's UTC date. The closing auction prints at the close, in the first window after regular hours, so the last regular close is the last trade before it and can differ slightly from the official close, and regular-hours trading value leaves the auction out. Extended-hours windows start from 04:00 to 19:30 New York time; in winter (EST) those from 19:00 fall on the next UTC date. Overnight windows exist since Sunday 2026-12-06 and start from 21:00 to 03:30 New York time, from Sunday evening to Friday morning. They are not regular hours, and before that date there are only a few stray ones.",
       "coverageSemantics": "A window has a row only if the security traded in it. Windows without trades have no rows, rather than zero values. Weekends and market holidays have no rows in regular hours; overnight trading starts on Sunday evening.",
+      "sessionInProgressSemantics": "Each security's newest window can be in progress: closingPrice is as of its latest trade, and highPrice, lowPrice, volumeWeightedAvgPrice and totalTradingValue cover only the trades so far. The other values are final. A later update completes the window.",
       "influx": {
         "measurement": "securities-semi-hourly-bars-raw",
         "mapping": "price-aggregate-v1"
@@ -136,6 +137,7 @@
       ],
       "sessionSemantics": "The index date is the New York session date. Its row covers the regular session, 09:30 to 16:00 New York time, or to 13:00 on early-close days. The closing auction is not included.",
       "coverageSemantics": "One row per security and session date on which it traded in regular hours. Weekends, market holidays and days without trades have no rows.",
+      "sessionInProgressSemantics": "Rows of the newest session date can hold the session so far: priceChangeClose is as of the latest trades, and priceChangeHigh, priceChangeLow, priceChangeAvg and totalTradingValue cover only the trades so far. The other values are final. Later updates complete the rows. The newest regular-hours 30-minute window of that date shows how far they reach.",
       "derivedFrom": {
         "securities-semi-hourly-prices": {
           "on": [
@@ -310,6 +312,7 @@
       ],
       "sessionSemantics": "The index date is the New York session date. Its row covers the regular session, 09:30 to 16:00 New York time, or to 13:00 on early-close days. The closing auction is not included.",
       "coverageSemantics": "One row per session date on which any member traded in regular hours. Weekends and market holidays have no rows.",
+      "sessionInProgressSemantics": "Rows of the newest session date can hold the session so far: priceChangeClose is as of the latest trades, and priceChangeHigh, priceChangeLow, priceChangeAvg and totalTradingValue cover only the trades so far. The other values are final. Later updates complete the rows. The newest regular-hours 30-minute window of that date shows how far they reach.",
       "derivedFrom": {
         "securities-daily-change-regular-hours": {
           "on": [
@@ -453,6 +456,7 @@
       ],
       "sessionSemantics": "The index date is the New York session date. Its row covers the regular session, 09:30 to 16:00 New York time, or to 13:00 on early-close days. The closing auction is not included.",
       "coverageSemantics": "One row per session date on which any member traded in regular hours. Weekends and market holidays have no rows.",
+      "sessionInProgressSemantics": "Rows of the newest session date can hold the session so far: priceChangeClose is as of the latest trades, and priceChangeHigh, priceChangeLow, priceChangeAvg and totalTradingValue cover only the trades so far. The other values are final. Later updates complete the rows. The newest regular-hours 30-minute window of that date shows how far they reach.",
       "derivedFrom": {
         "securities-daily-change-regular-hours": {
           "on": [
@@ -1491,7 +1495,7 @@
         "marketTimestamp",
         "seriesId"
       ],
-      "coverageSemantics": "Each series from January 2016 on, with a row for every weekday that FRED lists and none for weekends. On a weekday without a FRED value, such as a bond market holiday, the row repeats the latest earlier value. Days without stock trading can have rows too, so to keep only trading days, start from a daily index table and join this one on marketTimestamp. FRED publishes each value a day or so after its date, so the newest sessions of the index tables can have no row here yet: for those, use each series' latest earlier value, and say which date it is from.",
+      "coverageSemantics": "Each series from January 2016 on, with a row for every weekday that FRED lists and none for weekends. On a weekday without a FRED value, such as a bond market holiday, the row repeats the latest earlier value. Days without stock trading can have rows too, so to keep only trading days, start from a daily index table and join this one on marketTimestamp. FRED publishes each value a day or so after its date, so the newest sessions of the index tables can have no row here yet: for those, use each series' latest earlier value. For a series' latest reading, use its newest row, even when it is dated after the newest session. Either way, say which date the value is from.",
       "influx": {
         "measurement": "economic-series-daily",
         "mapping": "economic-series-v1"
