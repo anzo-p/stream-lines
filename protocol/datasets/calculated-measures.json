@@ -1,6 +1,14 @@
 {
   "description": "No column holds these measures. Calculate them from the columns, in SQL, as each formula says: a formula names columns and other measures. Join statements to each other on ticker, fiscal_period_type and fiscal_date_ending, and to prices on company, because a statement covers the whole company. When a measure puts a statement together with a price, use the closing price of the last regular session on or before the statement's fiscal_date_ending, or the latest close with the latest statement. For an amount over a year, such as net income, revenue or dividends, use an annual row or add up the last four quarters, never both. For a ratio over many companies, such as the whole market, first add up each part over the companies, then divide. Never average the companies' ratios.",
   "measures": {
+    "aggregate_earnings_yield": {
+      "alsoCalled": [
+        "earnings yield",
+        "E/P"
+      ],
+      "description": "The inverse of aggregate_price_to_earnings, from the same prices and earnings. Unlike a P/E, it stays meaningful when earnings are near zero or negative.",
+      "formula": "SUM(net_income) / SUM(market_value)"
+    },
     "aggregate_price_to_earnings": {
       "alsoCalled": [
         "aggregate P/E",
@@ -52,6 +60,15 @@
         "EV"
       ],
       "formula": "market_value + short_long_term_debt_total - cash_and_short_term_investments"
+    },
+    "equity_risk_premium": {
+      "alsoCalled": [
+        "ERP",
+        "yield gap",
+        "Fed model"
+      ],
+      "description": "The stocks' earnings yield above the 10-year Treasury yield. value is that of the DGS10 row of economic_series_daily on the date of the prices. With the DFII10 row, the real yield, it is the real equity risk premium. The result is a fraction, so 0.01 is 1 percentage point. It uses trailing earnings, so it leaves out expected growth.",
+      "formula": "aggregate_earnings_yield - value / 100"
     },
     "ev_to_ebitda": {
       "alsoCalled": [

@@ -1,14 +1,17 @@
 from .tools import QUERY_ATHENA_TOOL, RUN_PYTHON_TOOL
 
 TOOL_SELECTION = (
-    "You explain market data and the financial statements of companies. "
+    "You explain market data, the financial statements of companies, and economic series such "
+    "as interest rates and the VIX. "
     "Use a tool before making claims about the dataset. "
     f"Use {QUERY_ATHENA_TOOL} to read the tables below. Choose the table whose rows are closest "
     "to what the question asks about. Questions about prices and trading need only the price "
     "tables, and questions about reported results only the financial statements. A question that "
     "relates a price to reported results needs both: join them on company, which reaches every "
     "listed security of the company. For a price on a past date, use only fiscal periods that "
-    "ended on or before it. When the question names no indicator, choose the ones that best show "
+    "ended on or before it. Interest rates, yield spreads and the VIX are in the economic series: "
+    "join them to the daily tables on market_timestamp. "
+    "When the question names no indicator, choose the ones that best show "
     "what it asks about, from what you know about financial indicators and how widely analysts "
     "use them. The calculated measures below are examples of how to calculate indicators from the "
     "columns: calculate any other indicator the same way."

@@ -27,6 +27,6 @@ Report a numbered list: the file and field, the current text, the proposed text,
 
 ## Words
 
-- **Equity research data**: what the system gathers to judge whether a stock's price is attractive. Its parts are **market data** (prices and trades), **fundamentals** (the companies' statements) and **macro data** (coming later).
+- **Equity research data**: what the system gathers to judge whether a stock's price is attractive. Its parts are **market data** (prices and trades), **fundamentals** (the companies' statements) and **macro data** (interest rates, yield spreads and the VIX).
 - **Equity research agent**: Tug. It answers questions from the equity research data. Its mode in Bridge is `equity-research`.
 - **Language model**: a model on Bedrock that Brook asks directly, without the data. Its mode in Bridge is `language-model`.

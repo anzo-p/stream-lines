@@ -1481,16 +1481,70 @@
     "economic-series-daily": {
       "schema": "economic-series.v1.schema.json",
       "aggregationPeriod": "P1D",
-      "grain": "One row per FRED series and date.",
-      "timestampSemantics": "UTC midnight at the start of the date, as in the daily index tables, so rows join to them on marketTimestamp.",
+      "grain": "One row per FRED series and date. Filter on seriesId, or pivot to one column per series, such as MAX(CASE WHEN seriesId = 'DGS10' THEN value END), grouped by marketTimestamp.",
+      "timestampSemantics": "UTC midnight at the start of the date, as in the daily index tables.",
       "key": [
         "marketTimestamp",
         "seriesId"
       ],
-      "coverageSemantics": "Each series from 2016-01-04 on, with a row for every weekday that FRED lists and none for weekends. On a weekday without a FRED value, such as a bond market holiday, the row repeats the latest earlier value. Market holidays of the index tables still have rows here, so join from the index tables to keep only trading days. FRED publishes a value a day or so after its date, so the newest date can be a day behind the index tables.",
+      "coverageSemantics": "Each series from January 2016 on, with a row for every weekday that FRED lists and none for weekends. On a weekday without a FRED value, such as a bond market holiday, the row repeats the latest earlier value. Days without stock trading can have rows too, so to keep only trading days, start from a daily index table and join this one on marketTimestamp. FRED publishes each value a day or so after its date, so the newest sessions of the index tables can have no row here yet: for those, use each series' latest earlier value, and say which date it is from.",
       "influx": {
         "measurement": "economic-series-daily",
         "mapping": "economic-series-v1"
+      },
+      "athena": {
+        "catalog": "AwsDataCatalog",
+        "catalogService": "AWS Glue",
+        "database": "stream_lines_equity_research",
+        "table": "economic_series_daily",
+        "owner": "floorist",
+        "partitionPeriod": "P1Y",
+        "description": "Athena reads the snapshot selected by the Glue table. For a partitioned snapshot, Glue resolves each partition to an S3 manifest listing the Parquet files.",
+        "storage": {
+          "service": "Amazon S3",
+          "format": "parquet"
+        },
+        "columns": [
+          {
+            "property": "marketTimestamp",
+            "name": "market_timestamp",
+            "arrowType": "timestamp",
+            "unit": "millisecond",
+            "timezone": "UTC",
+            "glueType": "timestamp",
+            "nullable": false
+          },
+          {
+            "property": "seriesId",
+            "name": "series_id",
+            "arrowType": "utf8",
+            "glueType": "string",
+            "nullable": false
+          },
+          {
+            "property": "value",
+            "name": "value",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": false
+          },
+          {
+            "property": "carriedForwardDays",
+            "name": "carried_forward_days",
+            "arrowType": "float64",
+            "glueType": "double",
+            "nullable": false
+          }
+        ],
+        "partitionKeys": [
+          {
+            "name": "partition_start",
+            "property": "marketTimestamp",
+            "glueType": "string",
+            "format": "yyyy-MM-dd",
+            "description": "UTC date on which the partition starts. It says nothing about the last date with data: new rows are added to the end of the newest partition, so a partition whose period contains the current date is still open and holds the days published so far."
+          }
+        ]
       }
     }
   },

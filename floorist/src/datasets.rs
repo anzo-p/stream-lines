@@ -24,6 +24,10 @@ const SCHEMAS: &[(&str, &str)] = &[
         "price-change.v1.schema.json",
         include_str!("../../protocol/datasets/price-change.v1.schema.json"),
     ),
+    (
+        "economic-series.v1.schema.json",
+        include_str!("../../protocol/datasets/economic-series.v1.schema.json"),
+    ),
 ];
 
 /// A dataset floorist exports, as datasets.json describes it.
@@ -553,6 +557,8 @@ pub(crate) fn semi_hourly_prices() -> Dataset {
 mod tests {
     use super::*;
 
+    const ECONOMIC_SERIES: &str = "economic-series-daily";
+
     fn rejects(change: impl FnOnce(&mut Value, &mut Value), reason: &str) {
         let mut registry: Value = serde_json::from_str(DATASET_REGISTRY).unwrap();
         let mut schema: Value =
@@ -577,6 +583,55 @@ mod tests {
             fields: vec![240.0, 240.75, 241.0, 239.5, 240.5, 240_500.0],
         };
         row.assert_conforms_to_shared_schema(&semi_hourly_prices());
+    }
+
+    #[test]
+    fn economic_row_conforms_to_shared_json_schema() {
+        let row = Row {
+            time: "2026-12-29T00:00:00Z".parse().unwrap(),
+            tags: vec![Tag::Text("DGS10".to_owned())],
+            fields: vec![4.18, 3.0],
+        };
+        row.assert_conforms_to_shared_schema(&Dataset::load(ECONOMIC_SERIES).unwrap());
+    }
+
+    #[test]
+    fn loads_every_dataset_it_owns() {
+        let registry: Value = serde_json::from_str(DATASET_REGISTRY).unwrap();
+        for id in owned_dataset_ids(&registry).unwrap() {
+            if let Err(error) = Dataset::load(id) {
+                panic!("{id}: {error:#}");
+            }
+        }
+    }
+
+    #[test]
+    fn loads_the_economic_series_with_the_series_in_the_ticker_tag() {
+        let dataset = Dataset::load(ECONOMIC_SERIES).unwrap();
+        assert_eq!(dataset.measurement, ECONOMIC_SERIES);
+        assert_eq!(dataset.table, "economic_series_daily");
+        assert_eq!(dataset.partition_period, PartitionPeriod::Year);
+        assert_eq!(dataset.interval_seconds, 86_400);
+        let columns = dataset
+            .columns
+            .iter()
+            .map(|column| {
+                (
+                    column.name.as_str(),
+                    column.influx.as_str(),
+                    column.glue_type(),
+                )
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            columns,
+            [
+                ("market_timestamp", "_time", "timestamp"),
+                ("series_id", "ticker", "string"),
+                ("value", "value", "double"),
+                ("carried_forward_days", "carriedForwardDays", "double"),
+            ]
+        );
     }
 
     fn column(registry: &mut Value, index: usize) -> &mut Value {
