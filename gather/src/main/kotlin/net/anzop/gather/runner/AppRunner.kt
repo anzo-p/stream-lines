@@ -9,6 +9,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import net.anzop.gather.config.AlpacaProps
 import net.anzop.gather.service.BarDataFetcher
+import net.anzop.gather.service.EconomicSeriesFetcher
 import net.anzop.gather.service.IndexProcessor
 import net.anzop.gather.service.VixFetcher
 import org.slf4j.LoggerFactory
@@ -21,6 +22,7 @@ class AppRunner(
     private val barDataFetcher: BarDataFetcher,
     private val indexProcessor: IndexProcessor,
     private val vixFetcher: VixFetcher,
+    private val economicSeriesFetcher: EconomicSeriesFetcher,
 ) {
     private val logger = LoggerFactory.getLogger(AppRunner::class.java)
 
@@ -94,6 +96,7 @@ class AppRunner(
                         if (barDataFetcher.run()) {
                             indexProcessor.run()
                             vixFetcher.run()
+                            economicSeriesFetcher.run()
                         } else {
                             logger.warn("BarDataFetcher exited without completion, skipping further processing.")
                         }

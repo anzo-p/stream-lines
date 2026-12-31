@@ -7,7 +7,7 @@
 Gather fetches historical market data and calculates two synthetic indexes of its companies. The cap-weight one follows the S&P 500's weekly and monthly moves closely. The purpose is to peek into the developments behind those moves, not to copy the S&P 500.
 
 - **Prices** from [Alpaca](https://docs.alpaca.markets/reference/stockbars-1), as 30-minute bars since 2016
-- **VIX**, the volatility index, from [Fred](https://fred.stlouisfed.org/)
+- **VIX**, the volatility index, and **Treasury yields and spreads**, from [Fred](https://fred.stlouisfed.org/)
 
 Everything goes to InfluxDB. See the [example queries](../influxdb/queries/example_queries.flux) for what to look for.
 
@@ -69,8 +69,9 @@ This run mode does not serve out the `GET /market-data/total-trading-volumes`.
 - `datasets.json` names the measurements, and maps each value to a tag or a field.
 - `price-aggregate.v1.schema.json` gives the shape of `BarData`, the fetched bars.
 - `price-change.v1.schema.json` gives the shape of `PriceChange`, the daily changes of the companies and the index.
+- `economic-series.v1.schema.json` gives the shape of `EconomicObservation`, the daily FRED values. Gather fetches every series that its `seriesId` lists.
 
-Gather refuses to start if its classes do not match. Renaming a measurement does not move the data already stored. VIX is not in the schema yet.
+Gather refuses to start if its classes do not match. Renaming a measurement does not move the data already stored. Only `vix-daily`, which Narwhal reads, is still written by hand.
 
 ## When tickers change
 

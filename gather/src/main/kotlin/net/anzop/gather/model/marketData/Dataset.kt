@@ -1,16 +1,28 @@
 package net.anzop.gather.model.marketData
 
+import java.time.Instant
 import kotlin.reflect.full.memberProperties
+import net.anzop.gather.model.economics.EconomicObservation
 import net.anzop.gather.protocol.DatasetBinding
 import net.anzop.gather.protocol.DatasetRegistry
 
+/** A row of a dataset in protocol/datasets/datasets.json. */
+interface DatasetRow {
+    val marketTimestamp: Instant
+}
+
 /** Connects a row type to a dataset in protocol/datasets/datasets.json, which names its Influx measurement. */
-class Dataset<T : MarketData>(val id: String, val rowType: Class<T>) {
+class Dataset<T : DatasetRow>(val id: String, val rowType: Class<T>) {
     val binding: DatasetBinding
         get() = DatasetRegistry.binding(id)
 
     val measurement: String
         get() = binding.measurement
+
+    /** The values that the dataset's schema lists for [property]. */
+    fun allowedValues(property: String): List<String> =
+        binding.allowedValues[property]
+            ?: throw IllegalStateException("${binding.schema} lists no allowed values for $property")
 
     override fun toString(): String = id
 }
@@ -27,6 +39,7 @@ object Datasets {
         Dataset("index-daily-change-extended-hours-equal-weight", PriceChange::class.java)
     val INDEX_DAILY_CHANGE_EXTENDED_HOURS_CAP_WEIGHT =
         Dataset("index-daily-change-extended-hours-cap-weight", PriceChange::class.java)
+    val ECONOMIC_SERIES_DAILY = Dataset("economic-series-daily", EconomicObservation::class.java)
 
     val all: List<Dataset<*>> = listOf(
         SECURITIES_SEMI_HOURLY_PRICES,
@@ -36,6 +49,7 @@ object Datasets {
         INDEX_DAILY_CHANGE_REGULAR_HOURS_CAP_WEIGHT,
         INDEX_DAILY_CHANGE_EXTENDED_HOURS_EQUAL_WEIGHT,
         INDEX_DAILY_CHANGE_EXTENDED_HOURS_CAP_WEIGHT,
+        ECONOMIC_SERIES_DAILY,
     )
 
     /** Fails if a dataset does not comply to ..protocol/datasets/datasets.json */

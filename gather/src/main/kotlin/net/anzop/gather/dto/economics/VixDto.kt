@@ -21,9 +21,7 @@ data class VixDto(
 ) : FredObservation
 {
     fun toModel(): Vix? =
-        value.trim()
-            .takeUnless { it.isEmpty() || it == "." }
-            ?.toDoubleOrNull()
-            ?.takeIf { it.isFinite() && it >= 0 }
+        number()
+            ?.takeIf { it >= 0 }
             ?.let { Vix(date, it) }
 }

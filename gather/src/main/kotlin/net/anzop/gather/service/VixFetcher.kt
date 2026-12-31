@@ -7,7 +7,7 @@ import net.anzop.gather.dto.economics.VixDto
 import net.anzop.gather.dto.economics.VixResponse
 import net.anzop.gather.helpers.date.toOffsetDateTime
 import net.anzop.gather.http.client.WebFluxExtensions.getRequest
-import net.anzop.gather.http.client.buildGetVixUri
+import net.anzop.gather.http.client.buildGetFredObservationsUri
 import net.anzop.gather.model.economics.Vix
 import net.anzop.gather.repository.influxdb.MarketDataRepository
 import org.slf4j.LoggerFactory
@@ -47,9 +47,10 @@ class VixFetcher(
     private fun fetch(
         start: LocalDate,
     ): VixResponse? {
-        val uri = buildGetVixUri(
-            baseUrl = URI.create(fredProps.vixUrl),
+        val uri = buildGetFredObservationsUri(
+            baseUrl = URI.create(fredProps.observationsUrl),
             apiKey = fredProps.authentication.apiKey,
+            seriesId = Vix.FRED_TICKER,
             startDate = start
         )
 

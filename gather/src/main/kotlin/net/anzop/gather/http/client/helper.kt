@@ -4,7 +4,6 @@ import java.net.URI
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
-import net.anzop.gather.model.economics.Vix
 import org.springframework.web.util.UriComponentsBuilder
 
 fun buildGetHistoricalBarsUri(
@@ -33,16 +32,17 @@ fun buildGetHistoricalBarsUri(
     return URI.create(builder.toUriString())
 }
 
-fun buildGetVixUri(
+fun buildGetFredObservationsUri(
     baseUrl: URI,
     apiKey: String,
+    seriesId: String,
     startDate: LocalDate,
     endDate: LocalDate? = null
 ): URI {
     val builder = UriComponentsBuilder
         .fromHttpUrl(baseUrl.toString())
         .queryParam("api_key", apiKey)
-        .queryParam("series_id", Vix.FRED_TICKER)
+        .queryParam("series_id", seriesId)
         .queryParam("file_type", "json")
         .queryParam("observation_start", startDate.format(DateTimeFormatter.ISO_LOCAL_DATE))
 

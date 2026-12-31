@@ -84,6 +84,7 @@ data class DatasetBinding(
     val properties: Set<String>,
     val measurement: String,
     val mapping: InfluxMapping,
+    val allowedValues: Map<String, List<String>>,
 )
 
 /** Reads the shared dataset registry from the classpath (protocol/datasets, copied in at build time). */
@@ -178,12 +179,17 @@ object DatasetRegistry {
                 "Mapped: $mapped, schema: ${propertyTypes.keys}"
         }
 
+        val allowedValues = schemaProperties.fields().asSequence()
+            .filter { (_, spec) -> spec.has("enum") }
+            .associate { (name, spec) -> name to spec.path("enum").map { it.asText() } }
+
         return DatasetBinding(
             id = id,
             schema = schemaName,
             properties = propertyTypes.keys,
             measurement = measurement,
             mapping = InfluxMapping(time, tags, fields),
+            allowedValues = allowedValues,
         )
     }
 }

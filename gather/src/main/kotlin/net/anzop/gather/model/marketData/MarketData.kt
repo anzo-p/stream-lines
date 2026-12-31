@@ -5,6 +5,6 @@ import java.time.Instant
 sealed class MarketData(
     open val company: String,
     open val ticker: String,
-    open val marketTimestamp: Instant,
+    override val marketTimestamp: Instant,
     open val regularTradingHours: Boolean
-)
+) : DatasetRow

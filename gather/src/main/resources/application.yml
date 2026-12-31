@@ -16,7 +16,7 @@ aws:
 fred:
   earliest_historical_date: 2016-01-02
   max_calls_per_minute: 5
-  vix_url: "https://api.stlouisfed.org/fred/series/observations"
+  observations_url: "https://api.stlouisfed.org/fred/series/observations"
 
 influxdb:
   bucket: ${INFLUXDB_BUCKET_MARKET_DATA_HISTORICAL}

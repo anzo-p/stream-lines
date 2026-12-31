@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stream-lines:economics:economic-series:v1",
+  "title": "Economic Series Observation",
+  "$comment": "Gather fetches exactly the series that seriesId lists, so adding a series to the list is all it takes to collect it. Describe each one in seriesId's description.",
+  "description": "A daily value of an interest rate, a yield spread or the VIX, as FRED, the Federal Reserve Bank of St. Louis's database, publishes it.",
+  "type": "object",
+  "properties": {
+    "marketTimestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "(Z|\\+00:00)$",
+      "description": "UTC midnight at the start of the date that the value is for."
+    },
+    "seriesId": {
+      "type": "string",
+      "enum": [
+        "VIXCLS",
+        "DGS10",
+        "DFII10",
+        "DGS3MO",
+        "T10Y3M",
+        "BAA10Y"
+      ],
+      "description": "The FRED series. VIXCLS: the CBOE Volatility Index (VIX) at the close, in index points. DGS10: the 10-year Treasury yield. DFII10: the 10-year inflation-indexed Treasury yield, the real yield. DGS3MO: the 3-month Treasury yield. T10Y3M: DGS10 minus DGS3MO, negative when the yield curve is inverted. BAA10Y: the yield of Moody's Baa-rated corporate bonds minus DGS10, the credit spread. The yields are in percent and the spreads in percentage points."
+    },
+    "value": {
+      "type": "number",
+      "description": "The series' value for the date, in the unit that seriesId gives. A yield of 4.25 means 4.25%."
+    },
+    "carriedForwardDays": {
+      "type": "number",
+      "minimum": 0,
+      "multipleOf": 1,
+      "description": "0 when FRED has a value for the date. Otherwise FRED has none, as on a bond market holiday, and value repeats the series' latest earlier value, from this many calendar days before."
+    }
+  },
+  "required": [
+    "marketTimestamp",
+    "seriesId",
+    "value",
+    "carriedForwardDays"
+  ],
+  "additionalProperties": false
+}
