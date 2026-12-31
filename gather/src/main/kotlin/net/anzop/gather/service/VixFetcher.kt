@@ -7,6 +7,7 @@ import net.anzop.gather.dto.economics.VixDto
 import net.anzop.gather.dto.economics.VixResponse
 import net.anzop.gather.helpers.date.toOffsetDateTime
 import net.anzop.gather.http.client.WebFluxExtensions.getRequest
+import net.anzop.gather.http.client.WebFluxExtensions.messagesWithCauses
 import net.anzop.gather.http.client.buildGetFredObservationsUri
 import net.anzop.gather.model.economics.Vix
 import net.anzop.gather.repository.influxdb.MarketDataRepository
@@ -57,7 +58,7 @@ class VixFetcher(
         return runCatching {
             fetch { fredWebClient.getRequest<VixResponse>(uri) }
         }.onFailure { ex ->
-            logger.warn("Failed to fetch VIX data from ${uri.host}${uri.path}: ${ex.message}")
+            logger.warn("Failed to fetch VIX data from ${uri.host}${uri.path}: ${ex.messagesWithCauses()}")
         }.getOrElse { _ ->
             null
         }

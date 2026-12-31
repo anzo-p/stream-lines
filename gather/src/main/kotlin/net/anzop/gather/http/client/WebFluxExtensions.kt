@@ -42,6 +42,12 @@ object WebFluxExtensions {
             )
             .block()
 
+    fun Throwable.messagesWithCauses(): String =
+        generateSequence(this) { it.cause }
+            .mapNotNull { it.message }
+            .distinct()
+            .joinToString(": ")
+
     fun ClientResponse.handleError(): Mono<Throwable> {
         val logger = LoggerFactory.getLogger(ClientResponse::class.java)
 
