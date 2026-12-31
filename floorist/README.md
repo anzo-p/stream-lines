@@ -42,7 +42,9 @@ cargo run --locked -- --dataset $DATASET --output sample.parquet \
 
 `--from` is included, `--to` is not. Add `--help` to any command for the rest. If InfluxDB times out, lower `--batch-days`.
 
-Sync is safe to run at any time. It stays two hours behind the clock. Each run exports the unfinished Parquet file again, and a finished one for two more days, to pick up late changes. Older changes need a rebuild.
+Sync is safe to run at any time. Each run exports the newest Parquet file again, finished or not, and the others for two days after they finish, to pick up late changes. Older changes need a rebuild.
+
+A dataset whose `athena.includesSessionInProgress` is true exports everything up to the interval in progress, such as today's bars and today's session so far. The next sync replaces those rows, until one runs after the interval ends. Other datasets stay two hours behind the clock, so they export only completed intervals. A rebuild must reach as far as the last sync did. If `--to` falls short, the error says how far.
 
 ## Run as an ECS Task
 
@@ -86,6 +88,8 @@ Tables come from [protocol/datasets](../protocol/datasets): every dataset in `da
 {prefix}/{table}/releases/{release}/  Parquet files
 {prefix}/staging/{table}/             one-off exports
 ```
+
+After it publishes, each sync deletes what was replaced more than a day ago: old checkpoints and snapshots, and Parquet files of the active release that no kept checkpoint lists. The snapshot before the newest stays too, as Athena may still be reading it. Other releases, such as the one before a rebuild, stay until you delete them.
 
 ## Check
 

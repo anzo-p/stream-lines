@@ -42,6 +42,9 @@ pub(crate) struct Dataset {
     pub(crate) description: String,
     /// The span of one Parquet file and Athena partition.
     pub(crate) partition_period: PartitionPeriod,
+    /// athena.includesSessionInProgress: each sync also exports the interval in progress, and
+    /// the next sync replaces it.
+    pub(crate) includes_session_in_progress: bool,
     pub(crate) interval_seconds: i64,
     /// Parquet columns, in file order.
     pub(crate) columns: Vec<Column>,
@@ -181,6 +184,10 @@ impl Dataset {
             )?
             .parse()
             .context("athena.partitionPeriod")?,
+            includes_session_in_progress: optional_flag(
+                &dataset["athena"]["includesSessionInProgress"],
+                "athena.includesSessionInProgress",
+            )?,
             interval_seconds: interval_seconds(text(
                 &dataset["aggregationPeriod"],
                 "aggregationPeriod",
@@ -490,6 +497,15 @@ fn object<'a>(value: &'a Value, what: &str) -> Result<&'a Map<String, Value>> {
     value.as_object().with_context(|| format!("no {what}"))
 }
 
+/// A flag that is false when datasets.json leaves it out.
+fn optional_flag(value: &Value, what: &str) -> Result<bool> {
+    match value {
+        Value::Null => Ok(false),
+        Value::Bool(flag) => Ok(*flag),
+        _ => bail!("{what} must be true or false"),
+    }
+}
+
 #[cfg(test)]
 impl Row {
     /// The row as the JSON object its schema describes.
@@ -689,6 +705,10 @@ mod tests {
                 "index-daily-change-regular-hours-cap-weight",
                 "index_daily_change_regular_hours_cap_weight",
             ),
+            (
+                "index-daily-change-regular-hours-equal-weight",
+                "index_daily_change_regular_hours_equal_weight",
+            ),
         ] {
             let dataset = Dataset::load(id).unwrap();
             assert_eq!(dataset.measurement, id);
@@ -696,7 +716,27 @@ mod tests {
             assert_eq!(dataset.partition_period, PartitionPeriod::Year);
             assert_eq!(dataset.interval_seconds, 86_400);
             assert_eq!(dataset.columns.len(), 13);
+            assert!(dataset.includes_session_in_progress, "{id}");
         }
+    }
+
+    #[test]
+    fn exports_the_session_in_progress_of_all_but_the_economic_series() {
+        let registry: Value = serde_json::from_str(DATASET_REGISTRY).unwrap();
+        let in_progress = owned_dataset_ids(&registry)
+            .unwrap()
+            .into_iter()
+            .filter(|id| Dataset::load(id).unwrap().includes_session_in_progress)
+            .collect::<BTreeSet<_>>();
+        assert_eq!(
+            in_progress,
+            BTreeSet::from([
+                "index-daily-change-regular-hours-cap-weight",
+                "index-daily-change-regular-hours-equal-weight",
+                "securities-daily-change-regular-hours",
+                "securities-semi-hourly-prices",
+            ])
+        );
     }
 
     #[test]
@@ -754,6 +794,17 @@ mod tests {
                 registry["datasets"][SEMI_HOURLY_PRICES]["athena"]["partitionPeriod"] = "P1W".into()
             },
             "athena.partitionPeriod",
+        );
+    }
+
+    #[test]
+    fn rejects_a_session_in_progress_flag_that_is_not_true_or_false() {
+        rejects(
+            |registry, _| {
+                registry["datasets"][SEMI_HOURLY_PRICES]["athena"]["includesSessionInProgress"] =
+                    "yes".into()
+            },
+            "athena.includesSessionInProgress must be true or false",
         );
     }
 

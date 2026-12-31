@@ -1,10 +1,10 @@
 import * as cdk from 'aws-cdk-lib';
 import * as ecs from 'aws-cdk-lib/aws-ecs';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
-import * as scheduler from 'aws-cdk-lib/aws-scheduler';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import { Construct } from 'constructs';
 import { defineEcsWorkload, runOnSchedules } from './ecs-workload';
+import { narwhalSchedules } from './schedules';
 
 export type NarwhalStackProps = cdk.NestedStackProps & {
   appBucket: s3.IBucket;
@@ -18,21 +18,6 @@ export type NarwhalStackProps = cdk.NestedStackProps & {
   influxOrg: string;
   influxUrl: string;
   securityGroup: ec2.ISecurityGroup;
-};
-
-const narwhalJobSchedule: Record<string, scheduler.ScheduleExpression> = {
-  weekdaily_training_job: scheduler.ScheduleExpression.cron({
-    weekDay: 'MON-FRI',
-    hour: '12-16/4',
-    minute: '20', // good if gather ready with new data
-    timeZone: cdk.TimeZone.AMERICA_NEW_YORK
-  }),
-  weekdaily_intraday_prediction_job: scheduler.ScheduleExpression.cron({
-    weekDay: 'MON-FRI',
-    hour: '12-16/4',
-    minute: '40', // good if training job is completed
-    timeZone: cdk.TimeZone.AMERICA_NEW_YORK
-  })
 };
 
 export class NarwhalStack extends cdk.NestedStack {
@@ -82,7 +67,7 @@ export class NarwhalStack extends cdk.NestedStack {
 
     runOnSchedules(this, narwhal, {
       ecsCluster,
-      scheduledRuns: Object.entries(narwhalJobSchedule).map(([jobName, schedule]) => ({
+      scheduledRuns: Object.entries(narwhalSchedules).map(([jobName, schedule]) => ({
         environmentOverride: { SCHEDULED_JOB_NAME: jobName },
         jobName,
         schedule

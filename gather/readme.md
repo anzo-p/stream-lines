@@ -38,7 +38,7 @@ influxdb.token=
 ./gradlew bootRun
 ```
 
-It starts fetching right away, and then every hour on weekdays. The DynamoDB table remembers the state of the index, so use another table than the one on AWS.
+It starts fetching right away, and then on weekdays at 20 past every hour from 08:20 to 18:20 New York time, and at 09:55. The DynamoDB table remembers the state of the index, so use another table than the one on AWS.
 
 ## Run as an ECS Task
 

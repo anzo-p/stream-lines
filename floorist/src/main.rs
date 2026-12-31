@@ -40,10 +40,7 @@ async fn main() -> Result<()> {
             lag_minutes,
             settle_days,
         }) => {
-            let cutoff = match to {
-                Some(cutoff) => cutoff,
-                None => sync::scheduled_cutoff(Utc::now(), lag_minutes, dataset.interval_seconds)?,
-            };
+            let cutoff = sync::cutoff(to, Utc::now(), lag_minutes, &dataset)?;
             let output = configured_output(target.output)?;
             let source = Influx::from_env(dataset).await?;
             let (archive, aws) = Archive::connect(output, &table).await?;
@@ -58,6 +55,7 @@ async fn main() -> Result<()> {
             )
             .await?;
             publish(&archive, &aws, definition, false).await?;
+            remove_superseded(&archive).await;
         }
 
         Some(Command::Rebuild {
@@ -66,6 +64,7 @@ async fn main() -> Result<()> {
             from,
             to,
         }) => {
+            let latest_cutoff = sync::latest_cutoff(Utc::now(), &dataset)?;
             let output = configured_output(target.output)?;
             let source = Influx::from_env(dataset).await?;
             let (archive, aws) = Archive::connect(output, &table).await?;
@@ -74,6 +73,7 @@ async fn main() -> Result<()> {
                 &archive,
                 release,
                 from..to,
+                latest_cutoff,
                 target.batch_days,
                 period,
             )
@@ -91,6 +91,14 @@ async fn main() -> Result<()> {
         }
     }
     Ok(())
+}
+
+async fn remove_superseded(archive: &Archive) {
+    match release::prune::run(archive, Utc::now()).await {
+        Ok(0) => {}
+        Ok(removed) => println!("removed {removed} superseded files"),
+        Err(error) => eprintln!("could not remove superseded files: {error:#}"),
+    }
 }
 
 async fn publish(

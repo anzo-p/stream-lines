@@ -58,21 +58,25 @@ impl Release {
         self.period.window(self.from, self.through(), cutoff)
     }
 
-    /// Files whose source data may still change: they end after `settle_from`.
+    /// Files whose source data may still change: they end after `settle_from`, or they are the newest
+    /// file, whose last interval the last sync may have exported in progress.
     /// Leaves out the partial last partition when exporting up to `cutoff` redoes it anyway.
     pub(crate) fn unsettled(
         &self,
         settle_from: DateTime<Utc>,
         cutoff: DateTime<Utc>,
     ) -> Vec<usize> {
-        let redone = (self.through() < cutoff)
+        let through = self.through();
+        let redone = (through < cutoff)
             .then(|| self.next_partition(cutoff).ok())
             .flatten()
             .map(|window| window.start);
         self.files
             .iter()
             .enumerate()
-            .filter(|(_, file)| file.to > settle_from && Some(file.from) != redone)
+            .filter(|(_, file)| {
+                (file.to > settle_from || file.to == through) && Some(file.from) != redone
+            })
             .map(|(index, _)| index)
             .collect()
     }
@@ -181,6 +185,7 @@ mod tests {
         let february = time("2026-02-01T00:00:00Z");
         let march = time("2026-03-01T00:00:00Z");
         let partial = time("2026-03-02T00:00:00Z");
+        let april = time("2026-04-01T00:00:00Z");
         let mut release = Release::new("settle".into(), from, PartitionPeriod::Month);
         release.record(file("january", from..february)).unwrap();
         release.record(file("february", february..march)).unwrap();
@@ -197,6 +202,13 @@ mod tests {
         // Once the window has passed February, it is final.
         assert_eq!(
             release.unsettled(time("2026-03-01T00:00:00Z"), partial),
+            [2]
+        );
+
+        // A later sync that starts the next month refreshes March once more, even after its window.
+        release.record(file("march-2", march..april)).unwrap();
+        assert_eq!(
+            release.unsettled(time("2026-04-03T00:00:00Z"), time("2026-04-05T00:00:00Z")),
             [2]
         );
 

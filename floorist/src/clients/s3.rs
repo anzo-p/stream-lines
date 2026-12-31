@@ -9,8 +9,9 @@ use aws_sdk_s3::{
         put_object::builders::PutObjectFluentBuilder,
     },
     primitives::ByteStream,
+    types::{Delete, ObjectIdentifier},
 };
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Serialize, de::DeserializeOwned};
 use uuid::Uuid;
 
@@ -42,6 +43,12 @@ pub struct Published<T> {
     pub value: T,
     pub etag: String,
     pub state_key: String,
+}
+
+/// An object of the archive, keyed below the archive root.
+pub struct Listed {
+    pub key: String,
+    pub modified: DateTime<Utc>,
 }
 
 impl Archive {
@@ -99,6 +106,66 @@ impl Archive {
 
     pub fn s3_url(&self, relative: &str) -> String {
         format!("s3://{}/{}", self.bucket, self.key(relative))
+    }
+
+    pub async fn list(&self) -> Result<Vec<Listed>> {
+        let root = self.key("");
+        let mut pages = self
+            .client
+            .list_objects_v2()
+            .bucket(&self.bucket)
+            .prefix(&root)
+            .into_paginator()
+            .send();
+        let mut listed = Vec::new();
+        while let Some(page) = pages.next().await {
+            for object in page.context("list the archive")?.contents() {
+                let key = object.key().context("listed object has no key")?;
+                let modified = object
+                    .last_modified()
+                    .with_context(|| format!("listed object {key} has no modification time"))?;
+                listed.push(Listed {
+                    key: key
+                        .strip_prefix(&root)
+                        .with_context(|| format!("listed object {key} is outside the archive"))?
+                        .to_owned(),
+                    modified: DateTime::from_timestamp(modified.secs(), modified.subsec_nanos())
+                        .with_context(|| format!("listed object {key} has no valid time"))?,
+                });
+            }
+        }
+        Ok(listed)
+    }
+
+    pub async fn delete(&self, keys: &[String]) -> Result<()> {
+        // DeleteObjects takes at most 1,000 keys.
+        for batch in keys.chunks(1000) {
+            let objects = batch
+                .iter()
+                .map(|key| ObjectIdentifier::builder().key(self.key(key)).build())
+                .collect::<Result<Vec<_>, _>>()?;
+            let output = self
+                .client
+                .delete_objects()
+                .bucket(&self.bucket)
+                .delete(
+                    Delete::builder()
+                        .set_objects(Some(objects))
+                        .quiet(true)
+                        .build()?,
+                )
+                .send()
+                .await
+                .context("delete superseded objects")?;
+            if let Some(error) = output.errors().first() {
+                bail!(
+                    "S3 did not delete {}: {}",
+                    error.key().unwrap_or("an object"),
+                    error.message().unwrap_or("no reason given")
+                );
+            }
+        }
+        Ok(())
     }
 
     pub async fn stage_manifest(

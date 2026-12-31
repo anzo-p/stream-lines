@@ -7,17 +7,12 @@ import * as scheduler from 'aws-cdk-lib/aws-scheduler';
 import * as targets from 'aws-cdk-lib/aws-scheduler-targets';
 import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
 import { Construct } from 'constructs';
+import { teardownSchedule } from './schedules';
 
 export interface AutoTeardownStackProps extends cdk.NestedStackProps {
   targetStackArn: string;
   targetStackName: string;
 }
-
-const teardownSchedule = scheduler.ScheduleExpression.cron({
-  hour: '17', // NYSE regular hours closing +1h
-  minute: '00',
-  timeZone: cdk.TimeZone.AMERICA_NEW_YORK
-});
 
 export class AutoTeardownStack extends cdk.NestedStack {
   constructor(scope: Construct, id: string, props: AutoTeardownStackProps) {

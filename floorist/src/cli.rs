@@ -46,6 +46,7 @@ pub(crate) enum Command {
         from: Option<DateTime<Utc>>,
 
         /// Exclusive source cutoff. Defaults to the last completed aggregation boundary after applying the lag.
+        /// A dataset that includes the session in progress ends with the interval in progress instead.
         #[arg(long)]
         to: Option<DateTime<Utc>>,
 
@@ -73,7 +74,8 @@ pub(crate) enum Command {
         #[arg(long)]
         from: DateTime<Utc>,
 
-        /// Exclusive cutoff of the full history.
+        /// Exclusive cutoff of the full history. No later than now, or than the end of the interval in
+        /// progress for a dataset that includes the session in progress.
         #[arg(long)]
         to: DateTime<Utc>,
     },
