@@ -75,6 +75,11 @@ class CatalogTests(unittest.TestCase):
                 self.assertEqual(table.key, ("market_timestamp", "ticker"))
                 self.assertTrue(table.timestamp_semantics and table.session_semantics)
 
+        self.assertEqual(
+            {table.dataset_id for table in catalog.tables if table.session_in_progress_semantics},
+            {PRICES, SECURITIES_DAILY, INDEX_DAILY, EQUAL_WEIGHT_INDEX_DAILY},
+        )
+
         prices = catalog.dataset(PRICES)
         self.assertEqual(len(prices.columns), 10)
         self.assertEqual(prices.derived_from, ())
@@ -171,6 +176,24 @@ class CatalogTests(unittest.TestCase):
             del registry["datasets"][PRICES]["timestampSemantics"]
 
         self.rejects(change, "timestampSemantics")
+
+    def test_a_session_in_progress_needs_its_semantics(self) -> None:
+        def change(registry: dict[str, Any], _: dict[str, Any]) -> None:
+            del registry["datasets"][INDEX_DAILY]["sessionInProgressSemantics"]
+
+        self.rejects(change, "sessionInProgressSemantics must be a nonempty string")
+
+    def test_session_in_progress_semantics_need_the_flag(self) -> None:
+        def change(registry: dict[str, Any], _: dict[str, Any]) -> None:
+            del registry["datasets"][INDEX_DAILY]["athena"]["includesSessionInProgress"]
+
+        self.rejects(change, "includesSessionInProgress is not true")
+
+    def test_rejects_a_session_in_progress_flag_that_is_not_true_or_false(self) -> None:
+        def change(registry: dict[str, Any], _: dict[str, Any]) -> None:
+            registry["datasets"][INDEX_DAILY]["athena"]["includesSessionInProgress"] = 1
+
+        self.rejects(change, "must be true or false")
 
 
 class PartitionPeriodTests(unittest.TestCase):
