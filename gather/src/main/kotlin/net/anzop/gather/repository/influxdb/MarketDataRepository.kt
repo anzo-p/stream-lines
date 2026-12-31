@@ -17,8 +17,8 @@ import net.anzop.gather.helpers.date.toInstant
 import net.anzop.gather.model.economics.Vix
 import net.anzop.gather.model.marketData.BarData
 import net.anzop.gather.model.marketData.Dataset
+import net.anzop.gather.model.marketData.DatasetRow
 import net.anzop.gather.model.marketData.Datasets
-import net.anzop.gather.model.marketData.MarketData
 import net.anzop.gather.model.marketData.PriceChange
 import org.springframework.stereotype.Repository
 
@@ -33,10 +33,10 @@ class MarketDataRepository(
         Datasets.verifySchemaCompliance()
     }
 
-    fun <T : MarketData> save(dataset: Dataset<T>, rows: List<T>) =
+    fun <T : DatasetRow> save(dataset: Dataset<T>, rows: List<T>) =
         saveBlocking(rows.map { InfluxCodec.toPoint(dataset, it) })
 
-    fun <T : MarketData> saveAsync(dataset: Dataset<T>, rows: List<T>) =
+    fun <T : DatasetRow> saveAsync(dataset: Dataset<T>, rows: List<T>) =
         write(rows.map { InfluxCodec.toPoint(dataset, it) })
 
     fun save(vix: Vix) =
@@ -66,6 +66,12 @@ class MarketDataRepository(
             ticker = Vix.TICKER
         )
 
+    fun latestEconomicObservationTime(seriesId: String): Instant? =
+        latestTime(
+            measurement = Datasets.ECONOMIC_SERIES_DAILY.measurement,
+            ticker = seriesId
+        )
+
     fun dailyBars(
         date: LocalDate,
         onlyRegularTradingHours: Boolean,
@@ -88,7 +94,7 @@ class MarketDataRepository(
             earlierThan = date.toInstant(),
         )?.let { ts -> rowAt(index, INDEX_TICKER, ts) }
 
-    fun <T : MarketData> rollUp(
+    fun <T : DatasetRow> rollUp(
         dataset: Dataset<T>,
         from: Instant,
         til: Instant? = null,
@@ -108,7 +114,7 @@ class MarketDataRepository(
         return InfluxCodec.fromTables(dataset, runQuery(q.toString()))
     }
 
-    private fun <T : MarketData> rowAt(dataset: Dataset<T>, ticker: String, ts: Instant): T {
+    private fun <T : DatasetRow> rowAt(dataset: Dataset<T>, ticker: String, ts: Instant): T {
         val q = baseFlux(
             measurement = dataset.measurement,
             ticker = ticker,

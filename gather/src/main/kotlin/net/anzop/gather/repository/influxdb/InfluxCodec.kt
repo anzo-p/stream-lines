@@ -11,7 +11,7 @@ import com.influxdb.query.FluxTable
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import net.anzop.gather.model.marketData.Dataset
-import net.anzop.gather.model.marketData.MarketData
+import net.anzop.gather.model.marketData.DatasetRow
 import net.anzop.gather.protocol.InfluxField
 
 /** Writes and reads dataset rows as InfluxDB points, following the dataset's mapping in datasets.json. */
@@ -23,7 +23,7 @@ internal object InfluxCodec {
         .findAndRegisterModules()
         .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
 
-    fun <T : MarketData> toPoint(dataset: Dataset<T>, row: T): Point {
+    fun <T : DatasetRow> toPoint(dataset: Dataset<T>, row: T): Point {
         val binding = dataset.binding
         val mapping = binding.mapping
         val tree = mapper.valueToTree<ObjectNode>(row)
@@ -37,7 +37,7 @@ internal object InfluxCodec {
     }
 
     /** Rolls up all records of each security into one row, using each field's rollup. */
-    fun <T : MarketData> fromTables(dataset: Dataset<T>, tables: List<FluxTable>): List<T> =
+    fun <T : DatasetRow> fromTables(dataset: Dataset<T>, tables: List<FluxTable>): List<T> =
         tables
             .flatMap { it.records }
             .filter { it.field != null }
@@ -45,7 +45,7 @@ internal object InfluxCodec {
             .groupBy({ it.first }, { it.second })
             .map { (ticker, records) -> rollUp(dataset, ticker, records.sortedBy { it.time }) }
 
-    private fun <T : MarketData> rollUp(dataset: Dataset<T>, ticker: String, records: List<FluxRecord>): T {
+    private fun <T : DatasetRow> rollUp(dataset: Dataset<T>, ticker: String, records: List<FluxRecord>): T {
         val mapping = dataset.binding.mapping
         val row = mapper.createObjectNode()
 

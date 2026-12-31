@@ -1477,6 +1477,21 @@
           }
         ]
       }
+    },
+    "economic-series-daily": {
+      "schema": "economic-series.v1.schema.json",
+      "aggregationPeriod": "P1D",
+      "grain": "One row per FRED series and date.",
+      "timestampSemantics": "UTC midnight at the start of the date, as in the daily index tables, so rows join to them on marketTimestamp.",
+      "key": [
+        "marketTimestamp",
+        "seriesId"
+      ],
+      "coverageSemantics": "Each series from 2016-01-04 on, with a row for every weekday that FRED lists and none for weekends. On a weekday without a FRED value, such as a bond market holiday, the row repeats the latest earlier value. Market holidays of the index tables still have rows here, so join from the index tables to keep only trading days. FRED publishes a value a day or so after its date, so the newest date can be a day behind the index tables.",
+      "influx": {
+        "measurement": "economic-series-daily",
+        "mapping": "economic-series-v1"
+      }
     }
   },
   "influxMappings": {
@@ -1607,6 +1622,31 @@
           "name": "weightInCapIndex",
           "type": "float",
           "rollup": "mean"
+        }
+      }
+    },
+    "economic-series-v1": {
+      "timestamp": {
+        "property": "marketTimestamp",
+        "exportColumn": "_time",
+        "writePrecision": "ms"
+      },
+      "tags": {
+        "seriesId": {
+          "name": "ticker",
+          "type": "string"
+        }
+      },
+      "fields": {
+        "value": {
+          "name": "value",
+          "type": "float",
+          "rollup": "last"
+        },
+        "carriedForwardDays": {
+          "name": "carriedForwardDays",
+          "type": "float",
+          "rollup": "last"
         }
       }
     }

@@ -15,10 +15,11 @@ import net.anzop.gather.dto.bars.BarDataDto
 import net.anzop.gather.model.Company
 import net.anzop.gather.model.Security
 import net.anzop.gather.model.ShareCount
+import net.anzop.gather.model.economics.EconomicObservation
 import net.anzop.gather.model.marketData.BarData
 import net.anzop.gather.model.marketData.Dataset
+import net.anzop.gather.model.marketData.DatasetRow
 import net.anzop.gather.model.marketData.Datasets
-import net.anzop.gather.model.marketData.MarketData
 import net.anzop.gather.model.marketData.PriceChange
 import net.anzop.gather.repository.influxdb.InfluxCodec
 import net.anzop.gather.repository.s3.ShareCountRepository
@@ -31,7 +32,7 @@ internal class DatasetContractTest {
         .findAndRegisterModules()
         .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
 
-    private class Case<T : MarketData>(val dataset: Dataset<T>, val row: T, val storedLine: String) {
+    private class Case<T : DatasetRow>(val dataset: Dataset<T>, val row: T, val storedLine: String) {
         fun written(): String = InfluxCodec.toPoint(dataset, row).toLineProtocol()
         fun readBack(lines: List<String>): List<T> = InfluxCodec.fromTables(dataset, fluxTables(lines))
     }
@@ -66,6 +67,12 @@ internal class DatasetContractTest {
     private val extendedChange = change.copy(regularTradingHours = false)
     private val index = change.copy(company = "INDEX", ticker = "INDEX", weightInEqualIndex = 1.0, weightInCapIndex = 1.0)
     private val extendedIndex = index.copy(regularTradingHours = false)
+    private val yield = EconomicObservation(
+        marketTimestamp = Instant.parse("2026-01-02T00:00:00Z"),
+        seriesId = "DGS10",
+        value = 4.18,
+        carriedForwardDays = 0,
+    )
 
     private val changeFields = "prevPriceChangeClose=1.005,priceChangeAvg=1.015,priceChangeClose=1.02,priceChangeHigh=1.03," +
         "priceChangeLow=1.0,priceChangeOpen=1.01,totalTradingValue=136500.0,weightInCapIndex=0.07,weightInEqualIndex=0.005 1767312000000"
@@ -101,6 +108,10 @@ internal class DatasetContractTest {
             Datasets.INDEX_DAILY_CHANGE_EXTENDED_HOURS_CAP_WEIGHT, extendedIndex,
             "index-daily-change-extended-hours-cap-weight,company=INDEX,regularTradingHours=false,ticker=INDEX $indexFields",
         ),
+        Case(
+            Datasets.ECONOMIC_SERIES_DAILY, yield,
+            "economic-series-daily,ticker=DGS10 carriedForwardDays=0.0,value=4.18 1767312000000",
+        ),
     )
 
     @Test
@@ -122,6 +133,15 @@ internal class DatasetContractTest {
                 .describedAs("%s row for dataset %s must comply with %s: %s", case.row::class.simpleName, case.dataset, schemaName, row)
                 .isEmpty()
         }
+    }
+
+    @Test
+    fun describesEachEconomicSeriesThatGatherFetches() {
+        val seriesIds = Datasets.ECONOMIC_SERIES_DAILY.allowedValues("seriesId")
+        val description = mapper.readTree(resource(Datasets.ECONOMIC_SERIES_DAILY.binding.schema))
+            .path("properties").path("seriesId").path("description").asText()
+
+        assertThat(seriesIds).isNotEmpty.allSatisfy { assertThat(description).contains("$it:") }
     }
 
     @Test

@@ -29,7 +29,7 @@ class FredProps {
     var maxCallsPerMinute: Int = 1
 
     @NotBlank
-    lateinit var vixUrl: String
+    lateinit var observationsUrl: String
 }
 
 @Configuration
