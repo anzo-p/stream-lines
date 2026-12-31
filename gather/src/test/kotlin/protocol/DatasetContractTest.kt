@@ -139,9 +139,9 @@ internal class DatasetContractTest {
     fun describesEachEconomicSeriesThatGatherFetches() {
         val seriesIds = Datasets.ECONOMIC_SERIES_DAILY.allowedValues("seriesId")
         val description = mapper.readTree(resource(Datasets.ECONOMIC_SERIES_DAILY.binding.schema))
-            .path("properties").path("seriesId").path("description").asText()
+            .path("description").asText()
 
-        assertThat(seriesIds).isNotEmpty.allSatisfy { assertThat(description).contains("$it:") }
+        assertThat(seriesIds).isNotEmpty.allSatisfy { assertThat(description).contains("$it is ") }
     }
 
     @Test

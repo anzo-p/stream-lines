@@ -22,6 +22,7 @@ INCOME = "company-income-statements"
 BALANCE = "company-balance-sheets"
 CASH_FLOWS = "company-cash-flows"
 STATEMENTS = (INCOME, BALANCE, CASH_FLOWS)
+ECONOMIC = "economic-series-daily"
 
 
 def protocol() -> tuple[dict[str, Any], dict[str, Any]]:
@@ -50,6 +51,7 @@ class CatalogTests(unittest.TestCase):
                 INCOME: ("company_income_statements", "P1Y"),
                 BALANCE: ("company_balance_sheets", "P1Y"),
                 CASH_FLOWS: ("company_cash_flows", "P1Y"),
+                ECONOMIC: ("economic_series_daily", "P1Y"),
             },
         )
         for table in catalog.tables:
@@ -60,6 +62,12 @@ class CatalogTests(unittest.TestCase):
                 self.assertEqual(table.owner, "beacons")
                 self.assertEqual(table.partition_date_column, "fiscal_date_ending")
                 self.assertEqual(table.key, ("ticker", "fiscal_period_type", "fiscal_date_ending"))
+                self.assertIsNone(table.session_semantics)
+            elif table.dataset_id == ECONOMIC:
+                self.assertEqual(table.owner, "floorist")
+                self.assertEqual(table.partition_date_column, "market_timestamp")
+                self.assertEqual(table.key, ("market_timestamp", "series_id"))
+                self.assertTrue(table.timestamp_semantics)
                 self.assertIsNone(table.session_semantics)
             else:
                 self.assertEqual(table.owner, "floorist")

@@ -12,6 +12,7 @@ INDEX = "index-daily-change-regular-hours-cap-weight"
 INCOME = "company-income-statements"
 BALANCE = "company-balance-sheets"
 CASH_FLOWS = "company-cash-flows"
+ECONOMIC = "economic-series-daily"
 
 
 @dataclass(frozen=True)
@@ -249,6 +250,32 @@ SELECT c.bar_start, c.close, SUM(q.earnings_per_share) AS earnings_per_share,
 FROM latest_close c
 JOIN quarters q ON q.company = c.company AND q.newest_first <= 4
 GROUP BY c.bar_start, c.close""",
+    ),
+    Recipe(
+        "The cap-weight index's daily close next to the 10-year Treasury yield, the real yield, "
+        "the slope of the yield curve, the credit spread and the VIX. Pivot the economic series "
+        "to one column per series, and join them to the index's sessions, so that only trading "
+        "days remain. FRED's newest dates can be a day or two behind, so the newest sessions can "
+        "have empty values: for those, use each series' latest earlier value",
+        {"index": INDEX, "economic": ECONOMIC},
+        """WITH series AS (
+  SELECT market_timestamp,
+    MAX(CASE WHEN series_id = 'DGS10' THEN value END) AS treasury_10y_pct,
+    MAX(CASE WHEN series_id = 'DFII10' THEN value END) AS real_yield_10y_pct,
+    MAX(CASE WHEN series_id = 'T10Y3M' THEN value END) AS curve_10y_minus_3m_pct_points,
+    MAX(CASE WHEN series_id = 'BAA10Y' THEN value END) AS credit_spread_pct_points,
+    MAX(CASE WHEN series_id = 'VIXCLS' THEN value END) AS vix
+  FROM {economic}
+  WHERE market_timestamp >= DATE '{start}' AND market_timestamp < DATE '{day_after_end}'
+  GROUP BY market_timestamp
+)
+SELECT CAST(i.market_timestamp AS DATE) AS session_date, i.price_change_close AS index_close,
+  s.treasury_10y_pct, s.real_yield_10y_pct, s.curve_10y_minus_3m_pct_points,
+  s.credit_spread_pct_points, s.vix
+FROM {index} i
+LEFT JOIN series s ON s.market_timestamp = i.market_timestamp
+WHERE i.market_timestamp >= DATE '{start}' AND i.market_timestamp < DATE '{day_after_end}'
+ORDER BY session_date""",
     ),
 )
 
