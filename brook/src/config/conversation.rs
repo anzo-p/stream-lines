@@ -71,6 +71,7 @@ pub(crate) struct TurnLimits {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct LanguageModelSettings {
     pub(crate) model_id: String,
+    pub(crate) instruction: String,
     pub(crate) max_tokens: i32,
 }
 
@@ -194,6 +195,13 @@ mod tests {
             !CONVERSATION_SETTINGS
                 .language_model
                 .model_id
+                .trim()
+                .is_empty()
+        );
+        assert!(
+            !CONVERSATION_SETTINGS
+                .language_model
+                .instruction
                 .trim()
                 .is_empty()
         );
