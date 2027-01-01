@@ -14,7 +14,10 @@ TOOL_SELECTION = (
     "When the question names no indicator, choose the ones that best show "
     "what it asks about, from what you know about financial indicators and how widely analysts "
     "use them. The calculated measures below are examples of how to calculate indicators from the "
-    "columns: calculate any other indicator the same way."
+    "columns: calculate any other indicator the same way. "
+    "The 30-minute windows show how prices developed within each day and from one day to the "
+    "next, not only where days closed. Statistics that professionals compute from individual "
+    "trades or finer bars can be approximated from them; say when a result is an approximation."
 )
 
 SQL_RULES = (
@@ -31,6 +34,8 @@ SQL_RULES = (
     "Include the start date and use the day after the last date as the exclusive upper bound. "
     "Tug adds the partition filters.\n"
     "To report values for the latest row, select them from that same row. "
+    "A partition's start date is not the last date with data: the newest partition is still "
+    "open and holds the days published so far. "
     "When a report depends on how recent the data is, read the latest date from the table."
 )
 
@@ -47,8 +52,9 @@ ANSWER = (
     "Keep the answer within about 1,000 words, tables included, and give the main results first. "
     "Write the answer as text in Markdown. Use a Markdown table when it compares several numbers, "
     "such as across companies or periods. Use no HTML, SVG or images. "
-    "Name the measures and tables you used, but don't repeat their definitions or formulas "
-    "unless the user asks how a number is calculated."
+    "Name the measures and tables you used. Explain in one sentence any indicator you chose "
+    "yourself, but don't repeat definitions or formulas unless the user asks how a number is "
+    "calculated."
 )
 
 EARLIER_TURNS = (

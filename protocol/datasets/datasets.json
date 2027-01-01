@@ -110,7 +110,7 @@
             "property": "marketTimestamp",
             "glueType": "string",
             "format": "yyyy-MM-dd",
-            "description": "UTC date on which the partition starts. It says nothing about the last date with data: new rows are added to the end of the newest partition, so a partition whose period contains the current date is still open and holds the days published so far."
+            "description": "UTC date on which the partition starts."
           }
         ]
       }
@@ -267,7 +267,7 @@
             "property": "marketTimestamp",
             "glueType": "string",
             "format": "yyyy-MM-dd",
-            "description": "UTC date on which the partition starts. It says nothing about the last date with data: new rows are added to the end of the newest partition, so a partition whose period contains the current date is still open and holds the days published so far."
+            "description": "UTC date on which the partition starts."
           }
         ]
       }
@@ -439,7 +439,7 @@
             "property": "marketTimestamp",
             "glueType": "string",
             "format": "yyyy-MM-dd",
-            "description": "UTC date on which the partition starts. It says nothing about the last date with data: new rows are added to the end of the newest partition, so a partition whose period contains the current date is still open and holds the days published so far."
+            "description": "UTC date on which the partition starts."
           }
         ]
       }
@@ -583,7 +583,7 @@
             "property": "marketTimestamp",
             "glueType": "string",
             "format": "yyyy-MM-dd",
-            "description": "UTC date on which the partition starts. It says nothing about the last date with data: new rows are added to the end of the newest partition, so a partition whose period contains the current date is still open and holds the days published so far."
+            "description": "UTC date on which the partition starts."
           }
         ]
       }
@@ -1550,7 +1550,7 @@
             "property": "marketTimestamp",
             "glueType": "string",
             "format": "yyyy-MM-dd",
-            "description": "UTC date on which the partition starts. It says nothing about the last date with data: new rows are added to the end of the newest partition, so a partition whose period contains the current date is still open and holds the days published so far."
+            "description": "UTC date on which the partition starts."
           }
         ]
       }
