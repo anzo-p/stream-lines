@@ -81,11 +81,38 @@ def describe_measures(catalog: Catalog) -> str | None:
 
 
 def describe_tables(catalog: Catalog, published: Mapping[str, Partitions]) -> list[str]:
-    """Each table as the model reads it: its meaning, columns and the dates it covers."""
+    """The tables in brief, then each as the model reads it: its meaning, columns and the dates
+    it covers."""
+    overview = "\n".join(
+        _with_column_names(
+            f"- {catalog.database}.{table.name}: {_first_sentence(table.grain)}", catalog, table
+        )
+        for table in catalog.tables
+    )
     return [
-        _describe(catalog, table, published[table.name], catalog.tables[:index])
-        for index, table in enumerate(catalog.tables)
+        overview,
+        *(
+            _describe(catalog, table, published[table.name], catalog.tables[:index])
+            for index, table in enumerate(catalog.tables)
+        ),
     ]
+
+
+def _first_sentence(text: str) -> str:
+    found = re.match(r".+?\.(?=\s|$)", text)
+    return found[0] if found else text
+
+
+def _semantics(table: Table) -> list[tuple[str, str]]:
+    """Each semantics line as (label, text), in the order the model reads them."""
+    lines = [
+        (table.partition_date_column, table.timestamp_semantics),
+        ("Sessions", table.session_semantics),
+        ("Coverage", table.coverage_semantics),
+        ("In progress", table.session_in_progress_semantics),
+        ("Regular trading hours", table.regular_hours_semantics),
+    ]
+    return [(label, text) for label, text in lines if text]
 
 
 def _describe(
@@ -94,15 +121,18 @@ def _describe(
     period = partitions.period
     span = PERIODS.get(period.unit, f"{period.length} days")
     lines = [f"## {catalog.database}.{table.name}", table.grain, f"Key: {', '.join(table.key)}."]
-    if table.timestamp_semantics:
-        lines.append(f"{table.partition_date_column}: {table.timestamp_semantics}")
-    if table.session_semantics:
-        lines.append(f"Sessions: {table.session_semantics}")
-    lines.append(f"Coverage: {table.coverage_semantics}")
-    if table.session_in_progress_semantics:
-        lines.append(f"In progress: {table.session_in_progress_semantics}")
-    if table.regular_hours_semantics:
-        lines.append(f"Regular trading hours: {table.regular_hours_semantics}")
+    # A line that an earlier table already has points to it, so that each text is read once.
+    same_as: dict[str, list[str]] = {}
+    for label, text in _semantics(table):
+        source = next((t for t in earlier if (label, text) in _semantics(t)), None)
+        if source:
+            same_as.setdefault(source.name, []).append(label.lower())
+        else:
+            lines.append(f"{label}: {text}")
+    lines.extend(
+        f"The same as in {catalog.database}.{source}: {_listed(labels)}."
+        for source, labels in same_as.items()
+    )
     lines.extend(
         f"Built from {catalog.database}.{source.source}, joined on {_join(table, source)}. "
         f"{source.description}"
@@ -125,6 +155,10 @@ def _describe(
         f"{table.partition_description}"
     )
     return _with_column_names("\n".join(lines), catalog, table)
+
+
+def _listed(words: Sequence[str]) -> str:
+    return words[0] if len(words) == 1 else f"{', '.join(words[:-1])} and {words[-1]}"
 
 
 def _join(table: Table, derivation: Derivation) -> str:

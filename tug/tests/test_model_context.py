@@ -1,3 +1,4 @@
+import re
 import unittest
 from dataclasses import replace
 from datetime import date
@@ -115,14 +116,62 @@ class ModelContextTests(unittest.TestCase):
         context = self.context(catalog)
         for table in catalog.tables:
             section = context.split(f"## {catalog.database}.{table.name}\n")[1].split("\n\n")[0]
+            said_here_or_earlier = "\nIn progress: " in section or re.search(
+                r"\nThe same as in \S+: [^\n]*in progress", section
+            )
             with self.subTest(table.name):
                 self.assertEqual(
-                    "\nIn progress: " in section, table.session_in_progress_semantics is not None
+                    bool(said_here_or_earlier), table.session_in_progress_semantics is not None
                 )
         self.assertIn("In progress: Rows of the newest session date can hold the session", context)
         self.assertIn("price_change_close is as of the latest trades", context)
         self.assertIn("In progress: Each security's newest window can be in progress", context)
         self.assertIn("closing_price is as of its latest trade", context)
+
+    def test_the_tables_are_listed_in_brief_before_their_sections(self) -> None:
+        catalog = load_catalog()
+        tables = self.context(catalog).split("# Tables\n\n")[1].split("\n\n## ")[0]
+        self.assertEqual(
+            [line.split(":")[0] for line in tables.splitlines()],
+            [f"- {catalog.database}.{table.name}" for table in catalog.tables],
+        )
+        self.assertIn(
+            "- stream_lines_equity_research.economic_series_daily: "
+            "One row per FRED series and date.\n",
+            tables + "\n",
+        )
+
+    def test_a_text_that_an_earlier_table_has_is_said_once(self) -> None:
+        catalog = load_catalog()
+        context = self.context(catalog)
+        sessions = catalog.table("securities_daily_change_regular_hours").session_semantics
+        assert sessions is not None
+        self.assertEqual(context.count(sessions[:60]), 1)
+        equal_weight = context.split(
+            f"## {catalog.database}.index_daily_change_regular_hours_equal_weight\n"
+        )[1].split("\n\n")[0]
+        self.assertIn(
+            f"The same as in {catalog.database}.securities_daily_change_regular_hours: "
+            "market_timestamp, sessions, in progress and regular trading hours.",
+            equal_weight,
+        )
+        self.assertIn(
+            f"The same as in {catalog.database}.index_daily_change_regular_hours_cap_weight: "
+            "coverage.",
+            equal_weight,
+        )
+        self.assertNotIn("\nCoverage: ", equal_weight)
+
+    def test_partitions_are_explained_once_in_the_sql_rules(self) -> None:
+        context = self.context(load_catalog())
+        sql = context.split("# Writing SQL\n")[1].split("\n# ")[0]
+        self.assertIn("the newest partition is still open", sql)
+        self.assertEqual(context.count("partition is still open"), 1)
+
+    def test_the_index_members_are_todays_companies_followed_back(self) -> None:
+        context = self.context(load_catalog())
+        self.assertIn("about 200 of today's largest S&P 500 companies, followed back", context)
+        self.assertIn("companies that shrank or left the S&P 500 are missing", context)
 
     def test_the_latest_economic_reading_can_be_newer_than_the_newest_session(self) -> None:
         catalog = load_catalog()
