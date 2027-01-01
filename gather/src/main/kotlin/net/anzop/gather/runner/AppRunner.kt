@@ -11,7 +11,6 @@ import net.anzop.gather.config.AlpacaProps
 import net.anzop.gather.service.BarDataFetcher
 import net.anzop.gather.service.EconomicSeriesFetcher
 import net.anzop.gather.service.IndexProcessor
-import net.anzop.gather.service.VixFetcher
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 import kotlin.time.Duration.Companion.minutes
@@ -21,7 +20,6 @@ class AppRunner(
     private val alpacaProps: AlpacaProps,
     private val barDataFetcher: BarDataFetcher,
     private val indexProcessor: IndexProcessor,
-    private val vixFetcher: VixFetcher,
     private val economicSeriesFetcher: EconomicSeriesFetcher,
 ) {
     private val logger = LoggerFactory.getLogger(AppRunner::class.java)
@@ -95,7 +93,6 @@ class AppRunner(
                     is FetchMarketDataAndProcessIndex -> {
                         if (barDataFetcher.run()) {
                             indexProcessor.run()
-                            vixFetcher.run()
                             economicSeriesFetcher.run()
                         } else {
                             logger.warn("BarDataFetcher exited without completion, skipping further processing.")

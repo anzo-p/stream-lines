@@ -3,7 +3,7 @@
   "$id": "urn:stream-lines:economics:economic-series:v1",
   "title": "Economic Series Observation",
   "$comment": "Gather fetches exactly the series that seriesId lists, so adding a series to the list is all it takes to collect it. Describe each one in the description, which Tug reads, in a sentence that starts with its id and is.",
-  "description": "Daily values of US interest rates, yield spreads and the VIX, from FRED, the database of the Federal Reserve Bank of St. Louis. seriesId says which series a row holds. VIXCLS is the VIX at the close: the volatility of the S&P 500 over the next 30 days that its option prices imply, annualized, so 20 means about 20% a year. DGS10 is the 10-year Treasury yield. DGS3MO is the 3-month Treasury yield. DFII10 is the 10-year yield of inflation-indexed Treasuries (TIPS): the real yield. T10Y3M is DGS10 minus DGS3MO, the slope of the yield curve, negative when the curve is inverted. BAA10Y is the yield of Moody's Baa-rated corporate bonds minus DGS10: the credit spread, which widens when lenders demand more for the risk of default. The yields are in percent and the spreads in percentage points.",
+  "description": "Daily values of US interest rates, yield spreads and the VIX, from FRED, the database of the Federal Reserve Bank of St. Louis. seriesId says which series a row holds. VIXCLS is the VIX at the close: the volatility of the S&P 500 over the next 30 days that its option prices imply, annualized, so 20 means about 20% a year. VXVCLS is the same over the next 3 months, the VIX3M. DGS10 is the 10-year Treasury yield. DGS3MO is the 3-month Treasury yield. DFII10 is the 10-year yield of inflation-indexed Treasuries (TIPS): the real yield. T10Y3M is DGS10 minus DGS3MO, the slope of the yield curve, negative when the curve is inverted. BAA10Y is the yield of Moody's Baa-rated corporate bonds minus DGS10: the credit spread, which widens when lenders demand more for the risk of default. The yields are in percent and the spreads in percentage points.",
   "type": "object",
   "properties": {
     "marketTimestamp": {
@@ -16,6 +16,7 @@
       "type": "string",
       "enum": [
         "VIXCLS",
+        "VXVCLS",
         "DGS10",
         "DFII10",
         "DGS3MO",
@@ -26,7 +27,7 @@
     },
     "value": {
       "type": "number",
-      "description": "The series' value on the date. A yield of 4.25 means 4.25%, and a spread of 0.60 means 0.60 percentage points. The VIX is in index points."
+      "description": "The series' value on the date. A yield of 4.25 means 4.25%, and a spread of 0.60 means 0.60 percentage points. VIXCLS and VXVCLS are in index points."
     },
     "carriedForwardDays": {
       "type": "number",

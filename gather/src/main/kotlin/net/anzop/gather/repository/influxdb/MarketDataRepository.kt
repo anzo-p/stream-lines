@@ -2,7 +2,6 @@ package net.anzop.gather.repository.influxdb
 
 import com.influxdb.client.InfluxDBClient
 import com.influxdb.client.WriteApi
-import com.influxdb.client.domain.WritePrecision
 import com.influxdb.client.write.Point
 import com.influxdb.query.FluxTable
 import com.influxdb.query.dsl.Flux
@@ -14,7 +13,6 @@ import net.anzop.gather.config.InfluxDBConfig
 import net.anzop.gather.helpers.date.nyseTradingHoursOr24h
 import net.anzop.gather.helpers.date.plusOneDayAlmost
 import net.anzop.gather.helpers.date.toInstant
-import net.anzop.gather.model.economics.Vix
 import net.anzop.gather.model.marketData.BarData
 import net.anzop.gather.model.marketData.Dataset
 import net.anzop.gather.model.marketData.DatasetRow
@@ -39,9 +37,6 @@ class MarketDataRepository(
     fun <T : DatasetRow> saveAsync(dataset: Dataset<T>, rows: List<T>) =
         write(rows.map { InfluxCodec.toPoint(dataset, it) })
 
-    fun save(vix: Vix) =
-        saveBlocking(listOf(vix.toPoint()))
-
     fun firstBarTime(ticker: String): Instant? =
         firstTime(
             measurement = Datasets.SECURITIES_SEMI_HOURLY_PRICES.measurement,
@@ -58,12 +53,6 @@ class MarketDataRepository(
         latestTime(
             measurement = index.measurement,
             ticker = INDEX_TICKER
-        )
-
-    fun latestVixTime(): Instant? =
-        latestTime(
-            measurement = Vix.MEASUREMENT,
-            ticker = Vix.TICKER
         )
 
     fun latestEconomicObservationTime(seriesId: String): Instant? =
@@ -198,14 +187,6 @@ class MarketDataRepository(
         influxDBAsyncWriter.writePoints(points)
         influxDBAsyncWriter.flush()
     }
-
-    // VIX is not yet described in protocol/datasets, so its point is written by hand.
-    private fun Vix.toPoint(): Point =
-        Point
-            .measurement(Vix.MEASUREMENT)
-            .time(date.toInstant().toEpochMilli(), WritePrecision.MS)
-            .addTags(mapOf("ticker" to ticker))
-            .addFields(mapOf("value" to value))
 
     private companion object {
         const val INDEX_TICKER = "INDEX"
