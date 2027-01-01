@@ -18,7 +18,7 @@ QUERIES = {
 }
 
 # Measurements narwhal reads that the protocol does not describe yet.
-NOT_IN_PROTOCOL = {"drawdown-analysis", "vix-daily"}
+NOT_IN_PROTOCOL = {"drawdown-analysis"}
 
 _MEASUREMENT = re.compile(r'r(?:\._measurement|\["_measurement"\])\s*==\s*"([^"]+)"')
 _FIELD_EQUALS = re.compile(r'r(?:\._field|\["_field"\])\s*==\s*"([^"]+)"')

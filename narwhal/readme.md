@@ -96,7 +96,7 @@ aws ecs run-task \
 
 ## The schema decides
 
-[protocol/datasets/datasets.json](../protocol/datasets/datasets.json) names the measurements and fields Narwhal reads. A test fails if a query reads one that is not there. `drawdown-analysis` and `vix-daily` are not in the schema yet.
+[protocol/datasets/datasets.json](../protocol/datasets/datasets.json) names the measurements and fields Narwhal reads. A test fails if a query reads one that is not there. `drawdown-analysis` is not in the schema yet.
 
 ## Check
 

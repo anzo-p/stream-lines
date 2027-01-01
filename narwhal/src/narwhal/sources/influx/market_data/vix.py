@@ -21,7 +21,8 @@ def _flux(bucket: str) -> str:
     return f'''
 from(bucket: "{bucket}")
   |> {compose_default_range()}
-  |> filter(fn: (r) => r._measurement == "vix-daily")
+  |> filter(fn: (r) => r._measurement == "economic-series-daily")
+  |> filter(fn: (r) => r.ticker == "VIXCLS")
   |> filter(fn: (r) => r._field == "value")
   |> keep(columns: ["_time", "_value"])
 '''.strip()

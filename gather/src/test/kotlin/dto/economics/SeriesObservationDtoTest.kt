@@ -38,6 +38,25 @@ internal class SeriesObservationDtoTest {
     }
 
     @Test
+    fun `reads a value with spaces around it`() {
+        val rows = listOf(observation("2026-12-17", " 16.25 ")).toEconomicObservations("VIXCLS")
+
+        assertThat(rows.map { it.value }).containsExactly(16.25)
+    }
+
+    @Test
+    fun `treats a value that is missing, not a number or infinite as no value`() {
+        for (value in listOf("", ".", "abc", "NaN", "Infinity", "-Infinity")) {
+            val observations = listOf(observation("2026-12-16", "16.00"), observation("2026-12-17", value))
+
+            assertThat(observations.toEconomicObservations("VIXCLS"))
+                .`as`(value)
+                .extracting<Int> { it.carriedForwardDays }
+                .containsExactly(0, 1)
+        }
+    }
+
+    @Test
     fun `keeps a negative value, as of an inverted yield curve`() {
         val rows = listOf(observation("2026-01-02", "-0.35")).toEconomicObservations("T10Y3M")
 
