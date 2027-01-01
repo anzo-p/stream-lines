@@ -133,7 +133,7 @@ Tug reads them once a minute, so no deploy is needed. The value replaces all of 
 
 ```bash
 aws ssm put-parameter --name /stream-lines/tug/live-settings --type String --overwrite \
-  --value '{"maxModelTurns": 20, "maxPythonSessions": 5, "maxQueryAttempts": 10}'
+  --value '{"guidance": "guided", "maxModelTurns": 20, "maxPythonSessions": 5, "maxQueryAttempts": 10}'
 ```
 
 ## InfluxDB

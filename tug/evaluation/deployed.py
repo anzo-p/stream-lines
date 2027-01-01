@@ -4,6 +4,7 @@ import json
 import logging
 import os
 from collections.abc import Callable
+from dataclasses import replace
 from random import uniform
 from time import sleep
 from typing import Any, NamedTuple
@@ -11,7 +12,13 @@ from typing import Any, NamedTuple
 import boto3
 from flask.testing import FlaskClient
 
+from tug.aws.live_settings import (
+    LiveSettingsParameter,
+    live_settings_environment,
+    live_settings_from_env,
+)
 from tug.invocation import MODEL_CALL_COMPLETED
+from tug.model_context.guidance import Guidance
 
 RUNTIME = "tug_equity_research"
 # Bedrock can stay busy for an hour, while Tug gives up on a busy model in about half a minute.
@@ -59,6 +66,15 @@ def use_deployed_settings() -> None:
     deployed = control.get_agent_runtime(agentRuntimeId=runtime_id)["environmentVariables"]
     for name, value in deployed.items():
         os.environ.setdefault(name, value)
+
+
+def pin_guidance(guidance: Guidance) -> None:
+    """Answer in this mode, whatever the live settings say. Their other values stay as they are
+    now, as env variables, and Tug no longer reads the parameter, which would override them."""
+    name = os.environ.pop("TUG_LIVE_SETTINGS_PARAMETER", None)
+    client = boto3.client("ssm") if name else None
+    live = LiveSettingsParameter(client, name, defaults=live_settings_from_env()).current()
+    os.environ.update(live_settings_environment(replace(live, guidance=guidance)))
 
 
 class TugReply(NamedTuple):

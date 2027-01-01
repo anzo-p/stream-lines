@@ -14,6 +14,8 @@ from typing import Any
 from .partitions import PartitionPeriod
 
 IDENTIFIER = re.compile(r"[a-z][a-z0-9_]*")
+# A table, column or measure named in prose, such as price_change_close.
+NAME_IN_TEXT = re.compile(r"\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b")
 PARTITION_FORMAT = "yyyy-MM-dd"
 TIME_TYPES = ("timestamp", "date")
 
@@ -77,6 +79,8 @@ class Measure:
     formula: str
     also_called: tuple[str, ...] = ()
     description: str | None = None
+    # A quantity that indicators are built from, such as market_value, rather than an indicator.
+    building_block: bool = False
 
     @property
     def parts(self) -> set[str]:
@@ -90,11 +94,36 @@ class CalculatedMeasures:
 
 
 @dataclass(frozen=True)
+class MarketIndicator:
+    """An indicator that professionals read from data like the tables: how to calculate it from
+    them, what it tells and where it falls short."""
+
+    name: str
+    calculation: str
+    reading: str
+    limits: str
+    also_called: tuple[str, ...] = ()
+    # The column values it names, such as the series ids VIXCLS and VXVCLS.
+    series: tuple[str, ...] = ()
+
+    @property
+    def text(self) -> str:
+        return f"{self.calculation} {self.reading} {self.limits}"
+
+
+@dataclass(frozen=True)
+class MarketIndicators:
+    description: str
+    indicators: tuple[MarketIndicator, ...]
+
+
+@dataclass(frozen=True)
 class Catalog:
     catalog: str
     database: str
     tables: tuple[Table, ...]
     calculated_measures: CalculatedMeasures | None = None
+    market_indicators: MarketIndicators | None = None
 
     def table(self, name: str) -> Table:
         return next(table for table in self.tables if table.name == name)
@@ -122,8 +151,12 @@ def load_catalog(directory: Path | None = None) -> Catalog:
             raise CatalogError(f"Cannot read {path}: {error}") from error
 
     catalog = catalog_from_protocol(read("datasets.json"), read)
-    measures = measures_from_protocol(read("calculated-measures.json"), catalog)
-    return replace(catalog, calculated_measures=measures)
+    catalog = replace(
+        catalog,
+        calculated_measures=measures_from_protocol(read("calculated-measures.json"), catalog),
+    )
+    indicators = market_indicators_from_protocol(read("market-indicators.json"), catalog)
+    return replace(catalog, market_indicators=indicators)
 
 
 def measures_from_protocol(content: Any, catalog: Catalog) -> CalculatedMeasures:
@@ -135,6 +168,7 @@ def measures_from_protocol(content: Any, catalog: Catalog) -> CalculatedMeasures
                 measure["formula"],
                 tuple(measure.get("alsoCalled", ())),
                 measure.get("description"),
+                _flag(measure.get("buildingBlock", False), f"{name} buildingBlock"),
             )
             for name, measure in content["measures"].items()
         )
@@ -151,7 +185,72 @@ def measures_from_protocol(content: Any, catalog: Catalog) -> CalculatedMeasures
             )
         if measure.name in measure.parts:
             raise CatalogError(f"calculated-measures.json: {measure.name} uses itself.")
+    indicators = {measure.name for measure in measures if not measure.building_block}
+    for measure in measures:
+        if measure.building_block and (uses := measure.parts & indicators):
+            raise CatalogError(
+                f"calculated-measures.json: the building block {measure.name} uses "
+                f"{', '.join(sorted(uses))}, which are not building blocks."
+            )
     return calculated
+
+
+def market_indicators_from_protocol(content: Any, catalog: Catalog) -> MarketIndicators:
+    """The notes of market-indicators.json. Each names only tables, columns and measures that
+    exist, and lists the column values it names, such as series ids, that a column allows."""
+    where = "market-indicators.json"
+    try:
+        indicators = tuple(
+            MarketIndicator(
+                name,
+                _text(note["calculation"], f"{where} {name} calculation"),
+                _text(note["reading"], f"{where} {name} reading"),
+                _text(note["limits"], f"{where} {name} limits"),
+                tuple(
+                    _text(also, f"{where} {name} alsoCalled")
+                    for also in _list(note.get("alsoCalled", []), f"{where} {name} alsoCalled")
+                ),
+                tuple(
+                    _text(value, f"{where} {name} series")
+                    for value in _list(note.get("series", []), f"{where} {name} series")
+                ),
+            )
+            for name, note in _object(content.get("indicators"), f"{where} indicators").items()
+        )
+        described = MarketIndicators(
+            _text(content.get("description"), f"{where} description"), indicators
+        )
+    except (AttributeError, KeyError, TypeError) as error:
+        raise CatalogError(f"{where} is not as Tug reads it: {error}") from error
+    names = {table.name for table in catalog.tables}
+    names |= {column.name for table in catalog.tables for column in table.columns}
+    if catalog.calculated_measures is not None:
+        names |= {measure.name for measure in catalog.calculated_measures.measures}
+    allowed = {
+        value
+        for table in catalog.tables
+        for column in table.columns
+        for value in column.allowed_values
+    }
+    for indicator in indicators:
+        if unknown := set(NAME_IN_TEXT.findall(indicator.text)) - names:
+            raise CatalogError(
+                f"{where}: {indicator.name} names {', '.join(sorted(unknown))}, "
+                "which are neither tables, columns nor measures."
+            )
+        if unknown := set(indicator.series) - allowed:
+            raise CatalogError(
+                f"{where}: {indicator.name} lists {', '.join(sorted(unknown))}, which no column holds."
+            )
+        if unnamed := [
+            value
+            for value in indicator.series
+            if not re.search(rf"\b{re.escape(value)}\b", indicator.text)
+        ]:
+            raise CatalogError(
+                f"{where}: {indicator.name} lists {', '.join(unnamed)} without naming it."
+            )
+    return described
 
 
 def catalog_from_protocol(registry: Mapping[str, Any], schema: Callable[[str], Any]) -> Catalog:
@@ -372,6 +471,12 @@ def _object(value: object, what: str) -> Mapping[str, Any]:
 def _list(value: object, what: str) -> list[Any]:
     if not isinstance(value, list):
         raise CatalogError(f"{what} must be a list")
+    return value
+
+
+def _flag(value: object, what: str) -> bool:
+    if not isinstance(value, bool):
+        raise CatalogError(f"{what} must be true or false")
     return value
 
 

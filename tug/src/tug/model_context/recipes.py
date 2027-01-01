@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 
 from .catalog import Catalog
+from .guidance import Guidance
 
 PRICES = "securities-semi-hourly-prices"
 DAILY = "securities-daily-change-regular-hours"
@@ -21,6 +22,8 @@ class Recipe:
     # Name in the SQL template -> dataset id.
     datasets: dict[str, str]
     sql: str
+    # It teaches the choice of an indicator more than how to query, so only guided answers see it.
+    guided_only: bool = False
 
 
 RECIPES = (
@@ -66,6 +69,7 @@ FROM sessions
 GROUP BY ticker
 ORDER BY avg_range_pct DESC
 LIMIT 10""",
+        guided_only=True,
     ),
     Recipe(
         "Move outside regular hours: first pre-market and last after-hours price per New York date. "
@@ -117,6 +121,7 @@ SELECT COUNT(return_pct) AS returns, AVG(return_pct) AS avg_return_pct,
   STDDEV_SAMP(return_pct) AS stddev_pct,
   MIN(market_timestamp) AS from_close_of, MAX(market_timestamp) AS to_close_of
 FROM returns""",
+        guided_only=True,
     ),
     Recipe(
         "Biggest gainers of the latest session from close to close, against the cap-weight "
@@ -275,8 +280,11 @@ ORDER BY session_date""",
 )
 
 
-def example_queries(catalog: Catalog, today: date) -> Iterator[tuple[str, str]]:
-    """The question and SQL of every recipe whose tables are in the catalog."""
+def example_queries(
+    catalog: Catalog, today: date, guidance: Guidance = Guidance.GUIDED
+) -> Iterator[tuple[str, str]]:
+    """The question and SQL of every recipe whose tables are in the catalog, in the guidance's
+    mode."""
     names = {table.dataset_id: f"{catalog.database}.{table.name}" for table in catalog.tables}
     dates = {
         "start": today - timedelta(days=30),
@@ -287,6 +295,8 @@ def example_queries(catalog: Catalog, today: date) -> Iterator[tuple[str, str]]:
     }
     series = _economic_series(catalog) if ECONOMIC in names else {}
     for recipe in RECIPES:
+        if recipe.guided_only and guidance is not Guidance.GUIDED:
+            continue
         if names.keys() >= set(recipe.datasets.values()):
             tables = {name: names[dataset_id] for name, dataset_id in recipe.datasets.items()}
             yield recipe.question, recipe.sql.format(**tables, **dates, **series)

@@ -112,6 +112,8 @@ class EquityResearchWorkflow:
                 "I couldn't process that prompt. Try rephrasing it as an equity research question.",
             )
 
+        invocation.guidance = settings.guidance.value
+        invocation.report_progress(f"Answering in {settings.guidance.value} mode")
         conversation, published = self._start_conversation(
             prompt,
             invocation,
@@ -496,6 +498,7 @@ class EquityResearchWorkflow:
             max_chars=MAX_SHOWN_BYTES,
             max_query_attempts=settings.max_query_attempts,
             max_python_sessions=settings.max_python_sessions,
+            guidance=settings.guidance,
         )
         conversation = self.bedrock.start_conversation(
             prompt,

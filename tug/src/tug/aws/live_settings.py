@@ -8,12 +8,15 @@ import json
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field, fields, replace
+from enum import Enum
 from logging import Logger, getLogger
 from threading import Lock
 from time import monotonic
 from typing import Any, get_type_hints
 
 from botocore.exceptions import BotoCoreError, ClientError
+
+from ..model_context.guidance import Guidance
 
 LIVE_SETTINGS_MAX_AGE_SECONDS = 60
 
@@ -23,6 +26,7 @@ class LiveSettings:
     """Each field is a key of the parameter's JSON, in camelCase, such as maxQueryAttempts. A field
     with an env variable in its metadata takes its default from that variable when it is set."""
 
+    guidance: Guidance = field(default=Guidance.GUIDED, metadata={"env": "TUG_GUIDANCE"})
     max_model_turns: int = field(default=20, metadata={"env": "TUG_MAX_MODEL_TURNS", "minimum": 2})
     max_python_sessions: int = field(
         default=5, metadata={"env": "TUG_MAX_PYTHON_SESSIONS", "minimum": 1}
@@ -40,15 +44,34 @@ class LiveSettings:
 
 def live_settings_from_env(environ: Mapping[str, str] = os.environ) -> LiveSettings:
     """The defaults, with the value of each field's env variable that is set."""
-    variables = {
+    types = get_type_hints(LiveSettings)
+    values: dict[str, Any] = {
+        name: types[name](environ[variable])
+        for name, variable in _env_variables().items()
+        if variable in environ
+    }
+    return LiveSettings(**values)
+
+
+def live_settings_environment(settings: LiveSettings) -> dict[str, str]:
+    """The settings as the env variables that give their defaults, which live_settings_from_env
+    reads back as the same settings."""
+    return {
+        variable: _env_text(getattr(settings, name)) for name, variable in _env_variables().items()
+    }
+
+
+def _env_text(value: object) -> str:
+    return str(value.value if isinstance(value, Enum) else value)
+
+
+def _env_variables() -> dict[str, str]:
+    """Each field that an env variable can set, and the variable."""
+    return {
         setting.name: setting.metadata["env"]
         for setting in fields(LiveSettings)
         if "env" in setting.metadata
     }
-    values: dict[str, Any] = {
-        name: int(environ[variable]) for name, variable in variables.items() if variable in environ
-    }
-    return LiveSettings(**values)
 
 
 def parse_live_settings(document: str, defaults: LiveSettings) -> LiveSettings:
@@ -67,8 +90,7 @@ def parse_live_settings(document: str, defaults: LiveSettings) -> LiveSettings:
         name = names.get(key)
         if name is None:
             raise ValueError(f"has an unknown key {key}")
-        _check(key, value, types[name])
-        changes[name] = value
+        changes[name] = _check(key, value, types[name])
     return replace(defaults, **changes)
 
 
@@ -127,12 +149,20 @@ class LiveSettingsParameter:
             return self._settings
 
 
-def _check(key: str, value: Any, field_type: Any) -> None:
-    if field_type is not int:
-        raise NotImplementedError(f"Live settings can not check {field_type} values yet")
-    # JSON's true and false would pass as Python's 1 and 0.
-    if type(value) is not int:
-        raise TypeError(f"{key} must be a whole number")
+def _check(key: str, value: Any, field_type: Any) -> Any:
+    """The parameter's value as its field's type. Raises TypeError or ValueError for a value
+    that the field does not allow."""
+    if field_type is int:
+        # JSON's true and false would pass as Python's 1 and 0.
+        if type(value) is not int:
+            raise TypeError(f"{key} must be a whole number")
+        return value
+    if isinstance(field_type, type) and issubclass(field_type, Enum):
+        allowed = [member.value for member in field_type]
+        if type(value) is not str or value not in allowed:
+            raise ValueError(f"{key} must be one of {', '.join(allowed)}")
+        return field_type(value)
+    raise NotImplementedError(f"Live settings can not check {field_type} values yet")
 
 
 def _camel_case(name: str) -> str:

@@ -16,6 +16,7 @@ It runs Tug on your computer, with the models in [settings.json](../../protocol/
 - `--questions`: only these questions, by their ids in `questions.py`.
 - `--repeat`: asks each question this many times, because the answers vary. It is for comparing models or settings.
 - `--answers-only`: prints the known answers, without asking a model.
+- `--guidance`: `guided` or `exploratory`, whatever the live settings say, for comparing the two modes. The other live settings stay as they are.
 
 Should the model be throttling due to its reasons, evaluation has a retry with backoff and jitter. Bedrock has throttled Ergo for about an hour after some 110 calls, so keep an Ergo run to about 60 answers.
 
