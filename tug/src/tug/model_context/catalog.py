@@ -28,6 +28,8 @@ class Column:
     glue_type: str
     property: str
     description: str
+    # The schema's enum: the only values the column holds. Empty when any value can appear.
+    allowed_values: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -205,16 +207,21 @@ def _table(dataset_id: str, dataset: Mapping[str, Any], schema_of: Callable[[str
             raise CatalogError(f"{where} maps {property_name}, which {schema_name} does not define")
         if not IDENTIFIER.fullmatch(name):
             raise CatalogError(f"{where} column {name} is not a plain lowercase identifier")
+        schema_property = _object(properties[property_name], f"{schema_name} {property_name}")
         columns.append(
             Column(
                 name=name,
                 glue_type=_text(spec.get("glueType"), f"{where} {name} glueType"),
                 property=property_name,
                 description=_text(
-                    _object(properties[property_name], f"{schema_name} {property_name}").get(
-                        "description"
-                    ),
+                    schema_property.get("description"),
                     f"{schema_name} {property_name} description",
+                ),
+                allowed_values=tuple(
+                    _text(value, f"{schema_name} {property_name} enum value")
+                    for value in _list(
+                        schema_property.get("enum", []), f"{schema_name} {property_name} enum"
+                    )
                 ),
             )
         )

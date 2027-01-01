@@ -11,7 +11,7 @@ from tug.aws.bedrock import tool_config, tool_result
 from tug.model_context.catalog import Catalog, load_catalog
 from tug.model_context.context import equity_research_context
 from tug.model_context.partitions import PartitionPeriod, Partitions
-from tug.model_context.recipes import INDEX, RECIPES, example_queries
+from tug.model_context.recipes import ECONOMIC, INDEX, RECIPES, example_queries
 from tug.model_context.schemas import QUERY_ATHENA_OUTPUT, RUN_PYTHON_OUTPUT
 from tug.model_context.sql.guard import read_only_sql
 from tug.model_context.tools import (
@@ -239,6 +239,20 @@ class ModelContextTests(unittest.TestCase):
                     dialect="trino",
                     validate_qualify_columns=True,
                 )
+
+    def test_the_economic_example_pivots_every_series_the_schema_lists(self) -> None:
+        catalog = load_catalog()
+        series_ids = next(
+            column.allowed_values
+            for column in catalog.dataset(ECONOMIC).columns
+            if column.name == "series_id"
+        )
+        sql = next(sql for _, sql in example_queries(catalog, TODAY) if "series_id" in sql)
+        self.assertGreaterEqual(len(series_ids), 7)
+        for series_id in series_ids:
+            with self.subTest(series_id):
+                self.assertIn(f"WHEN series_id = '{series_id}' THEN value END", sql)
+                self.assertIn(f"s.{series_id.lower()}", sql)
 
     def test_example_queries_are_left_out_without_their_tables(self) -> None:
         catalog = load_catalog()
