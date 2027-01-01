@@ -6,7 +6,8 @@ from datetime import date, datetime, timezone
 from typing import Any
 
 from . import instructions
-from .catalog import Catalog, Derivation, Measure, Table
+from .catalog import NAME_IN_TEXT, Catalog, Derivation, Measure, Table
+from .guidance import Guidance
 from .partitions import Partitions
 from .recipes import example_queries
 from .tools import RUN_PYTHON_TOOL
@@ -24,15 +25,18 @@ def equity_research_context(
     max_query_attempts: int,
     max_python_sessions: int | None = None,
     today: date | None = None,
+    guidance: Guidance = Guidance.GUIDED,
 ) -> str:
     today = today or datetime.now(timezone.utc).date()
-    sections = [instructions.TOOL_SELECTION]
+    sections = [f"{instructions.TOOL_SELECTION} {instructions.INDICATOR_CHOICE[guidance]}"]
     if any(tool["name"] == RUN_PYTHON_TOOL for tool in tools):
         sections.append(instructions.python_analysis(max_python_sessions))
     sections.append("# Tables")
     sections.extend(describe_tables(catalog, published))
-    if measures := describe_measures(catalog):
+    if measures := describe_measures(catalog, guidance):
         sections.append(measures)
+    if guidance is Guidance.GUIDED and (indicators := describe_market_indicators(catalog)):
+        sections.append(indicators)
     sections.append(f"# Writing SQL\n\nToday's UTC date is {today.isoformat()}.")
     date_columns = sorted({table.partition_date_column for table in catalog.tables})
     sections.append(
@@ -44,7 +48,8 @@ def equity_research_context(
         )
     )
     examples = [
-        f"{question}:\n```sql\n{sql}\n```" for question, sql in example_queries(catalog, today)
+        f"{question}:\n```sql\n{sql}\n```"
+        for question, sql in example_queries(catalog, today, guidance)
     ]
     if examples:
         sections.extend([f"# Example queries\n\n{instructions.EXAMPLES}", *examples])
@@ -52,22 +57,18 @@ def equity_research_context(
     return "\n\n".join(sections)
 
 
-def describe_measures(catalog: Catalog) -> str | None:
-    """The calculated measures that the catalog's columns can calculate, or None without any."""
+def describe_measures(catalog: Catalog, guidance: Guidance = Guidance.GUIDED) -> str | None:
+    """The calculated measures that the catalog's columns can calculate, only the building blocks
+    among them in exploratory mode, or None without any."""
     if catalog.calculated_measures is None:
         return None
-    available = {column.name for table in catalog.tables for column in table.columns}
-    calculable: list[Measure] = []
-    remaining = list(catalog.calculated_measures.measures)
-    while found := [measure for measure in remaining if measure.parts <= available]:
-        calculable.extend(found)
-        available |= {measure.name for measure in found}
-        remaining = [measure for measure in remaining if measure not in found]
+    calculable = _calculable_measures(catalog)
+    if guidance is Guidance.EXPLORATORY:
+        calculable = [measure for measure in calculable if measure.building_block]
     if not calculable:
         return None
-    order = [measure.name for measure in catalog.calculated_measures.measures]
     lines = []
-    for measure in sorted(calculable, key=lambda measure: order.index(measure.name)):
+    for measure in calculable:
         line = f"- {measure.name}"
         if measure.also_called:
             line += f" ({', '.join(measure.also_called)})"
@@ -77,6 +78,46 @@ def describe_measures(catalog: Catalog) -> str | None:
         lines.append(line)
     return "\n\n".join(
         ["# Calculated measures", catalog.calculated_measures.description, "\n".join(lines)]
+    )
+
+
+def _calculable_measures(catalog: Catalog) -> list[Measure]:
+    """The measures that the catalog's columns can calculate, in the protocol's order."""
+    if catalog.calculated_measures is None:
+        return []
+    available = {column.name for table in catalog.tables for column in table.columns}
+    calculable: list[Measure] = []
+    remaining = list(catalog.calculated_measures.measures)
+    while found := [measure for measure in remaining if measure.parts <= available]:
+        calculable.extend(found)
+        available |= {measure.name for measure in found}
+        remaining = [measure for measure in remaining if measure not in found]
+    return [measure for measure in catalog.calculated_measures.measures if measure in calculable]
+
+
+def describe_market_indicators(catalog: Catalog) -> str | None:
+    """The notes on market indicators whose tables, columns and measures are all in the catalog,
+    or None without any."""
+    if catalog.market_indicators is None:
+        return None
+    available = {table.name for table in catalog.tables}
+    available |= {column.name for table in catalog.tables for column in table.columns}
+    available |= {measure.name for measure in _calculable_measures(catalog)}
+    notes = []
+    for indicator in catalog.market_indicators.indicators:
+        if not set(NAME_IN_TEXT.findall(indicator.text)) <= available:
+            continue
+        name = indicator.name
+        if indicator.also_called:
+            name += f" ({', '.join(indicator.also_called)})"
+        notes.append(
+            f"- {name}\n  Calculation: {indicator.calculation}\n  Reading: {indicator.reading}"
+            f"\n  Limits: {indicator.limits}"
+        )
+    if not notes:
+        return None
+    return "\n\n".join(
+        ["# Market indicators", catalog.market_indicators.description, "\n".join(notes)]
     )
 
 

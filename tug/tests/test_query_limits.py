@@ -508,6 +508,7 @@ class QueryLimitsTests(unittest.TestCase):
             updates,
             [
                 "Checking the prompt",
+                "Answering in guided mode",
                 "Asking fixture, turn 1 (max 4)",
                 "The model is busy. Trying again in 2 s",
                 "The model replied after 0 s",

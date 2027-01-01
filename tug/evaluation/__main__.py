@@ -14,6 +14,7 @@ import boto3
 
 from tug.app import create_app
 from tug.model_context.catalog import load_catalog
+from tug.model_context.guidance import Guidance
 from tug.models import bedrock_models
 
 from .deployed import (
@@ -21,6 +22,7 @@ from .deployed import (
     Summaries,
     ask_again_while_busy,
     ask_tug,
+    pin_guidance,
     use_deployed_settings,
 )
 from .grading import problems
@@ -37,6 +39,11 @@ def main() -> None:
     parser.add_argument("--questions", nargs="+", choices=[q.id for q in QUESTIONS], metavar="ID")
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--answers-only", action="store_true", help="print the known answers")
+    parser.add_argument(
+        "--guidance",
+        choices=[guidance.value for guidance in Guidance],
+        help="answer in this mode, whatever the live settings say",
+    )
     options = parser.parse_args()
     questions = [q for q in QUESTIONS if not options.questions or q.id in options.questions]
 
@@ -49,6 +56,8 @@ def main() -> None:
         return
 
     use_deployed_settings()
+    if options.guidance:
+        pin_guidance(Guidance(options.guidance))
     if "TUG_ATHENA_WORKGROUP" not in os.environ:
         parser.error("Tug is not deployed, so set TUG_ATHENA_WORKGROUP, such as athenaWorkGroup")
     if "TUG_CODE_INTERPRETER_ID" not in os.environ:

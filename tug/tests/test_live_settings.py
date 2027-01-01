@@ -8,8 +8,11 @@ from tug.aws.live_settings import (
     LIVE_SETTINGS_MAX_AGE_SECONDS,
     LiveSettings,
     LiveSettingsParameter,
+    live_settings_environment,
     live_settings_from_env,
 )
+from tug.model_context.guidance import Guidance
+from tug.model_context.instructions import INDICATOR_CHOICE
 
 NAME = "/stream-lines/tug/live-settings"
 EIGHT_ATTEMPTS = '{"maxQueryAttempts": 8}'
@@ -70,6 +73,9 @@ class LiveSettingsTests(unittest.TestCase):
             '{"maxQueryAttempts": "4"}': "maxQueryAttempts must be a whole number",
             '{"maxQueryAttempts": true}': "maxQueryAttempts must be a whole number",
             '{"maxModelTurns": 1}': "maxModelTurns must be at least 2",
+            '{"guidance": "wild"}': "guidance must be one of guided, exploratory",
+            '{"guidance": 1}': "guidance must be one of guided, exploratory",
+            '{"guidance": "GUIDED"}': "guidance must be one of guided, exploratory",
         }
         for document, problem in documents.items():
             with self.subTest(document=document):
@@ -88,6 +94,38 @@ class LiveSettingsTests(unittest.TestCase):
         self.assertEqual(from_env, LiveSettings(max_model_turns=8, max_query_attempts=5))
         self.assertEqual(live_settings_from_env({}), LiveSettings())
         self.assertEqual(parameter.current(), LiveSettings(max_model_turns=8, max_query_attempts=4))
+
+    def test_guidance_is_guided_unless_its_env_variable_or_the_parameter_says_otherwise(
+        self,
+    ) -> None:
+        from_env = live_settings_from_env({"TUG_GUIDANCE": "exploratory"})
+        parameter = LiveSettingsParameter(ssm('{"guidance": "guided"}'), NAME, defaults=from_env)
+
+        self.assertIs(LiveSettings().guidance, Guidance.GUIDED)
+        self.assertIs(from_env.guidance, Guidance.EXPLORATORY)
+        self.assertIs(parameter.current().guidance, Guidance.GUIDED)
+        with self.assertRaises(ValueError):
+            live_settings_from_env({"TUG_GUIDANCE": "wild"})
+
+    def test_settings_as_env_variables_read_back_as_the_same_settings(self) -> None:
+        settings = LiveSettings(
+            guidance=Guidance.EXPLORATORY,
+            max_model_turns=7,
+            max_python_sessions=3,
+            max_query_attempts=4,
+        )
+        environment = live_settings_environment(settings)
+
+        self.assertEqual(
+            environment,
+            {
+                "TUG_GUIDANCE": "exploratory",
+                "TUG_MAX_MODEL_TURNS": "7",
+                "TUG_MAX_PYTHON_SESSIONS": "3",
+                "TUG_MAX_QUERY_ATTEMPTS": "4",
+            },
+        )
+        self.assertEqual(live_settings_from_env(environment), settings)
 
     def test_keep_the_last_good_settings_when_the_parameter_can_not_be_read(self) -> None:
         failures = {
@@ -112,3 +150,19 @@ class LiveSettingsTests(unittest.TestCase):
         self.assertIn(
             "up to 3 SQL attempts", model.converse.call_args_list[0].kwargs["system"][0]["text"]
         )
+
+    def test_an_answer_follows_the_guidance_of_its_settings(self) -> None:
+        for guidance in Guidance:
+            with self.subTest(guidance.value):
+                workflow, model, _ = answering_workflow(memory=None)
+                workflow.live_settings = LiveSettingsParameter(
+                    defaults=LiveSettings(guidance=guidance)
+                )
+
+                outcome, invocation, updates = ask(workflow, None)
+
+                system = model.converse.call_args_list[0].kwargs["system"][0]["text"]
+                self.assertEqual(outcome, "answered")
+                self.assertIn(INDICATOR_CHOICE[guidance], system)
+                self.assertIn(f"Answering in {guidance.value} mode", updates)
+                self.assertEqual(invocation.summary(200)["guidance"], guidance.value)

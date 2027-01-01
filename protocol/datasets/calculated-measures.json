@@ -1,4 +1,5 @@
 {
+  "$comment": "A measure with buildingBlock true is a quantity that indicators are built from, not an indicator. In exploratory mode Tug names only these, so that the model chooses the indicators itself. A building block uses only columns and other building blocks.",
   "description": "No column holds these measures. Calculate them from the columns, in SQL, as each formula says: a formula names columns and other measures. Join statements to each other on ticker, fiscal_period_type and fiscal_date_ending, and to prices on company, because a statement covers the whole company. When a measure puts a statement together with a price, use the closing price of the last regular session on or before the statement's fiscal_date_ending, or the latest close with the latest statement. For an amount over a year, such as net income, revenue or dividends, use an annual row or add up the last four quarters, never both. For a ratio over many companies, such as the whole market, first add up each part over the companies, then divide. Never average the companies' ratios.",
   "measures": {
     "aggregate_earnings_yield": {
@@ -23,6 +24,7 @@
         "shareholder equity",
         "net asset value"
       ],
+      "buildingBlock": true,
       "description": "What the balance sheet says the company is worth to its shareholders.",
       "formula": "total_shareholder_equity"
     },
@@ -53,12 +55,14 @@
       "alsoCalled": [
         "EPS"
       ],
+      "buildingBlock": true,
       "formula": "net_income / common_stock_shares_outstanding"
     },
     "enterprise_value": {
       "alsoCalled": [
         "EV"
       ],
+      "buildingBlock": true,
       "formula": "market_value + short_long_term_debt_total - cash_and_short_term_investments"
     },
     "equity_risk_premium": {
@@ -80,6 +84,7 @@
       "alsoCalled": [
         "FCF"
       ],
+      "buildingBlock": true,
       "formula": "operating_cashflow - capital_expenditures"
     },
     "gross_margin": {
@@ -93,6 +98,7 @@
         "market capitalization",
         "market cap"
       ],
+      "buildingBlock": true,
       "formula": "closing_price * common_stock_shares_outstanding"
     },
     "net_margin": {

@@ -44,6 +44,36 @@ class CalculatedMeasuresTests(unittest.TestCase):
             with self.subTest(formula=formula), self.assertRaisesRegex(CatalogError, problem):
                 measures_from_protocol(content, catalog)
 
+    def test_building_blocks_are_the_quantities_that_indicators_are_built_from(self) -> None:
+        catalog = load_catalog()
+        assert catalog.calculated_measures is not None
+        self.assertEqual(
+            {m.name for m in catalog.calculated_measures.measures if m.building_block},
+            {
+                "book_value",
+                "earnings_per_share",
+                "enterprise_value",
+                "free_cash_flow",
+                "market_value",
+            },
+        )
+
+    def test_refuses_a_building_block_flag_that_is_not_true_or_false(self) -> None:
+        content = protocol_measures()
+        content["measures"]["market_value"]["buildingBlock"] = "yes"
+        with self.assertRaisesRegex(
+            CatalogError, "market_value buildingBlock must be true or false"
+        ):
+            measures_from_protocol(content, load_catalog())
+
+    def test_refuses_a_building_block_that_uses_an_indicator(self) -> None:
+        content = protocol_measures()
+        content["measures"]["enterprise_value"]["formula"] = "market_value * price_to_book"
+        with self.assertRaisesRegex(
+            CatalogError, "building block enterprise_value uses price_to_book, which are not"
+        ):
+            measures_from_protocol(content, load_catalog())
+
     def test_refuses_a_measure_without_a_formula(self) -> None:
         content = protocol_measures()
         del content["measures"]["price_to_earnings"]["formula"]

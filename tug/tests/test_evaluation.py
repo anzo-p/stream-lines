@@ -1,8 +1,10 @@
 import json
 import logging
+import os
 import unittest
 from contextlib import redirect_stdout
 from io import StringIO
+from unittest.mock import Mock, patch
 
 from fixtures import protocol_file
 
@@ -12,11 +14,14 @@ from evaluation.deployed import (
     Summaries,
     TugReply,
     ask_again_while_busy,
+    pin_guidance,
     read_reply,
 )
 from evaluation.grading import numbers, problems
+from tug.aws.live_settings import LiveSettings, live_settings_from_env
 from tug.http.api import server_sent
 from tug.invocation import INVOCATION_COMPLETED, MODEL_CALL_COMPLETED
+from tug.model_context.guidance import Guidance
 
 EXAMPLES = protocol_file("reply-stream.v1.schema.json")["examples"]
 
@@ -86,6 +91,38 @@ class SummariesTests(unittest.TestCase):
             [call["call"] for call in summaries.by_request["first"]["model_calls"]], [1, 2]
         )
         self.assertNotIn("second", summaries.by_request)
+
+
+class PinnedGuidanceTests(unittest.TestCase):
+    def test_pins_the_guidance_and_keeps_the_other_live_settings(self) -> None:
+        name = "/stream-lines/tug/live-settings"
+        client = Mock()
+        client.get_parameter.return_value = {
+            "Parameter": {"Value": '{"guidance": "guided", "maxPythonSessions": 7}'}
+        }
+        environment = {"TUG_LIVE_SETTINGS_PARAMETER": name}
+        with (
+            patch.dict(os.environ, environment, clear=True),
+            patch("evaluation.deployed.boto3.client", return_value=client),
+        ):
+            pin_guidance(Guidance.EXPLORATORY)
+
+            self.assertNotIn("TUG_LIVE_SETTINGS_PARAMETER", os.environ)
+            self.assertEqual(
+                live_settings_from_env(),
+                LiveSettings(guidance=Guidance.EXPLORATORY, max_python_sessions=7),
+            )
+        client.get_parameter.assert_called_once_with(Name=name)
+
+    def test_pins_the_guidance_over_the_defaults_without_a_parameter(self) -> None:
+        with (
+            patch.dict(os.environ, {}, clear=True),
+            patch("evaluation.deployed.boto3.client") as client,
+        ):
+            pin_guidance(Guidance.EXPLORATORY)
+
+            self.assertEqual(live_settings_from_env(), LiveSettings(guidance=Guidance.EXPLORATORY))
+        client.assert_not_called()
 
 
 class GradingTests(unittest.TestCase):

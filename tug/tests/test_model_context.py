@@ -10,8 +10,10 @@ from sqlglot.optimizer.qualify import qualify
 from tug.aws.bedrock import tool_config, tool_result
 from tug.model_context.catalog import Catalog, load_catalog
 from tug.model_context.context import equity_research_context
+from tug.model_context.guidance import Guidance
+from tug.model_context.instructions import INDICATOR_CHOICE
 from tug.model_context.partitions import PartitionPeriod, Partitions
-from tug.model_context.recipes import INDEX, RECIPES, example_queries
+from tug.model_context.recipes import ECONOMIC, INDEX, RECIPES, example_queries
 from tug.model_context.schemas import QUERY_ATHENA_OUTPUT, RUN_PYTHON_OUTPUT
 from tug.model_context.sql.guard import read_only_sql
 from tug.model_context.tools import (
@@ -74,7 +76,7 @@ class ModelContextTests(unittest.TestCase):
         for tool in tool_config(tools)["tools"]:
             self.assertNotIn("outputSchema", tool["toolSpec"])
 
-    def context(self, catalog: Catalog) -> str:
+    def context(self, catalog: Catalog, guidance: Guidance = Guidance.GUIDED) -> str:
         published = {
             table.name: Partitions(table.partition_period, date(2016, 1, 1), date(2026, 1, 1))
             for table in catalog.tables
@@ -87,6 +89,7 @@ class ModelContextTests(unittest.TestCase):
             max_chars=6_000,
             max_query_attempts=8,
             today=TODAY,
+            guidance=guidance,
         )
 
     def test_system_context_describes_every_table_from_the_protocol(self) -> None:
@@ -239,6 +242,71 @@ class ModelContextTests(unittest.TestCase):
                     dialect="trino",
                     validate_qualify_columns=True,
                 )
+
+    def test_the_economic_example_pivots_every_series_the_schema_lists(self) -> None:
+        catalog = load_catalog()
+        series_ids = next(
+            column.allowed_values
+            for column in catalog.dataset(ECONOMIC).columns
+            if column.name == "series_id"
+        )
+        sql = next(sql for _, sql in example_queries(catalog, TODAY) if "series_id" in sql)
+        self.assertGreaterEqual(len(series_ids), 7)
+        for series_id in series_ids:
+            with self.subTest(series_id):
+                self.assertIn(f"WHEN series_id = '{series_id}' THEN value END", sql)
+                self.assertIn(f"s.{series_id.lower()}", sql)
+
+    def test_guided_answers_see_the_measures_notes_and_indicator_examples(self) -> None:
+        context = self.context(load_catalog(), Guidance.GUIDED)
+        self.assertIn(INDICATOR_CHOICE[Guidance.GUIDED], context)
+        self.assertNotIn(INDICATOR_CHOICE[Guidance.EXPLORATORY], context)
+        self.assertIn("\n- price_to_book (P/B, market to book) = ", context)
+        notes = context.split("# Market indicators\n")[1].split("\n# ")[0]
+        for name in ("breadth", "realized_volatility", "vix_term_structure"):
+            self.assertIn(f"\n- {name}", notes)
+        self.assertIn("\n  Calculation: VIXCLS divided by VXVCLS", notes)
+        self.assertEqual(context.count("```sql"), len(RECIPES))
+
+    def test_exploratory_answers_choose_the_indicators_themselves(self) -> None:
+        catalog = load_catalog()
+        context = self.context(catalog, Guidance.EXPLORATORY)
+        self.assertIn(INDICATOR_CHOICE[Guidance.EXPLORATORY], context)
+        self.assertNotIn(INDICATOR_CHOICE[Guidance.GUIDED], context)
+        self.assertNotIn("# Market indicators", context)
+        measures = context.split("# Calculated measures\n")[1].split("\n# ")[0]
+        assert catalog.calculated_measures is not None
+        self.assertIn(catalog.calculated_measures.description, measures)
+        self.assertEqual(
+            re.findall(r"^- (\w+)", measures, re.MULTILINE),
+            [m.name for m in catalog.calculated_measures.measures if m.building_block],
+        )
+        guided_only = [recipe.question for recipe in RECIPES if recipe.guided_only]
+        self.assertEqual(len(guided_only), 2)
+        for question in guided_only:
+            self.assertNotIn(question, context)
+        self.assertEqual(context.count("```sql"), len(RECIPES) - len(guided_only))
+
+    def test_both_modes_share_everything_but_the_indicators(self) -> None:
+        catalog = load_catalog()
+        guided, exploratory = (self.context(catalog, guidance) for guidance in Guidance)
+
+        def between(text: str, start: str, end: str) -> str:
+            return text.split(start)[1].split(end)[0]
+
+        for start, end in (
+            ("# Tables\n", "# Calculated measures"),
+            ("# Writing SQL\n", "# Example queries"),
+            ("# Answering\n", "\n# "),
+        ):
+            with self.subTest(start):
+                self.assertEqual(between(guided, start, end), between(exploratory, start, end))
+        self.assertEqual(
+            guided.split("\n\n")[0].replace(INDICATOR_CHOICE[Guidance.GUIDED], ""),
+            exploratory.split("\n\n")[0].replace(INDICATOR_CHOICE[Guidance.EXPLORATORY], ""),
+        )
+        for example in exploratory.split("# Example queries\n")[1].split("\n\n"):
+            self.assertIn(example, guided)
 
     def test_example_queries_are_left_out_without_their_tables(self) -> None:
         catalog = load_catalog()

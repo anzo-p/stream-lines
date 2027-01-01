@@ -104,6 +104,33 @@ class CatalogTests(unittest.TestCase):
         with self.assertRaisesRegex(CatalogError, message):
             catalog_from_protocol(registry, schemas.__getitem__)
 
+    def test_reads_the_values_a_column_allows_from_the_schema(self) -> None:
+        catalog = load_catalog()
+        series_id = next(
+            column for column in catalog.dataset(ECONOMIC).columns if column.name == "series_id"
+        )
+        self.assertIn("VIXCLS", series_id.allowed_values)
+        self.assertIn("VXVCLS", series_id.allowed_values)
+        fiscal_period_type = next(
+            column
+            for column in catalog.dataset(INCOME).columns
+            if column.name == "fiscal_period_type"
+        )
+        self.assertEqual(fiscal_period_type.allowed_values, ("annual", "quarterly"))
+        ticker = next(
+            column for column in catalog.dataset(PRICES).columns if column.name == "ticker"
+        )
+        self.assertEqual(ticker.allowed_values, ())
+
+    def test_rejects_allowed_values_that_are_not_a_list_of_text(self) -> None:
+        for enum in ("VIXCLS", ["VIXCLS", 7], ["VIXCLS", " "]):
+
+            def change(_: dict[str, Any], schemas: dict[str, Any], enum: object = enum) -> None:
+                schemas["economic-series.v1.schema.json"]["properties"]["seriesId"]["enum"] = enum
+
+            with self.subTest(enum=enum):
+                self.rejects(change, "seriesId enum")
+
     def test_rejects_an_unsupported_partition_period(self) -> None:
         def change(registry: dict[str, Any], _: dict[str, Any]) -> None:
             registry["datasets"][PRICES]["athena"]["partitionPeriod"] = "P1W"

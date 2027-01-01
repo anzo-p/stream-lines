@@ -1,0 +1,56 @@
+{
+  "$comment": "Tug adds these notes to its instructions only in guided mode, after the calculated measures. Each says how to calculate the indicator from the tables, what professionals read from it, and its limits. Tug refuses to start unless every table, column and measure that a note names exists, and every series it lists is one that a column holds and that the note names.",
+  "description": "Indicators that professionals read from data like these tables, and how to calculate them from these tables. Prefer them when they fit the question.",
+  "indicators": {
+    "breadth": {
+      "alsoCalled": [
+        "market breadth",
+        "advance-decline"
+      ],
+      "calculation": "The return of index_daily_change_regular_hours_equal_weight minus that of index_daily_change_regular_hours_cap_weight over the same dates. Per session, the share of members in securities_daily_change_regular_hours whose price_change_close is above their prev_price_change_close, among those with weight_in_equal_index above 0.",
+      "limits": "The members are about 200 of today's largest companies, not the whole market, and survivorship flatters their past, as securities_daily_change_regular_hours says. The evidence that narrow rises end sooner is mixed.",
+      "reading": "A rise led by a few large companies, with the equal-weight index lagging and fewer members rising, is called narrow. Many professionals trust a broad rise, with most members taking part, more than a narrow one, and read a broad fall as more telling than a fall of a few large companies."
+    },
+    "dispersion_and_correlation": {
+      "alsoCalled": [
+        "cross-sectional dispersion",
+        "average correlation"
+      ],
+      "calculation": "Dispersion: per session, the standard deviation across members of their daily return, price_change_close / prev_price_change_close - 1, in securities_daily_change_regular_hours. Average correlation: over 21 or more sessions, the variance of the daily returns of index_daily_change_regular_hours_cap_weight, divided by the square of the members' average standard deviation of daily returns, weighted by their average weight_in_cap_index. The mean of the members' pairwise correlations, computed in Python, gives it more exactly.",
+      "limits": "Daily returns over a few weeks give noisy estimates, and the variance ratio assumes one correlation for all pairs.",
+      "reading": "When members move together, one market-wide force drives them, as in sell-offs, and diversification helps less: rising correlation has tended to come with rising stress. High dispersion with low correlation means that company news dominates, which is common in calm markets."
+    },
+    "equity_risk_premium": {
+      "calculation": "The equity_risk_premium measure, aggregate_earnings_yield minus the DGS10 yield, on each date, set against its own values since 2016.",
+      "limits": "Trailing earnings leave out expected growth. The premium says more about returns over years than over the next weeks or months. On each date, count the companies with statements, because missing ones shift the sums.",
+      "reading": "A low or falling premium means that stocks pay little more than safe bonds, so they are expensive against them and leave less room for disappointment. A high premium is a cushion. Professionals compare it with its own history rather than with a fixed level.",
+      "series": [
+        "DGS10"
+      ]
+    },
+    "realized_volatility": {
+      "alsoCalled": [
+        "historical volatility"
+      ],
+      "calculation": "For one security, take the log return of each regular-hours 30-minute closing_price in securities_semi_hourly_prices, where regular_trading_hours is true, over the window before it, with a session's first window measured from the previous session's last one, so that the overnight move counts. The sum of a session's squared returns is its realized variance. The square root of the average over 21 sessions, times the square root of 252 and times 100, is the annualized volatility in percent, comparable with VIXCLS. For the market, the index tables have only daily rows: use the log returns of price_change_close in index_daily_change_regular_hours_cap_weight over 21 or 63 sessions, annualized the same way.",
+      "limits": "Sampling every 30 minutes gives a noisier estimate than single trades would, so compare averages over several sessions rather than single days. The index's own moves within the day are not in the tables.",
+      "reading": "The VIX is usually above realized volatility, because option buyers pay for protection. Realized volatility at or above the VIX means that the market moves more than option prices expected. Volatility clusters: calm and turbulent stretches each tend to last, so recent realized volatility is a fair guide to the next weeks.",
+      "series": [
+        "VIXCLS"
+      ]
+    },
+    "vix_term_structure": {
+      "alsoCalled": [
+        "VIX to VIX3M ratio",
+        "volatility term structure"
+      ],
+      "calculation": "VIXCLS divided by VXVCLS on the same market_timestamp, both from economic_series_daily.",
+      "limits": "It prices how much the S&P 500 may move, not in which direction, and only at each day's close.",
+      "reading": "Usually below 1, because calm markets price more uncertainty over three months than over one. Above 1, option prices expect more movement in the next 30 days than over the next three months, which happens in acute stress. Professionals watch the ratio, and how fast it rises, more than either level alone.",
+      "series": [
+        "VIXCLS",
+        "VXVCLS"
+      ]
+    }
+  }
+}

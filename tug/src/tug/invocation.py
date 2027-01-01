@@ -87,6 +87,7 @@ class Invocation:
         self.outcome: str | None = None
         self.model_id: str | None = None
         self.earlier_turns = 0
+        self.guidance: str | None = None
         self.preferences_used = 0
         self.kept_in_memory = False
         self.report_progress: Callable[[str], None] = lambda update: None
@@ -253,6 +254,7 @@ class Invocation:
                 "http_status": status_code,
                 "model_id": self.model_id,
                 "earlier_turns": self.earlier_turns,
+                "guidance": self.guidance,
                 "preferences_used": self.preferences_used,
                 "kept_in_memory": self.kept_in_memory,
                 "elapsed_ms": round(1000 * (now - self.started_at)),

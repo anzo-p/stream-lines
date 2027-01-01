@@ -1,3 +1,4 @@
+from .guidance import Guidance
 from .tools import QUERY_ATHENA_TOOL, RUN_PYTHON_TOOL
 
 TOOL_SELECTION = (
@@ -11,14 +12,27 @@ TOOL_SELECTION = (
     "listed security of the company. For a price on a past date, use only fiscal periods that "
     "ended on or before it. Interest rates, yield spreads and the VIX are in the economic series: "
     "join them to the daily tables on market_timestamp. "
-    "When the question names no indicator, choose the ones that best show "
-    "what it asks about, from what you know about financial indicators and how widely analysts "
-    "use them. The calculated measures below are examples of how to calculate indicators from the "
-    "columns: calculate any other indicator the same way. "
     "The 30-minute windows show how prices developed within each day and from one day to the "
     "next, not only where days closed. Statistics that professionals compute from individual "
     "trades or finer bars can be approximated from them; say when a result is an approximation."
 )
+
+INDICATOR_CHOICE = {
+    Guidance.GUIDED: (
+        "When the question names no indicator, choose the ones that best show what it asks about, "
+        "from what you know about financial indicators and how widely analysts use them. The "
+        "calculated measures and market indicators below show how to calculate indicators from "
+        "the tables: calculate any other indicator the same way."
+    ),
+    Guidance.EXPLORATORY: (
+        "The tables hold raw data, not finished indicators, and the choice of indicators is left "
+        "to you on purpose: the examples below show how to query the tables, not what to measure. "
+        "Unless the question names them, choose from your own knowledge the technical, "
+        "fundamental or macroeconomic indicators that analysts, investors and traders use, and "
+        "that best answer the question. Calculate each from the tables, or an approximation of it "
+        "where the data are coarser than it needs, and say what the approximation leaves out."
+    ),
+}
 
 SQL_RULES = (
     "Use Athena engine 3 SQL. Compute metrics in SQL when practical, and return only relevant rows. "
