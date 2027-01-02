@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { clock } from '#lib/clock.svelte.ts';
 	import type { Message } from '#lib/conversations/message-tree.ts';
+	import { guidanceDetails } from '#lib/guidance.ts';
 	import { dateAndTime, timeAgo, withoutInvisibleCharacters } from '#lib/helpers.ts';
+	import type { Guidance } from '#lib/protocol/guidance.ts';
 	import { renderMarkdown } from '#lib/markdown/markdown.ts';
 	import Icon from './Icon.svelte';
 	import { iconButton } from './icon-button.ts';
@@ -14,6 +16,8 @@
 		onretry?: () => void;
 		onbranch?: (branchIndex: number) => void;
 		shareFromConversationId?: string | null;
+		/** The mode that the answer came in, to show beside it, or null for none. */
+		guidance?: Guidance | null;
 	};
 
 	let {
@@ -22,7 +26,8 @@
 		busy = false,
 		onretry,
 		onbranch,
-		shareFromConversationId = null
+		shareFromConversationId = null,
+		guidance = null
 	}: Props = $props();
 	const steps = $derived(answer.progress.map(withoutInvisibleCharacters));
 	const lastStep = $derived(steps.at(-1));
@@ -158,6 +163,12 @@
 				>
 					<Icon name="share" />
 				</button>
+			{/if}
+			{#if guidance}
+				{const { icon, explained } = $derived(guidanceDetails[guidance])}
+				<span role="img" aria-label={explained} title={explained} class="p-1.5">
+					<Icon name={icon} />
+				</span>
 			{/if}
 			{#if answer.answeredAt !== null}
 				{const answeredAt = $derived(new Date(answer.answeredAt))}

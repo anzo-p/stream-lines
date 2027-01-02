@@ -220,6 +220,52 @@ describe('asking', () => {
 		]);
 	});
 
+	it('asks in the mode chosen for each conversation, and starts the next in the last choice', async () => {
+		const { conversations, sync } = await browser().open();
+		conversations.newMode = 'equity-research';
+		const modesAsked = () => vi.mocked(askEquityResearchAgent).mock.calls.map((call) => call[3]);
+		vi.mocked(askEquityResearchAgent).mockClear();
+
+		expect(conversations.equityResearchGuidance).toBe('guided');
+		await conversations.send('How did Apple do in November?');
+		const first = conversations.active!;
+		conversations.chooseEquityResearchGuidance('exploratory');
+		await conversations.send('And in October?');
+		conversations.open(null);
+		expect(conversations.equityResearchGuidance).toBe('exploratory');
+		await conversations.send('How did Microsoft do?');
+		conversations.open(first.id);
+		conversations.chooseEquityResearchGuidance('guided');
+		conversations.open(null);
+		await sync();
+
+		expect(modesAsked()).toEqual(['guided', 'exploratory', 'exploratory']);
+		expect(conversations.equityResearchGuidance).toBe('guided');
+		expect([...kept.values()].map((saved) => [saved.title, saved.equityResearchGuidance])).toEqual(
+			expect.arrayContaining([
+				['How did Apple do in November?', 'guided'],
+				['How did Microsoft do?', 'exploratory']
+			])
+		);
+	});
+
+	it('keeps with the answer the mode that Tug answered in', async () => {
+		const { conversations, sync } = await browser().open();
+		conversations.newMode = 'equity-research';
+		vi.mocked(askEquityResearchAgent).mockImplementationOnce(async function* () {
+			await Promise.resolve();
+			yield { kind: 'guidance', guidance: 'exploratory' };
+			yield { kind: 'text', text: 'Up 4%' };
+		});
+
+		await conversations.send('How did Apple do in November?');
+		await sync();
+
+		const [, answer] = conversations.active!.messages;
+		expect(answer.guidance).toBe('exploratory');
+		expect(kept.get(conversations.activeId!)?.messages[1].guidance).toBe('exploratory');
+	});
+
 	it('opens only conversations that exist', async () => {
 		const { conversations } = await browser().open();
 		await conversations.send('one');
@@ -259,8 +305,8 @@ function heldAnswer(mode: Conversation['mode'] = 'language-model') {
 	if (mode === 'language-model') {
 		vi.mocked(askLanguageModel).mockImplementationOnce((_turns, to) => answer(to));
 	} else {
-		vi.mocked(askEquityResearchAgent).mockImplementationOnce((_prompt, _turns, _model, to) =>
-			answer(to)
+		vi.mocked(askEquityResearchAgent).mockImplementationOnce(
+			(_prompt, _turns, _model, _guidance, to) => answer(to)
 		);
 	}
 	return {

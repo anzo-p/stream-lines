@@ -1,5 +1,6 @@
 import { failureCodes, streamKeepaliveMs } from '../protocol/settings.ts';
 import type { components } from '../protocol/conversations-api.ts';
+import { isGuidance, type Guidance } from '../protocol/guidance.ts';
 import { readServerEvents, StreamSilent } from './sse.ts';
 
 type Shapes = components['schemas'];
@@ -9,6 +10,7 @@ const keepAliveDeadlineMs = 3 * streamKeepaliveMs;
 export type Turn = Shapes['Turn'];
 export type BrookFailure = Shapes['Failure'];
 export type ReplyUpdate =
+	| { kind: 'guidance'; guidance: Guidance }
 	| { kind: 'progress'; message: string }
 	| { kind: 'text'; text: string }
 	| { kind: 'saved'; conversationVersion: number };
@@ -39,6 +41,11 @@ export async function* reply(
 ): AsyncGenerator<ReplyUpdate> {
 	for await (const { event, data } of post(path, body, token, signal)) {
 		switch (event) {
+			case 'guidance': {
+				const guidance = text(parse(data), 'guidance');
+				if (isGuidance(guidance)) yield { kind: 'guidance', guidance };
+				break;
+			}
 			case 'progress':
 				yield { kind: 'progress', message: text(parse(data), 'message') };
 				break;

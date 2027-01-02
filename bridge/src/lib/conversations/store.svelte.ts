@@ -1,6 +1,7 @@
 import { untrack } from 'svelte';
 import type { SentConversation } from '../brook/conversations.ts';
 import { withId } from '../helpers.ts';
+import { firstGuidance } from '../protocol/guidance.ts';
 import { equityResearchModels } from '../protocol/settings.ts';
 import { session, signOut as endSession } from '../session/session.svelte.ts';
 import { Answers } from './answers.svelte.ts';
@@ -42,6 +43,7 @@ class Conversations {
 	activeId = $state<string | null>(null);
 	newMode = $state<Mode>('equity-research');
 	newEquityResearchModel = $state<string | undefined>(undefined);
+	newEquityResearchGuidance = $state<Guidance>(firstGuidance);
 	#deletedHere = new Set<string>();
 	#sync = new ConversationSync({
 		all: () => this.all,
@@ -124,6 +126,21 @@ class Conversations {
 			this.#changed(this.active);
 		} else {
 			this.newEquityResearchModel = equityResearchModel;
+		}
+	}
+
+	get equityResearchGuidance(): Guidance {
+		return this.active
+			? (this.active.equityResearchGuidance ?? firstGuidance)
+			: this.newEquityResearchGuidance;
+	}
+
+	/** Chooses for the open conversation, and for the conversations that the user starts next. */
+	chooseEquityResearchGuidance(equityResearchGuidance: Guidance) {
+		this.newEquityResearchGuidance = equityResearchGuidance;
+		if (this.active) {
+			this.active.equityResearchGuidance = equityResearchGuidance;
+			this.#changed(this.active);
 		}
 	}
 
@@ -276,6 +293,7 @@ class Conversations {
 				title: titleOf(prompt),
 				mode: this.newMode,
 				equityResearchModel: this.newEquityResearchModel,
+				equityResearchGuidance: this.newEquityResearchGuidance,
 				listPosition: topPosition(this.all),
 				messages: [],
 				shownMessageId: ''

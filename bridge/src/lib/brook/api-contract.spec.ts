@@ -8,6 +8,7 @@ import {
 	expectCallAsDescribed,
 	expectToFit
 } from '../testing/api-contract.ts';
+import type { Guidance } from '../protocol/guidance.ts';
 import { BrookError, type Turn } from './client.ts';
 import {
 	deleteConversation,
@@ -89,6 +90,7 @@ describe('Brook API', () => {
 				followUp.prompt,
 				followUp.turns as Turn[],
 				'nova',
+				followUp.guidance as Guidance,
 				answerIds,
 				'token',
 				signal

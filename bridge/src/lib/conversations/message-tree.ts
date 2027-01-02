@@ -3,7 +3,7 @@ import { failureCodes } from '../protocol/settings.ts';
 
 type Shapes = components['schemas'];
 
-export type Guidance = NonNullable<Shapes['Message']['guidance']>;
+export type { Guidance } from '../protocol/guidance.ts';
 
 export type Message = Pick<Shapes['Message'], 'id' | 'parentId' | 'role' | 'text' | 'guidance'> & {
 	progress: string[];
