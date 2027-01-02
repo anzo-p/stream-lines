@@ -23,6 +23,10 @@ Deploying StreamLines-Experience uploads `build/`: see [Infra](../infra/readme.m
 
 The starters on the first page come from [protocol/conversations/starters.json](../protocol/conversations/starters.json). To change them, see [Tug's starters](../tug/starters/readme.md).
 
+## Guided or exploratory
+
+In equity research, the pill beside the model picker switches the next questions between guided, with a route icon, and exploratory, with a compass. Tug's readme tells what each mode names: see [Live settings](../tug/readme.md#live-settings). Each conversation keeps its own choice. A new conversation starts with the last choice made since the page was opened, or with guided. Each answer shows the icon of the mode that Tug answered in. An answer from before Brook kept the mode shows the compass only if one of its steps says "Answering in exploratory mode".
+
 ## The conversations API
 
 The types of what Bridge and Brook send each other are generated from [protocol/conversations/conversations-api.v1.json](../protocol/conversations/conversations-api.v1.json). After a change there, run `npm run api-types`.

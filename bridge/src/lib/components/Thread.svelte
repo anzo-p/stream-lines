@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { conversations, type Conversation } from '#lib/conversations/store.svelte.ts';
 	import { branchesOf, pathTo, type Message } from '#lib/conversations/message-tree.ts';
+	import { guidanceOf } from '#lib/guidance.ts';
 	import { withId, withoutInvisibleCharacters } from '#lib/helpers.ts';
 	import AnswerView from './AnswerView.svelte';
 	import QuestionView from './QuestionView.svelte';
@@ -67,6 +68,7 @@
 						shareFromConversationId={conversation.mode === 'equity-research'
 							? conversation.id
 							: null}
+						guidance={conversation.mode === 'equity-research' ? guidanceOf(message) : null}
 					/>
 				{/if}
 				{#snippet failed()}

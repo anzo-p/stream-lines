@@ -8,6 +8,7 @@
 	import SignIn from '#lib/components/SignIn.svelte';
 	import { conversations } from '#lib/conversations/store.svelte.ts';
 	import { sharedMessagesIn } from '#lib/conversations/wire.ts';
+	import { guidanceOf } from '#lib/guidance.ts';
 	import { isUuid, withId, withoutInvisibleCharacters } from '#lib/helpers.ts';
 	import { session } from '#lib/session/session.svelte.ts';
 	import { failureCodes } from '#lib/protocol/settings.ts';
@@ -107,7 +108,10 @@
 					{#if message.role === 'user'}
 						<QuestionView question={message} />
 					{:else}
-						<AnswerView answer={message} />
+						<AnswerView
+							answer={message}
+							guidance={view.shared.mode === 'equity-research' ? guidanceOf(message) : null}
+						/>
 					{/if}
 					{#snippet failed()}
 						<p class="text-sm text-zinc-500">This message can't be shown.</p>

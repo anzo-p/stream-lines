@@ -2,6 +2,7 @@ import { asFailure, BrookError, type BrookFailure } from '../brook/client.ts';
 import { askEquityResearchAgent, stopEquityResearchAnswer } from '../brook/equity-research.ts';
 import { askLanguageModel } from '../brook/language-model.ts';
 import { sleep } from '../helpers.ts';
+import { firstGuidance } from '../protocol/guidance.ts';
 import {
 	answerPatienceMs,
 	equityResearchLimits,
@@ -97,13 +98,15 @@ export class Answers {
 							prompt,
 							recentTurns(history, prompt, equityResearchLimits),
 							conversation.equityResearchModel,
+							conversation.equityResearchGuidance ?? firstGuidance,
 							answerIds,
 							token,
 							controller.signal
 						);
 			for await (const update of updates) {
 				replyBegan = true;
-				if (update.kind === 'progress') reply.progress.push(update.message);
+				if (update.kind === 'guidance') reply.guidance = update.guidance;
+				else if (update.kind === 'progress') reply.progress.push(update.message);
 				else if (update.kind === 'text') reply.text += update.text;
 				else savedVersion = update.conversationVersion;
 			}

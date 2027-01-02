@@ -1,4 +1,5 @@
 import type { components } from '../protocol/conversations-api.ts';
+import type { Guidance } from '../protocol/guidance.ts';
 import { reply, request, type AnswerIds, type ReplyUpdate, type Turn } from './client.ts';
 
 type Shapes = components['schemas'];
@@ -11,6 +12,7 @@ export function askEquityResearchAgent(
 	prompt: string,
 	turns: Turn[],
 	model: string | undefined,
+	guidance: Guidance,
 	answerIds: AnswerIds,
 	token: string,
 	signal: AbortSignal
@@ -19,6 +21,7 @@ export function askEquityResearchAgent(
 		prompt,
 		answerIds,
 		...(model ? { model } : {}),
+		guidance,
 		...(turns.length ? { turns } : {})
 	};
 	return reply(path, question, token, signal);
