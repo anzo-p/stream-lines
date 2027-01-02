@@ -4,7 +4,8 @@ import type { Conversation } from './store.svelte.ts';
 import { withoutPending, type Message } from './message-tree.ts';
 
 export function toSent(conversation: Conversation): SentConversation {
-	const { id, version, title, mode, equityResearchModel, sharedBy, listPosition } = conversation;
+	const { id, version, title, mode, equityResearchModel, equityResearchGuidance, sharedBy } =
+		conversation;
 	const { messages, shownMessageId } = withoutPending(conversation);
 	return {
 		id,
@@ -12,19 +13,23 @@ export function toSent(conversation: Conversation): SentConversation {
 		title,
 		mode,
 		...(equityResearchModel ? { equityResearchModel } : {}),
+		...(equityResearchGuidance ? { equityResearchGuidance } : {}),
 		...(sharedBy ? { sharedBy } : {}),
 		updatedAt: new Date(conversation.updatedAt).toISOString(),
-		listPosition,
+		listPosition: conversation.listPosition,
 		shownMessageId,
-		messages: messages.map(({ id, parentId, role, text, progress, failure, answeredAt }) => ({
-			id,
-			parentId,
-			role,
-			text,
-			...(progress.length > 0 ? { progress } : {}),
-			...(failure ? { failure } : {}),
-			...(answeredAt !== null ? { answeredAt: new Date(answeredAt).toISOString() } : {})
-		}))
+		messages: messages.map(
+			({ id, parentId, role, text, progress, failure, answeredAt, guidance }) => ({
+				id,
+				parentId,
+				role,
+				text,
+				...(progress.length > 0 ? { progress } : {}),
+				...(failure ? { failure } : {}),
+				...(answeredAt !== null ? { answeredAt: new Date(answeredAt).toISOString() } : {}),
+				...(guidance ? { guidance } : {})
+			})
+		)
 	};
 }
 
@@ -52,12 +57,14 @@ function readableTime(text: string | undefined): number | null {
 }
 
 export function savedConversationIn(sent: SentConversation): Conversation {
-	const { id, version, title, mode, equityResearchModel, sharedBy, updatedAt, listPosition } = sent;
+	const { id, version, title, mode, equityResearchModel, equityResearchGuidance, sharedBy } = sent;
+	const { updatedAt, listPosition } = sent;
 	return {
 		id,
 		title,
 		mode,
 		equityResearchModel,
+		equityResearchGuidance,
 		sharedBy,
 		messages: messagesIn(sent),
 		shownMessageId: sent.shownMessageId,

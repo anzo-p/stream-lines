@@ -21,7 +21,7 @@ use uuid::Uuid;
 use crate::{
     auth::AuthenticatedUser,
     config::{CONVERSATION_SETTINGS, failure_codes},
-    domain::conversation::Turn,
+    domain::conversation::{Guidance, Turn},
 };
 
 pub(crate) use self::preferences::PreferencesError;
@@ -65,6 +65,7 @@ impl EquityResearchAgent {
         prompt: &str,
         turns: &[Turn],
         model: Option<&str>,
+        guidance: Option<Guidance>,
         question_id: Option<Uuid>,
     ) -> Result<TugReplyStream, TugError> {
         let invocation = Invocation::starting_now(user, CONVERSATION_SETTINGS.tug_patience());
@@ -72,6 +73,7 @@ impl EquityResearchAgent {
         let prompt = TugPrompt {
             prompt,
             model,
+            guidance,
             turns,
             actor_id: &actor_id,
             question_id,
@@ -281,6 +283,8 @@ struct TugPrompt<'a> {
     prompt: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     model: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    guidance: Option<Guidance>,
     #[serde(skip_serializing_if = "<[Turn]>::is_empty")]
     turns: &'a [Turn],
     #[serde(rename = "actorId")]
@@ -576,8 +580,20 @@ pub(crate) mod tests {
             Some("unknown") => failure("unsupported_model"),
             Some("broken") => failure("equity_research_failed"),
             Some("cut-off") => progress.to_owned(),
-            _ => server_sent(&example_events()),
+            _ => server_sent(&answered_in_the_asked_mode(question)),
         }
+    }
+
+    /// The example events, after the mode when the question names one, as Tug answers.
+    pub(crate) fn answered_in_the_asked_mode(question: &Value) -> Vec<Value> {
+        let mut events = example_events();
+        if let Some(guidance) = question.get("guidance") {
+            events.insert(
+                0,
+                json!({"event": "guidance", "data": {"guidance": guidance}}),
+            );
+        }
+        events
     }
 
     #[derive(Clone, Debug)]
@@ -668,7 +684,10 @@ pub(crate) mod tests {
         );
         let user = user("user-1");
 
-        let Ok(mut stream) = agent.start(&user, "Test question", &[], None, None).await else {
+        let Ok(mut stream) = agent
+            .start(&user, "Test question", &[], None, None, None)
+            .await
+        else {
             panic!("the new Tug should answer");
         };
         let Ok(ReplyStreamEvent::Delta(delta)) = stream.next_event().await else {

@@ -685,6 +685,7 @@ export interface components {
          *       "title": "How did Apple do in October?",
          *       "mode": "equity-research",
          *       "equityResearchModel": "nova",
+         *       "equityResearchGuidance": "exploratory",
          *       "updatedAt": "2026-12-20T12:30:00Z",
          *       "listPosition": 1797769800000,
          *       "shownMessageId": "4d7e2b91-6a3c-4f05-9b28-c1e8f7a60d44",
@@ -720,7 +721,8 @@ export interface components {
          *           "progress": [
          *             "Running query 1"
          *           ],
-         *           "answeredAt": "2026-12-20T12:30:00Z"
+         *           "answeredAt": "2026-12-20T12:30:00Z",
+         *           "guidance": "exploratory"
          *         }
          *       ]
          *     }
@@ -768,6 +770,8 @@ export interface components {
             mode: "language-model" | "equity-research";
             /** @description The model chosen for equity research questions. */
             equityResearchModel?: components["schemas"]["model"];
+            /** @description The mode chosen for equity research questions. */
+            equityResearchGuidance?: components["schemas"]["guidance"];
             /** @description Who shared the answer that this conversation is a copy of, until the user asks anything in it. */
             sharedBy?: components["schemas"]["SharedAnswer"]["sharedBy"];
             /**
@@ -802,6 +806,8 @@ export interface components {
             failure?: components["schemas"]["error"];
             /** @description When the answer ended, whether it finished or failed. Every answer has it, and no question does. */
             answeredAt?: components["schemas"]["Conversation"]["updatedAt"];
+            /** @description The mode that Tug reported for the answer. Left out of questions, of language model answers, and of answers from before Tug reported it. Brook's record of an answer covers it, so a client that drops it loses only its own copy. */
+            guidance?: components["schemas"]["guidance"];
         };
         Failure: components["schemas"]["error"];
         /**
@@ -869,6 +875,7 @@ export interface components {
          *       "sharedByYou": false,
          *       "mode": "equity-research",
          *       "equityResearchModel": "nova",
+         *       "equityResearchGuidance": "exploratory",
          *       "question": {
          *         "id": "3c6f1a80-5b2d-4e94-8a17-d0f9e6b5c333",
          *         "parentId": null,
@@ -883,7 +890,8 @@ export interface components {
          *         "progress": [
          *           "Running query 1"
          *         ],
-         *         "answeredAt": "2026-12-20T12:30:00Z"
+         *         "answeredAt": "2026-12-20T12:30:00Z",
+         *         "guidance": "exploratory"
          *       }
          *     }
          * @example {
@@ -936,6 +944,7 @@ export interface components {
             sharedByYou: boolean;
             mode: components["schemas"]["Conversation"]["mode"];
             equityResearchModel?: components["schemas"]["model"];
+            equityResearchGuidance?: components["schemas"]["guidance"];
             /** @description The questions and finished answers before the question, from the first question on, each one the parent of the next. Left out when there are none. */
             earlierMessages?: components["schemas"]["Message"][];
             /** @description Its parent is the last of earlierMessages, or null without them. */
@@ -1000,6 +1009,7 @@ export interface components {
          * @example {
          *       "prompt": "And in October?",
          *       "model": "nova",
+         *       "guidance": "exploratory",
          *       "turns": [
          *         {
          *           "role": "user",
@@ -1020,6 +1030,7 @@ export interface components {
         EquityResearchQuestion: {
             prompt: components["schemas"]["prompt"];
             model?: components["schemas"]["model"];
+            guidance?: components["schemas"]["guidance"];
             /** @description The questions and finished answers before the question on its branch, oldest first. A failed or empty answer is left out with its question. The oldest may be left out to stay within the limits. Brook records Tug's answer only when these are the newest finished questions and answers on the saved branch, each one recorded by Brook. */
             turns?: components["schemas"]["turns"];
             answerIds?: components["schemas"]["AnswerIds"];
@@ -1058,8 +1069,19 @@ export interface components {
             message: string;
         };
         /**
+         * @description How far Tug guides the choice of indicators. `guided` names Tug's calculated measures and notes on market indicators. `exploratory` names only the quantities that indicators are built from, and leaves the choice of indicators to the model. Left out, Tug uses its live setting `guidance`.
+         * @enum {unknown}
+         */
+        guidance: "guided" | "exploratory";
+        /**
          * Reply Stream Event
-         * @description One event of a streamed reply. Tug sends these to Brook, and Brook sends them to Bridge. On the wire each is a server-sent event: `event:` with its name, then `data:` with its data as one line of JSON. A reply is any number of `progress` and `delta` events, then one `done`, or an `error` that ends it. Readers skip events they don't know, so a new event does not break older readers.
+         * @description One event of a streamed reply. Tug sends these to Brook, and Brook sends them to Bridge. On the wire each is a server-sent event: `event:` with its name, then `data:` with its data as one line of JSON. A reply is at most one `guidance`, any number of `progress` and `delta` events, then one `done`, or an `error` that ends it. Readers skip events they don't know, so a new event does not break older readers.
+         * @example {
+         *       "event": "guidance",
+         *       "data": {
+         *         "guidance": "exploratory"
+         *       }
+         *     }
          * @example {
          *       "event": "progress",
          *       "data": {
@@ -1101,6 +1123,12 @@ export interface components {
                 };
             };
         } & ({
+            /** @constant */
+            event?: "guidance";
+            data?: {
+                guidance: components["schemas"]["guidance"];
+            };
+        } | {
             /** @constant */
             event?: "progress";
             data?: {

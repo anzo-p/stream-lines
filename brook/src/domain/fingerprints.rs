@@ -96,6 +96,24 @@ mod tests {
     }
 
     #[test]
+    fn keeps_the_fingerprint_of_an_answer_from_before_answers_had_a_mode() {
+        let answer: Message = serde_json::from_value(json!({
+            "id": "4d7e2b91-6a3c-4f05-9b28-c1e8f7a60d44",
+            "parentId": "3c6f1a80-5b2d-4e94-8a17-d0f9e6b5c333",
+            "role": "assistant",
+            "text": "Apple's shares rose **4.2%** in November 2026.",
+            "progress": ["Running query 1"],
+            "answeredAt": "2026-12-20T12:30:00Z"
+        }))
+        .unwrap();
+        let conversation_id = Uuid::parse_str("0b9f6a52-7c1e-4d38-8a44-5e2f9d1c7b10").unwrap();
+        assert_eq!(
+            fingerprint(conversation_id, &answer),
+            "8177fc896c86323c73b8844c4ff84713a90cb4f6fa05948d8d1c235014a7d6c5"
+        );
+    }
+
+    #[test]
     fn puts_back_what_brook_recorded_in_place_of_a_clients_copy() {
         let saved = conversation(example());
         let fingerprints = Fingerprints::of_every_message(&saved);

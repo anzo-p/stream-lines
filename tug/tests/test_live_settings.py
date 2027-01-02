@@ -2,8 +2,9 @@ import unittest
 from unittest.mock import Mock, patch
 
 from botocore.exceptions import ClientError, EndpointConnectionError
-from test_preferences import answering_workflow, ask
+from test_preferences import PROMPT, answering_workflow, ask
 
+from tug.aws.bedrock import BedrockModel
 from tug.aws.live_settings import (
     LIVE_SETTINGS_MAX_AGE_SECONDS,
     LiveSettings,
@@ -11,6 +12,7 @@ from tug.aws.live_settings import (
     live_settings_environment,
     live_settings_from_env,
 )
+from tug.invocation import Invocation
 from tug.model_context.guidance import Guidance
 from tug.model_context.instructions import INDICATOR_CHOICE
 
@@ -151,18 +153,25 @@ class LiveSettingsTests(unittest.TestCase):
             "up to 3 SQL attempts", model.converse.call_args_list[0].kwargs["system"][0]["text"]
         )
 
-    def test_an_answer_follows_the_guidance_of_its_settings(self) -> None:
-        for guidance in Guidance:
-            with self.subTest(guidance.value):
-                workflow, model, _ = answering_workflow(memory=None)
-                workflow.live_settings = LiveSettingsParameter(
-                    defaults=LiveSettings(guidance=guidance)
-                )
+    def test_an_answer_follows_the_guidance_of_its_question_or_else_its_settings(self) -> None:
+        for setting in Guidance:
+            for asked in (None, *Guidance):
+                with self.subTest(setting=setting.value, asked=asked):
+                    workflow, model, _ = answering_workflow(memory=None)
+                    workflow.live_settings = LiveSettingsParameter(
+                        defaults=LiveSettings(guidance=setting)
+                    )
+                    invocation = Invocation()
+                    reported: list[str] = []
+                    invocation.report_guidance = reported.append
 
-                outcome, invocation, updates = ask(workflow, None)
+                    outcome, _ = workflow.answer(
+                        PROMPT, invocation, model=BedrockModel("fixture"), guidance=asked
+                    )
 
-                system = model.converse.call_args_list[0].kwargs["system"][0]["text"]
-                self.assertEqual(outcome, "answered")
-                self.assertIn(INDICATOR_CHOICE[guidance], system)
-                self.assertIn(f"Answering in {guidance.value} mode", updates)
-                self.assertEqual(invocation.summary(200)["guidance"], guidance.value)
+                    used = asked or setting
+                    system = model.converse.call_args_list[0].kwargs["system"][0]["text"]
+                    self.assertEqual(outcome, "answered")
+                    self.assertIn(INDICATOR_CHOICE[used], system)
+                    self.assertEqual(reported, [used.value])
+                    self.assertEqual(invocation.summary(200)["guidance"], used.value)

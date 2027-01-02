@@ -15,6 +15,7 @@ from tug.conversation import MAX_CHARS_WITH_PROMPT, MAX_MESSAGES_WITH_PROMPT, MA
 from tug.http.api import register_routes
 from tug.http.validation import MAX_BODY_BYTES
 from tug.invocation import Invocation
+from tug.model_context.guidance import Guidance
 from tug.model_context.publication import CatalogMismatch
 from tug.work import AnswerWorkers
 
@@ -34,6 +35,7 @@ def example(event: str, fields: set[str]) -> tuple[str, Any]:
     )
 
 
+GUIDANCE = example("guidance", {"guidance"})
 PROGRESS = example("progress", {"message"})
 DELTA = example("delta", {"text"})
 DONE = example("done", set())
@@ -64,6 +66,7 @@ def answer_like_the_examples(
     model: object,
     turns: object,
     actor_id: object,
+    guidance: object,
 ) -> Any:
     invocation.report_progress(PROGRESS[1]["message"])
     return "answered", DELTA[1]["text"]
@@ -77,6 +80,7 @@ def failing_with(failure: Exception) -> Callable[..., Any]:
         model: object,
         turns: object,
         actor_id: object,
+        guidance: object,
     ) -> Any:
         raise failure
 
@@ -129,6 +133,33 @@ class ReplyStreamTests(unittest.TestCase):
         turns = [Turn(**turn) for turn in FOLLOW_UP["turns"]]
         self.assertEqual(received, [(turns, FOLLOW_UP["actorId"]), ([], None)])
         self.assertNotIn(FOLLOW_UP["actorId"], " ".join(logs.output))
+
+    def test_knows_the_modes_that_the_protocol_lists(self) -> None:
+        modes = EQUITY_RESEARCH_AGENT_API["components"]["schemas"]["Question"]["properties"]
+        self.assertEqual([mode.value for mode in Guidance], modes["guidance"]["enum"])
+
+    def test_answers_in_the_mode_that_the_question_asks_for_and_tells_it_first(self) -> None:
+        received = []
+
+        def answer(prompt: str, invocation: Invocation, **options: Any) -> Any:
+            received.append(options["guidance"])
+            invocation.report_guidance(GUIDANCE[1]["guidance"])
+            return answer_like_the_examples(prompt, invocation, **options)
+
+        with self.assertLogs("tug.invocations", level="INFO"):
+            events = reply_stream_events(post(answer, **FOLLOW_UP))
+            reply_stream_events(post(answer, **QUESTION))
+        self.assertEqual(FOLLOW_UP["guidance"], GUIDANCE[1]["guidance"])
+        self.assertEqual(received, [Guidance(FOLLOW_UP["guidance"]), None])
+        self.assertEqual(events, [GUIDANCE, PROGRESS, DELTA, DONE])
+
+    def test_takes_only_the_modes_that_tug_knows(self) -> None:
+        for guidance in ("wild", "GUIDED", "", 1, None):
+            with self.subTest(guidance=guidance), self.assertLogs("tug.invocations", level="INFO"):
+                response = post(answer_like_the_examples, guidance=guidance)
+                self.assertEqual(response.status_code, 400)
+                check_fits(REFUSAL, response.get_json())
+                self.assertEqual(response.get_json()["code"], "invalid_prompt")
 
     def test_takes_an_actor_id_only_in_the_shape_that_brook_makes(self) -> None:
         brooks = FOLLOW_UP["actorId"]

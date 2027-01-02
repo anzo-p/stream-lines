@@ -17,6 +17,7 @@ from .conversation import Turn
 from .invocation import Invocation
 from .markup import has_markup, without_markup
 from .model_context.context import equity_research_context
+from .model_context.guidance import Guidance
 from .model_context.instructions import (
     EARLIER_TURNS,
     FINAL_ANSWER,
@@ -99,10 +100,14 @@ class EquityResearchWorkflow:
         model: BedrockModel,
         turns: Sequence[Turn] = (),
         actor_id: str | None = None,
+        guidance: Guidance | None = None,
     ) -> tuple[str, str]:
         """The outcome and the answer, as the user that actor_id names, with their preferences,
-        or as no one in particular without it."""
+        or as no one in particular without it. Without guidance, the live setting chooses."""
         settings = self.live_settings.current()
+        guidance = guidance or settings.guidance
+        invocation.guidance = guidance.value
+        invocation.report_guidance(guidance.value)
         preferences = self._recall_preferences(actor_id, prompt, invocation)
         if not self.prompt_screen.allows(
             prompt, invocation, turns=turns, beside_prompt=preferences
@@ -112,8 +117,6 @@ class EquityResearchWorkflow:
                 "I couldn't process that prompt. Try rephrasing it as an equity research question.",
             )
 
-        invocation.guidance = settings.guidance.value
-        invocation.report_progress(f"Answering in {settings.guidance.value} mode")
         conversation, published = self._start_conversation(
             prompt,
             invocation,
@@ -121,6 +124,7 @@ class EquityResearchWorkflow:
             turns=turns,
             preferences=preferences,
             settings=settings,
+            guidance=guidance,
         )
         outcome, answer = self._run_research(conversation, published, settings, invocation)
         self._report_token_usage(invocation)
@@ -488,6 +492,7 @@ class EquityResearchWorkflow:
         turns: Sequence[Turn],
         preferences: Sequence[str],
         settings: LiveSettings,
+        guidance: Guidance,
     ) -> tuple[Conversation, dict[str, Partitions]]:
         published = self.published_tables.partitions(invocation)
         instructions = equity_research_context(
@@ -498,7 +503,7 @@ class EquityResearchWorkflow:
             max_chars=MAX_SHOWN_BYTES,
             max_query_attempts=settings.max_query_attempts,
             max_python_sessions=settings.max_python_sessions,
-            guidance=settings.guidance,
+            guidance=guidance,
         )
         conversation = self.bedrock.start_conversation(
             prompt,

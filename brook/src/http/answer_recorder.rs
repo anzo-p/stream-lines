@@ -56,6 +56,7 @@ impl AnswerRecorder {
 
     pub(super) fn note(&mut self, event: &ReplyStreamEvent) {
         match event {
+            ReplyStreamEvent::Guidance(guidance) => self.answer.guidance = Some(guidance.guidance),
             ReplyStreamEvent::Progress(progress) => {
                 self.answer.progress.push(progress.message.clone())
             }

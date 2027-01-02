@@ -2,6 +2,7 @@ import re
 from typing import TypeGuard
 
 from ..conversation import MAX_CHARS_WITH_PROMPT, MAX_MESSAGES_WITH_PROMPT, MAX_PROMPT_CHARS, Turn
+from ..model_context.guidance import Guidance
 
 # \uXXXX\uXXXX: a character outside the Basic Multilingual Plane, escaped in JSON.
 MAX_JSON_BYTES_PER_CHAR = 12
@@ -20,6 +21,9 @@ INVALID_TURNS = (
 )
 INVALID_ACTOR_ID = "Send the actor ID as 64 lowercase hexadecimal digits, or leave it out."
 INVALID_QUESTION_ID = "Send the question ID as a UUID."
+INVALID_GUIDANCE = (
+    f"Send the mode as one of {', '.join(mode.value for mode in Guidance)}, or leave it out."
+)
 ROLES_IN_TURN = ("user", "assistant")
 ACTOR_ID = re.compile(r"[0-9a-f]{64}")
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
@@ -41,6 +45,12 @@ def is_actor_id(actor_id: object) -> bool:
 
 def is_uuid(value: object) -> TypeGuard[str]:
     return isinstance(value, str) and UUID.fullmatch(value) is not None
+
+
+def read_guidance(guidance: object) -> Guidance | None:
+    """The mode, or None unless it is one that Tug knows."""
+    known = {mode.value: mode for mode in Guidance}
+    return known.get(guidance) if isinstance(guidance, str) else None
 
 
 def read_turns(turns: object, prompt: str) -> list[Turn] | None:

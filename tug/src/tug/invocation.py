@@ -91,6 +91,7 @@ class Invocation:
         self.preferences_used = 0
         self.kept_in_memory = False
         self.report_progress: Callable[[str], None] = lambda update: None
+        self.report_guidance: Callable[[str], None] = lambda guidance: None
         self._lock = Lock()
         self._service_seconds = {
             "memory": 0.0,

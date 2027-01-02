@@ -4,23 +4,31 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from queue import Empty, SimpleQueue
 from threading import BoundedSemaphore, Lock
-from typing import Any, Generic, TypeVar
+from typing import Any, Generic, NamedTuple, TypeVar
 
 from .invocation import Invocation, RequestDeadlineExceeded
 
 _Result = TypeVar("_Result")
 
 
+class Update(NamedTuple):
+    """An event of protocol/conversations/reply-stream.v1.schema.json that the work reports
+    before its answer."""
+
+    event: str
+    data: dict[str, str]
+
+
 class RunningAnswer(Generic[_Result]):
     def __init__(
-        self, future: Future[_Result], updates: SimpleQueue[str | None], invocation: Invocation
+        self, future: Future[_Result], updates: SimpleQueue[Update | None], invocation: Invocation
     ) -> None:
         self._future = future
         self._updates = updates
         self._invocation = invocation
         future.add_done_callback(lambda _: updates.put(None))
 
-    def progress(self) -> Iterator[str]:
+    def updates(self) -> Iterator[Update]:
         """Yields updates until the answer is ready."""
         while True:
             try:
@@ -83,8 +91,13 @@ class AnswerWorkers:
     ) -> RunningAnswer[_Result]:
         if not self._slots.acquire(timeout=max(0, invocation.seconds_left())):
             raise RequestDeadlineExceeded
-        updates: SimpleQueue[str | None] = SimpleQueue()
-        invocation.report_progress = updates.put
+        updates: SimpleQueue[Update | None] = SimpleQueue()
+        invocation.report_progress = lambda message: updates.put(
+            Update("progress", {"message": message})
+        )
+        invocation.report_guidance = lambda guidance: updates.put(
+            Update("guidance", {"guidance": guidance})
+        )
         try:
             future = self._executor.submit(answer, prompt, invocation)
         except BaseException:

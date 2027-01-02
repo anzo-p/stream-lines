@@ -337,6 +337,10 @@
             "description": "The model chosen for equity research questions.",
             "$ref": "./equity-research-agent-api.v1.json#/components/schemas/Question/properties/model"
           },
+          "equityResearchGuidance": {
+            "description": "The mode chosen for equity research questions.",
+            "$ref": "./equity-research-agent-api.v1.json#/components/schemas/Question/properties/guidance"
+          },
           "sharedBy": {
             "description": "Who shared the answer that this conversation is a copy of, until the user asks anything in it.",
             "$ref": "#/components/schemas/SharedAnswer/properties/sharedBy"
@@ -372,6 +376,7 @@
             "title": "How did Apple do in October?",
             "mode": "equity-research",
             "equityResearchModel": "nova",
+            "equityResearchGuidance": "exploratory",
             "updatedAt": "2026-12-20T12:30:00Z",
             "listPosition": 1797769800000,
             "shownMessageId": "4d7e2b91-6a3c-4f05-9b28-c1e8f7a60d44",
@@ -402,7 +407,8 @@
                 "role": "assistant",
                 "text": "Apple's shares rose **4.2%** in November 2026.",
                 "progress": ["Running query 1"],
-                "answeredAt": "2026-12-20T12:30:00Z"
+                "answeredAt": "2026-12-20T12:30:00Z",
+                "guidance": "exploratory"
               }
             ]
           },
@@ -458,12 +464,16 @@
           "answeredAt": {
             "description": "When the answer ended, whether it finished or failed. Every answer has it, and no question does.",
             "$ref": "#/components/schemas/Conversation/properties/updatedAt"
+          },
+          "guidance": {
+            "description": "The mode that Tug reported for the answer. Left out of questions, of language model answers, and of answers from before Tug reported it. Brook's record of an answer covers it, so a client that drops it loses only its own copy.",
+            "$ref": "./equity-research-agent-api.v1.json#/components/schemas/Question/properties/guidance"
           }
         },
         "required": ["id", "parentId", "role", "text"],
         "if": { "properties": { "role": { "const": "assistant" } } },
         "then": { "required": ["answeredAt"] },
-        "else": { "not": { "required": ["answeredAt"] } },
+        "else": { "not": { "anyOf": [{ "required": ["answeredAt"] }, { "required": ["guidance"] }] } },
         "additionalProperties": false
       },
       "Failure": { "$ref": "./reply-stream.v1.schema.json#/$defs/error" },
@@ -558,6 +568,7 @@
           "sharedByYou": { "type": "boolean" },
           "mode": { "$ref": "#/components/schemas/Conversation/properties/mode" },
           "equityResearchModel": { "$ref": "#/components/schemas/Conversation/properties/equityResearchModel" },
+          "equityResearchGuidance": { "$ref": "#/components/schemas/Conversation/properties/equityResearchGuidance" },
           "earlierMessages": {
             "description": "The questions and finished answers before the question, from the first question on, each one the parent of the next. Left out when there are none.",
             "type": "array",
@@ -582,6 +593,7 @@
             "sharedByYou": false,
             "mode": "equity-research",
             "equityResearchModel": "nova",
+            "equityResearchGuidance": "exploratory",
             "question": {
               "id": "3c6f1a80-5b2d-4e94-8a17-d0f9e6b5c333",
               "parentId": null,
@@ -594,7 +606,8 @@
               "role": "assistant",
               "text": "Apple's shares rose **4.2%** in November 2026.",
               "progress": ["Running query 1"],
-              "answeredAt": "2026-12-20T12:30:00Z"
+              "answeredAt": "2026-12-20T12:30:00Z",
+              "guidance": "exploratory"
             }
           },
           {
@@ -704,6 +717,7 @@
         "properties": {
           "prompt": { "$ref": "./equity-research-agent-api.v1.json#/components/schemas/Question/properties/prompt" },
           "model": { "$ref": "./equity-research-agent-api.v1.json#/components/schemas/Question/properties/model" },
+          "guidance": { "$ref": "./equity-research-agent-api.v1.json#/components/schemas/Question/properties/guidance" },
           "turns": {
             "$ref": "./equity-research-agent-api.v1.json#/components/schemas/Question/properties/turns",
             "description": "The questions and finished answers before the question on its branch, oldest first. A failed or empty answer is left out with its question. The oldest may be left out to stay within the limits. Brook records Tug's answer only when these are the newest finished questions and answers on the saved branch, each one recorded by Brook.",
@@ -795,6 +809,7 @@
           {
             "prompt": "And in October?",
             "model": "nova",
+            "guidance": "exploratory",
             "turns": [
               { "role": "user", "content": "How did Apple do in November?" },
               { "role": "assistant", "content": "Apple (AAPL) closed November at $239.58, up 4.12% from $230.10." }

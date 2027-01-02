@@ -15,7 +15,7 @@ import { inListOrder, positionNextTo, topPosition, type Side } from './list-orde
 import { ConversationSync } from './sync.svelte.ts';
 import { needsShorterTitle, shorterTitle, titleOf } from './titles.ts';
 import { savedConversationIn } from './wire.ts';
-import { branchesOf, newestEndAfter, type Message } from './message-tree.ts';
+import { branchesOf, newestEndAfter, type Guidance, type Message } from './message-tree.ts';
 
 export type Mode = SentConversation['mode'];
 
@@ -26,6 +26,7 @@ export type Conversation = {
 	title: string;
 	mode: Mode;
 	equityResearchModel?: string;
+	equityResearchGuidance?: Guidance;
 	sharedBy?: string;
 	messages: Message[];
 	shownMessageId: string;
