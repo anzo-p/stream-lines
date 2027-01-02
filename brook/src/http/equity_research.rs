@@ -15,7 +15,7 @@ use crate::{
         tug::{EquityResearchAgent, QuestionSuggestions},
     },
     config::CONVERSATION_SETTINGS,
-    domain::conversation::{AnswerIds, Role, Turn},
+    domain::conversation::{AnswerIds, Guidance, Role, Turn},
 };
 
 use super::{
@@ -41,6 +41,7 @@ type Agent = State<Option<EquityResearchAgent>>;
 struct EquityResearchQuestion {
     prompt: String,
     model: Option<String>,
+    guidance: Option<Guidance>,
     #[serde(default)]
     turns: Vec<Turn>,
     #[serde(rename = "answerIds")]
@@ -70,6 +71,7 @@ async fn reply(
     let EquityResearchQuestion {
         prompt,
         model,
+        guidance,
         turns: mut messages,
         answer_ids,
     } = request;
@@ -83,7 +85,14 @@ async fn reply(
         .expect("the prompt is the last message");
     let question_id = answer_ids.as_ref().map(|ids| ids.question_id);
     let stream = agent
-        .start(&user, &prompt.content, turns, model.as_deref(), question_id)
+        .start(
+            &user,
+            &prompt.content,
+            turns,
+            model.as_deref(),
+            guidance,
+            question_id,
+        )
         .await
         .map_err(AppError::from)?;
     let sent_to_tug = SentToTug {
@@ -172,7 +181,9 @@ mod tests {
         auth::tests::{OTHER_USER_TOKEN, REFRESHED_TOKEN, TOKEN},
         clients::{
             dynamodb::tests::DynamoDbFixture,
-            tug::tests::{TugFixture, example_events, record_id, server_sent},
+            tug::tests::{
+                TugFixture, answered_in_the_asked_mode, example_events, record_id, server_sent,
+            },
         },
         domain::{conversation::tests as conversation, reply_stream::tests::event_example},
         http::tests::Brook,
@@ -278,9 +289,10 @@ mod tests {
         let follow_up = api_contract::schema("EquityResearchQuestion")["examples"][1].take();
         let first = json!({"prompt": "How did Apple do in November?", "turns": []});
         for question in [follow_up, first] {
+            let events = answered_in_the_asked_mode(&question);
             assert_eq!(
                 ask(&brook, TOKEN, question).await,
-                (200, server_sent(&example_events()))
+                (200, server_sent(&events))
             );
         }
 
@@ -602,6 +614,34 @@ mod tests {
                 "progress": [event_example("progress", &["message"])["data"]["message"]],
             })
         );
+    }
+
+    #[tokio::test]
+    async fn saves_the_mode_that_tug_answered_in() {
+        let brook = brook_with_saved_question().await;
+        let mut question: Value = serde_json::from_str(&saving("sonnet")).unwrap();
+        question["guidance"] = json!("exploratory");
+
+        let (status, reply) = ask(&brook, TOKEN, question).await;
+
+        assert_eq!(status, 200);
+        let told_first = "event: guidance\ndata: {\"guidance\":\"exploratory\"}\n\n";
+        assert!(reply.starts_with(told_first), "{reply}");
+        assert_eq!(
+            saved(&brook).await["messages"][3]["guidance"],
+            "exploratory"
+        );
+    }
+
+    #[tokio::test]
+    async fn refuses_a_mode_that_tug_does_not_know() {
+        let brook = brook(&TugFixture::default(), None);
+        for guidance in [json!("wild"), json!("GUIDED"), json!(1)] {
+            let question = json!({"prompt": "Test question", "guidance": guidance});
+            let (status, reply) = ask(&brook, TOKEN, question).await;
+            assert!(matches!(status, 400 | 422), "{guidance}: {status}");
+            assert!(reply.contains("\"code\":\"invalid_request\""), "{reply}");
+        }
     }
 
     #[tokio::test]

@@ -29,6 +29,8 @@ pub(crate) struct Conversation {
     #[serde(skip_serializing_if = "Option::is_none")]
     equity_research_model: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    equity_research_guidance: Option<Guidance>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     shared_by: Option<String>,
     updated_at: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -42,6 +44,14 @@ pub(crate) struct Conversation {
 pub(crate) enum Mode {
     LanguageModel,
     EquityResearch,
+}
+
+/// How far Tug guides the choice of indicators, as the question to Tug names it.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Guidance {
+    Guided,
+    Exploratory,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -58,6 +68,9 @@ pub(crate) struct Message {
     failure: Option<Failure>,
     #[serde(skip_serializing_if = "Option::is_none")]
     answered_at: Option<String>,
+    // Left out when empty, so that answers from before it keep their fingerprints.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    guidance: Option<Guidance>,
 }
 
 #[derive(Clone, Copy, Deserialize, PartialEq, Serialize)]
@@ -88,6 +101,7 @@ pub(crate) struct Answer {
     pub(crate) text: String,
     pub(crate) progress: Vec<String>,
     pub(crate) failure: Option<Failure>,
+    pub(crate) guidance: Option<Guidance>,
 }
 
 impl Answer {
@@ -97,6 +111,7 @@ impl Answer {
             text: String::new(),
             progress: Vec::new(),
             failure: None,
+            guidance: None,
         }
     }
 }
@@ -162,6 +177,9 @@ impl Conversation {
                 None if !is_answer => {}
                 _ => return Err("Each answer needs answeredAt, and no question can have it"),
             }
+            if message.guidance.is_some() && !is_answer {
+                return Err("Only an answer can have guidance");
+            }
             if roles.insert(message.id, message.role).is_some() {
                 return Err("Each message needs an ID of its own");
             }
@@ -205,6 +223,7 @@ impl Conversation {
             progress: answer.progress,
             failure: answer.failure,
             answered_at: Some(now),
+            guidance: answer.guidance,
         };
         match failed_answer {
             Some(index) => self.messages[index] = message,
@@ -217,6 +236,7 @@ impl Conversation {
         id: Uuid,
         mode: Mode,
         equity_research_model: Option<String>,
+        equity_research_guidance: Option<Guidance>,
         shared_by: String,
         branch: Vec<Message>,
     ) -> Self {
@@ -228,6 +248,7 @@ impl Conversation {
             title: title_of(&first_question.text),
             mode,
             equity_research_model,
+            equity_research_guidance,
             shared_by: Some(shared_by),
             updated_at: utc_time_now(),
             list_position: None,
@@ -254,6 +275,10 @@ impl Conversation {
 
     pub(crate) fn equity_research_model(&self) -> Option<&str> {
         self.equity_research_model.as_deref()
+    }
+
+    pub(crate) fn equity_research_guidance(&self) -> Option<Guidance> {
+        self.equity_research_guidance
     }
 
     pub(crate) fn messages(&self) -> &[Message] {
@@ -529,6 +554,19 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn keeps_the_mode_on_answers_only() {
+        let mut question_with_mode = example();
+        assert_eq!(question_with_mode["messages"][3]["guidance"], "exploratory");
+        assert!(check(question_with_mode.clone()).is_ok());
+        let question = question_with_mode["messages"][0].as_object_mut().unwrap();
+        question.insert("guidance".into(), json!("guided"));
+        assert_eq!(
+            check(question_with_mode),
+            Err("Only an answer can have guidance".to_owned())
+        );
+    }
+
+    #[test]
     fn adds_an_answer_only_where_one_is_missing_or_failed() {
         let answer_ids: AnswerIds =
             serde_json::from_value(api_contract::example("AnswerIds")).unwrap();
@@ -635,6 +673,7 @@ pub(crate) mod tests {
             let copy = Conversation::copied(
                 Uuid::from_u128(1),
                 Mode::EquityResearch,
+                None,
                 None,
                 "sharer@example.com".into(),
                 branch,

@@ -23,12 +23,14 @@ from ..question_helper import QuestionHelper
 from ..work import AnswerWorkers, StoppableAnswers
 from .validation import (
     INVALID_ACTOR_ID,
+    INVALID_GUIDANCE,
     INVALID_PROMPT,
     INVALID_QUESTION_ID,
     INVALID_TURNS,
     MAX_BODY_BYTES,
     is_actor_id,
     is_uuid,
+    read_guidance,
     read_text,
     read_turns,
 )
@@ -84,7 +86,9 @@ def register_routes(
                 return {"code": "invalid_prompt", "message": INVALID_PROMPT}, 400
             return suggest_questions(draft, invocation)
         prompt = read_text(
-            payload, "prompt", beside=frozenset({"model", "turns", "actorId", "questionId"})
+            payload,
+            "prompt",
+            beside=frozenset({"model", "guidance", "turns", "actorId", "questionId"}),
         )
         if prompt is None or not isinstance(payload, dict):
             return {"code": "invalid_prompt", "message": INVALID_PROMPT}, 400
@@ -97,6 +101,9 @@ def register_routes(
         question_id = payload.get("questionId")
         if "questionId" in payload and not is_uuid(question_id):
             return {"code": "invalid_prompt", "message": INVALID_QUESTION_ID}, 400
+        guidance = read_guidance(payload["guidance"]) if "guidance" in payload else None
+        if "guidance" in payload and guidance is None:
+            return {"code": "invalid_prompt", "message": INVALID_GUIDANCE}, 400
         invocation.earlier_turns = len(turns)
         alias = payload.get("model")
         alias = "default" if alias is None else alias
@@ -108,7 +115,9 @@ def register_routes(
             events = iter([failed(FailureCode.UNSUPPORTED_MODEL, unsupported, 400)])
         else:
             invocation.model_id = model.model_id
-            answer_as_user = partial(answer, model=model, turns=turns, actor_id=actor_id)
+            answer_as_user = partial(
+                answer, model=model, turns=turns, actor_id=actor_id, guidance=guidance
+            )
             events = answer_events(answer_as_user, prompt, question_id, invocation)
         return Response(
             stream(events, invocation),
@@ -130,7 +139,7 @@ def register_routes(
         invocation.deadline = invocation.started_at + QUESTION_HELPER_TIMEOUT
         try:
             running = answer_workers.start(question_helper.suggest, draft, invocation)
-            for _ in running.progress():
+            for _ in running.updates():
                 pass
             invocation.outcome, suggestions = running.result()
         except RequestDeadlineExceeded:
@@ -173,12 +182,12 @@ def register_routes(
         question_id: str | None,
         invocation: Invocation,
     ) -> Iterator[Event]:
-        """Yields progress updates, then the answer and done, or an error."""
+        """Yields the mode and progress updates, then the answer and done, or an error."""
         stoppable_answers.add(question_id, invocation)
         try:
             running = answer_workers.start(answer, prompt, invocation)
-            for update in running.progress():
-                yield Event("progress", {"message": update}, 200)
+            for update in running.updates():
+                yield Event(update.event, update.data, 200)
             invocation.outcome, answer_text = running.result()
             yield from answered(answer_text)
         except RequestDeadlineExceeded:

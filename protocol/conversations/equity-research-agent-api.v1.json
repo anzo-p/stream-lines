@@ -39,7 +39,7 @@
             }
           },
           "400": {
-            "description": "`invalid_prompt`: Tug could not read the prompt, its turns, its actor ID, its question ID, the draft or the stop, so it did not start.",
+            "description": "`invalid_prompt`: Tug could not read the prompt, its turns, its actor ID, its question ID, its mode, the draft or the stop, so it did not start.",
             "content": {
               "application/json": { "schema": { "$ref": "./reply-stream.v1.schema.json#/$defs/error" } }
             }
@@ -69,6 +69,10 @@
             "minLength": 1,
             "description": "The model to use, as named under `equityResearchModels` in settings.json. Left out for the default."
           },
+          "guidance": {
+            "enum": ["guided", "exploratory"],
+            "description": "How far Tug guides the choice of indicators. `guided` names Tug's calculated measures and notes on market indicators. `exploratory` names only the quantities that indicators are built from, and leaves the choice of indicators to the model. Left out, Tug uses its live setting `guidance`."
+          },
           "turns": {
             "type": "array",
             "description": "The questions and answers before the prompt, oldest first. User and assistant take turns, from a question to its answer. With the prompt, at most `equityResearchLimits` in settings.json. Left out for a first question.",
@@ -92,6 +96,7 @@
           {
             "prompt": "And in October?",
             "model": "nova",
+            "guidance": "exploratory",
             "actorId": "9f2c4e81b7d05a63c1e8f4a29b6d03e7a5c8f1b4e2d79a06c3b5e8f1a4d7c2b9",
             "questionId": "5e8f3ca2-7b4d-4a16-9c39-e2a0f8b71e55",
             "turns": [

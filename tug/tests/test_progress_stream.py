@@ -45,6 +45,7 @@ class ProgressStreamTests(unittest.TestCase):
             model: object,
             turns: object,
             actor_id: object,
+            guidance: object,
         ) -> Any:
             invocation.report_progress("Running query 1")
             if not update_received.wait(timeout=5):
@@ -81,7 +82,7 @@ class ProgressStreamTests(unittest.TestCase):
         running = workers.start(lambda *_: release.wait(timeout=5), "Question", Invocation())
         self.assertEqual(status(), "HealthyBusy")
         release.set()
-        list(running.progress())
+        list(running.updates())
         self.assertEqual(status(), "Healthy")
 
     def test_a_late_failure_is_the_last_message(self) -> None:
@@ -97,6 +98,7 @@ class ProgressStreamTests(unittest.TestCase):
                 model: object,
                 turns: object,
                 actor_id: object,
+                guidance: object,
                 failure: Exception = error,
             ) -> Any:
                 invocation.report_progress("Asking the model")
@@ -138,6 +140,7 @@ class ProgressStreamTests(unittest.TestCase):
             model: object,
             turns: object,
             actor_id: object,
+            guidance: object,
         ) -> Any:
             invocation.report_progress("Running query 1")
             started = monotonic()
@@ -213,6 +216,7 @@ class ProgressStreamTests(unittest.TestCase):
             model: object,
             turns: object,
             actor_id: object,
+            guidance: object,
         ) -> Any:
             invocation.report_progress("Running query 1")
             release.wait(timeout=5)

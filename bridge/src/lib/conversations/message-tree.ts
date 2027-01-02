@@ -3,7 +3,9 @@ import { failureCodes } from '../protocol/settings.ts';
 
 type Shapes = components['schemas'];
 
-export type Message = Pick<Shapes['Message'], 'id' | 'parentId' | 'role' | 'text'> & {
+export type Guidance = NonNullable<Shapes['Message']['guidance']>;
+
+export type Message = Pick<Shapes['Message'], 'id' | 'parentId' | 'role' | 'text' | 'guidance'> & {
 	progress: string[];
 	failure: Shapes['Failure'] | null;
 	pending: boolean;

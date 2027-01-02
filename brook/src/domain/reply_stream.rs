@@ -5,9 +5,12 @@ use std::borrow::Cow;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::conversation::Guidance;
+
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
 #[serde(tag = "event", content = "data", rename_all = "snake_case")]
 pub(crate) enum ReplyStreamEvent {
+    Guidance(AnswerGuidance),
     Progress(Progress),
     Delta(Delta),
     Done(Done),
@@ -36,6 +39,11 @@ impl ReplyStreamEvent {
         let name = tagged["event"].as_str().unwrap_or_default().to_owned();
         Ok((name, tagged["data"].to_string()))
     }
+}
+
+#[derive(Debug, Deserialize, PartialEq, Serialize)]
+pub(crate) struct AnswerGuidance {
+    pub(crate) guidance: Guidance,
 }
 
 #[derive(Debug, Deserialize, PartialEq, Serialize)]

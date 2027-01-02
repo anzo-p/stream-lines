@@ -80,7 +80,7 @@ Tug reads these from an SSM parameter once a minute, so they change without a de
 
 `maxModelTurns`, `maxPythonSessions` and `maxQueryAttempts` limit each answer. Without them, Tug takes `TUG_MAX_MODEL_TURNS`, `TUG_MAX_PYTHON_SESSIONS` and `TUG_MAX_QUERY_ATTEMPTS` from its environment, or 20, 5 and 10.
 
-`guidance` is `guided` or `exploratory`. Guided names the calculated measures, the notes on market indicators in [protocol/datasets](../protocol/datasets/market-indicators.json) and the examples that pick an indicator. Exploratory names only the building blocks among the measures and leaves the choice of indicators to the model. Without it, Tug takes `TUG_GUIDANCE`, or `guided`. A new mode applies from the next question, follow-ups included, and each answer's steps and log say which mode it used.
+`guidance` is `guided` or `exploratory`. Guided names the calculated measures, the notes on market indicators in [protocol/datasets](../protocol/datasets/market-indicators.json) and the examples that pick an indicator. Exploratory names only the building blocks among the measures and leaves the choice of indicators to the model. A question's own `guidance`, which Bridge sends from its toggle, comes first. Without one, Tug takes this setting, then `TUG_GUIDANCE`, then `guided`; a new value applies from the next question. Each reply starts with a `guidance` event that names the mode it used, and the log says it too.
 
 Deleting the parameter brings back the defaults. A value Tug can't read keeps the last good settings, with a warning in the log.
 

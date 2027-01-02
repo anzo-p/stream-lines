@@ -233,6 +233,7 @@ function takeFromBrook(conversation: Conversation, newer: SentConversation) {
 		conversation.messages = messagesIn(newer);
 		conversation.shownMessageId = newer.shownMessageId;
 		conversation.equityResearchModel = newer.equityResearchModel;
+		conversation.equityResearchGuidance = newer.equityResearchGuidance;
 		conversation.sharedBy = newer.sharedBy;
 		conversation.updatedAt = Date.parse(newer.updatedAt);
 		conversation.listPosition = newer.listPosition ?? conversation.listPosition;

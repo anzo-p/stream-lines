@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{
-    conversation::{Conversation, Message, Mode, finished_pairs, linked_in_order},
+    conversation::{Conversation, Guidance, Message, Mode, finished_pairs, linked_in_order},
     fingerprints::Fingerprints,
 };
 use crate::auth::AuthenticatedUser;
@@ -18,6 +18,8 @@ pub(crate) struct SharedAnswer {
     mode: Mode,
     #[serde(skip_serializing_if = "Option::is_none")]
     equity_research_model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    equity_research_guidance: Option<Guidance>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     earlier_messages: Vec<Message>,
     question: Message,
@@ -67,6 +69,7 @@ impl SharedAnswer {
             shared_by,
             mode: conversation.mode(),
             equity_research_model: conversation.equity_research_model().map(str::to_owned),
+            equity_research_guidance: conversation.equity_research_guidance(),
             earlier_messages: shared,
             question,
             answer,
@@ -80,6 +83,7 @@ impl SharedAnswer {
             shared_answer_id,
             self.mode,
             self.equity_research_model,
+            self.equity_research_guidance,
             self.shared_by,
             branch,
         )
@@ -152,6 +156,7 @@ mod tests {
         messages.extend([edited_question, its_answer, later_question]);
         let mut conversation = example();
         conversation["equityResearchModel"] = shown["equityResearchModel"].clone();
+        conversation["equityResearchGuidance"] = shown["equityResearchGuidance"].clone();
         conversation["shownMessageId"] = messages[3]["id"].clone();
         conversation["messages"] = json!(messages);
         let conversation: Conversation = serde_json::from_value(conversation).unwrap();

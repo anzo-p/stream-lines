@@ -52,7 +52,7 @@ curl -N http://127.0.0.1:8080/v1/equity-research \
 
 | Path | Body | Streams |
 |---|---|---|
-| `/v1/equity-research` | `prompt`, optional `model` such as `nova` | `progress` and `delta` events, then `done` or `error` |
+| `/v1/equity-research` | `prompt`, optional `model` such as `nova`, optional `guidance`: `guided` or `exploratory` | A `guidance` event, `progress` and `delta` events, then `done` or `error` |
 | `/v1/equity-research/suggestions` | `draft` | Not a stream: JSON with up to three better wordings, and a note on what the data can't answer |
 | `/v1/equity-research/stop` | `questionId` | Not a stream: 204. Tug stops its work on the answer at its next step |
 | `/v1/language-model` | `messages`, each with `role` and `content` | `delta` events, then `done` or `error` |
@@ -69,7 +69,7 @@ Users' conversations are saved in DynamoDB, when `BROOK_CONVERSATIONS_TABLE` nam
 | `PUT /v1/conversations/<id>` | Saves one. 409 `conversation_outdated` if it has changed since you read it |
 | `DELETE /v1/conversations/<id>` | Deletes one |
 
-With `answerIds` in the body of a question, Brook adds the answer to a saved conversation before it sends `done`, even if the caller has left. In equity research, Brook also records the question and the answer, if the turns it sent Tug are the saved answers before them, as Brook recorded them. A save keeps recorded messages as Brook recorded them.
+With `answerIds` in the body of a question, Brook adds the answer to a saved conversation before it sends `done`, even if the caller has left. The answer keeps the mode that Tug's `guidance` event named. In equity research, Brook also records the question and the answer, if the turns it sent Tug are the saved answers before them, as Brook recorded them. A save keeps recorded messages as Brook recorded them.
 
 A user, whose email is verified, can share a finished answer of equity research, with its question and the questions and answers before this one on the same branch. Sharing only works for turns that Brook has verified. Failed turns will be filtered out of the share. Any signed-in user with the ID can read it, until the sharer stops sharing it, or 90 days after the last share.
 

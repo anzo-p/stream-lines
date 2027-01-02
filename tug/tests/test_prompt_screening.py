@@ -172,6 +172,7 @@ class PromptScreeningTests(unittest.TestCase):
         self.assertEqual(
             events,
             [
+                ("guidance", {"guidance": "guided"}),
                 ("progress", {"message": "Checking the prompt"}),
                 (
                     "delta",

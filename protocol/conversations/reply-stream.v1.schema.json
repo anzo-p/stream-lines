@@ -1,10 +1,24 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Reply Stream Event",
-  "description": "One event of a streamed reply. Tug sends these to Brook, and Brook sends them to Bridge. On the wire each is a server-sent event: `event:` with its name, then `data:` with its data as one line of JSON. A reply is any number of `progress` and `delta` events, then one `done`, or an `error` that ends it. Readers skip events they don't know, so a new event does not break older readers.",
+  "description": "One event of a streamed reply. Tug sends these to Brook, and Brook sends them to Bridge. On the wire each is a server-sent event: `event:` with its name, then `data:` with its data as one line of JSON. A reply is at most one `guidance`, any number of `progress` and `delta` events, then one `done`, or an `error` that ends it. Readers skip events they don't know, so a new event does not break older readers.",
   "type": "object",
   "required": ["event", "data"],
   "oneOf": [
+    {
+      "description": "The mode that Tug answers an equity research question in, sent once, before the other events.",
+      "properties": {
+        "event": { "const": "guidance" },
+        "data": {
+          "type": "object",
+          "properties": {
+            "guidance": { "$ref": "./equity-research-agent-api.v1.json#/components/schemas/Question/properties/guidance" }
+          },
+          "required": ["guidance"],
+          "additionalProperties": false
+        }
+      }
+    },
     {
       "description": "A status line while the answer is worked on. It is not part of the answer.",
       "properties": {
@@ -55,6 +69,7 @@
     }
   ],
   "examples": [
+    { "event": "guidance", "data": { "guidance": "exploratory" } },
     { "event": "progress", "data": { "message": "Running query 1" } },
     {
       "event": "delta",
